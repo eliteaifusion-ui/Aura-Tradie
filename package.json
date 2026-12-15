@@ -1,0 +1,13 @@
+{
+  "name": "auratradie",
+  "version": "2.0.0",
+  "description": "AuraTradie (auratradie.com) — Australian Trade Office & Autonomous AI Admin SaaS.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

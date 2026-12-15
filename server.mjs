@@ -1,0 +1,5531 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const DATA_DIR = path.join(__dirname, 'data');
+const ACCOUNTS_DIR = path.join(DATA_DIR, 'accounts');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const SESSION_SECRET_FILE = path.join(DATA_DIR, '.session-secret');
+const ARCHIVE_DIR = path.join(__dirname, 'archive');
+const VAULT_DIR = path.join(DATA_DIR, 'vault');
+const VAULT_FOLDERS_DIR = path.join(VAULT_DIR, 'folders');
+const VAULT_INDEX_FILE = path.join(DATA_DIR, 'vault-index.json');
+const VAULT_FOLDERS_FILE = path.join(DATA_DIR, 'vault-folders.json');
+const SHARED_FILE = path.join(DATA_DIR, 'shared-reports.json');
+const VARIATIONS_FILE = path.join(DATA_DIR, 'variations.json');
+const INTAKE_FILE = path.join(DATA_DIR, 'intake-leads.json');
+const CUSTOM_SUPPLIERS_FILE = path.join(DATA_DIR, 'custom-suppliers.json');
+const CALENDAR_FILE = path.join(DATA_DIR, 'calendar-events.json');
+const CONNECTIONS_FILE = path.join(DATA_DIR, 'connections.json');
+const requestContext = new AsyncLocalStorage();
+
+function loadDotEnv() {
+  const envPath = path.join(__dirname, '.env');
+  if (!fs.existsSync(envPath)) return;
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).trim();
+    let val = line.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (!process.env[key]) process.env[key] = val;
+  }
+}
+
+loadDotEnv();
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(ACCOUNTS_DIR, { recursive: true });
+fs.mkdirSync(VAULT_DIR, { recursive: true });
+fs.mkdirSync(VAULT_FOLDERS_DIR, { recursive: true });
+
+const PORT = Number(process.env.PORT || 3456);
+const HOST = (process.env.HOST || '0.0.0.0').trim();
+const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+
+function getSessionSecret() {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
+    return process.env.SESSION_SECRET.trim();
+  }
+  try {
+    if (fs.existsSync(SESSION_SECRET_FILE)) {
+      const existing = fs.readFileSync(SESSION_SECRET_FILE, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const fresh = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SESSION_SECRET_FILE, fresh, 'utf8');
+    return fresh;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const SESSION_SECRET = getSessionSecret();
+
+// =========================================================================
+// MULTI-TRADIE ACCOUNTS, AUTH & WEB-ONLY STRIPE SUBSCRIPTION PLANS (AUD)
+// =========================================================================
+const SAAS_PLANS = [
+  {
+    id: 'solo',
+    name: 'Solo Tradie',
+    priceAud: 49,
+    unitAmountCents: 4900,
+    interval: 'month',
+    tagline: 'For solo operators who want zero admin after 5pm.',
+    badge: '',
+    removeBranding: false,
+    stripePriceEnv: 'STRIPE_PRICE_SOLO',
+    features: [
+      '1 User / 1 Van — unlimited jobs & invoices',
+      'Branded Customer Photo Links (yourbiz/request/...)',
+      'Instant PDF Invoices, 3-Tier Quotes & Variations',
+      'Permanent Job Vault with custom folders & file uploads',
+      'Smart Job Calendar + direct Xero & Gmail sync',
+    ],
+  },
+  {
+    id: 'pro',
+    name: 'Pro AI',
+    priceAud: 99,
+    unitAmountCents: 9900,
+    interval: 'month',
+    tagline: 'Full Autonomous AI Assistant + White-Label Brand.',
+    badge: 'MOST POPULAR',
+    removeBranding: true,
+    stripePriceEnv: 'STRIPE_PRICE_PRO',
+    features: [
+      'Everything in Solo Tradie',
+      'Autonomous AI Trade Assistant (speak or type multi-step jobs)',
+      'Live Voice-to-Text + Messy Paperwork AI Cleaner',
+      '27 Australian Trade Suppliers Hub + Material Takeoff',
+      'White-Label PDFs & Client Portals (remove AuraTradie branding)',
+    ],
+  },
+  {
+    id: 'crew',
+    name: 'Crew & Fleet',
+    priceAud: 199,
+    unitAmountCents: 19900,
+    interval: 'month',
+    tagline: 'Scale 2 to 20 vans without hiring an office manager.',
+    badge: 'BEST FOR TEAMS',
+    removeBranding: true,
+    stripePriceEnv: 'STRIPE_PRICE_CREW',
+    features: [
+      'Up to 5 Vans included (+$29 AUD/mo per extra van)',
+      'Multi-Crew Calendar Dispatch & Double-Booking Guard',
+      'AI Suburb Route Optimizer + Google Maps Multi-Stop Run',
+      'Shared Job Vault across all field technicians',
+      'White-Label Branding + Priority AU Support',
+    ],
+  },
+];
+
+function loadUsers() {
+  const list = loadJsonFile(USERS_FILE, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function saveUsers(list) {
+  saveJsonFile(USERS_FILE, list);
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, stored) {
+  const [salt, expectedHex] = String(stored || '').split(':');
+  if (!salt || !expectedHex) return false;
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  const expected = Buffer.from(expectedHex, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+function createSessionToken(userId) {
+  const payload = Buffer.from(
+    JSON.stringify({ uid: userId, exp: Date.now() + 30 * 24 * 60 * 60 * 1000 }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!parsed?.uid || (parsed.exp && Date.now() > parsed.exp)) return null;
+    return parsed.uid;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(req) {
+  const out = {};
+  const header = req.headers.cookie || '';
+  header.split(';').forEach((part) => {
+    const eq = part.indexOf('=');
+    if (eq === -1) return;
+    const k = part.slice(0, eq).trim();
+    const v = part.slice(eq + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  });
+  return out;
+}
+
+function setSessionCookie(res, token) {
+  const isProd = Boolean(process.env.PUBLIC_BASE_URL && process.env.PUBLIC_BASE_URL.startsWith('https://'));
+  const parts = [
+    `auratradie_session=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${30 * 24 * 60 * 60}`,
+  ];
+  if (isProd) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearSessionCookie(res) {
+  res.setHeader('Set-Cookie', 'auratradie_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+}
+
+function sanitizeUser(u) {
+  if (!u) return null;
+  const { passwordHash, ...safe } = u;
+  return safe;
+}
+
+function computeBillingSummary(user) {
+  const now = Date.now();
+  const stripeConfigured = Boolean((process.env.STRIPE_SECRET_KEY || '').trim());
+  if (!user) {
+    return {
+      plan: 'trial',
+      planName: '14-Day Free Trial (Local)',
+      status: 'trialing',
+      trialDaysLeft: 14,
+      trialExpired: false,
+      removeBrandingAllowed: true,
+      stripeConfigured,
+      hasCustomerPortal: false,
+      plans: SAAS_PLANS,
+    };
+  }
+  const trialEnds = user.trialEndsAt ? new Date(user.trialEndsAt).getTime() : now + 14 * 86400000;
+  const trialDaysLeft = Math.max(0, Math.ceil((trialEnds - now) / 86400000));
+  const isPaid = ['solo', 'pro', 'crew'].includes(user.plan) && ['active', 'trialing'].includes(user.subscriptionStatus || 'active');
+  const effectivePlan = isPaid ? user.plan : 'trial';
+  const planObj = SAAS_PLANS.find((p) => p.id === effectivePlan);
+  return {
+    plan: effectivePlan,
+    planName: planObj ? `${planObj.name} ($${planObj.priceAud}/mo AUD)` : `14-Day Free Trial`,
+    status: isPaid ? (user.subscriptionStatus || 'active') : (trialDaysLeft > 0 ? 'trialing' : 'trial_expired'),
+    trialDaysLeft,
+    trialEndsAt: user.trialEndsAt || null,
+    trialExpired: !isPaid && trialDaysLeft <= 0,
+    removeBrandingAllowed: effectivePlan === 'pro' || effectivePlan === 'crew' || (effectivePlan === 'trial' && trialDaysLeft > 0),
+    stripeConfigured,
+    hasCustomerPortal: Boolean(user.stripeCustomerId && stripeConfigured),
+    plans: SAAS_PLANS,
+  };
+}
+
+function getScopedDirs() {
+  const ctx = requestContext.getStore();
+  const uid = ctx?.userId ? String(ctx.userId).replace(/[^a-zA-Z0-9_-]/g, '') : '';
+  if (!uid) {
+    return {
+      accountId: '',
+      baseDir: DATA_DIR,
+      vaultDir: VAULT_DIR,
+      vaultFoldersDir: VAULT_FOLDERS_DIR,
+      vaultIndexFile: VAULT_INDEX_FILE,
+      vaultFoldersFile: VAULT_FOLDERS_FILE,
+      calendarFile: CALENDAR_FILE,
+      connectionsFile: CONNECTIONS_FILE,
+      customSuppliersFile: CUSTOM_SUPPLIERS_FILE,
+      mediaPrefix: '/vault-media',
+      filesPrefix: '/vault-files',
+    };
+  }
+  const baseDir = path.join(ACCOUNTS_DIR, uid);
+  const vaultDir = path.join(baseDir, 'vault');
+  const vaultFoldersDir = path.join(vaultDir, 'folders');
+  fs.mkdirSync(vaultFoldersDir, { recursive: true });
+  return {
+    accountId: uid,
+    baseDir,
+    vaultDir,
+    vaultFoldersDir,
+    vaultIndexFile: path.join(baseDir, 'vault-index.json'),
+    vaultFoldersFile: path.join(baseDir, 'vault-folders.json'),
+    calendarFile: path.join(baseDir, 'calendar-events.json'),
+    connectionsFile: path.join(baseDir, 'connections.json'),
+    customSuppliersFile: path.join(baseDir, 'custom-suppliers.json'),
+    mediaPrefix: `/vault-media/u_${uid}`,
+    filesPrefix: `/vault-files/u_${uid}`,
+  };
+}
+
+function getActiveUser() {
+  return requestContext.getStore()?.user || null;
+}
+
+function buildViralFooterHtml(profile = {}, dark = false) {
+  if (profile?.removeBranding === true) return '';
+  const fg = dark ? '#94a3b8' : '#64748b';
+  const border = dark ? '#253344' : '#e2e8f0';
+  const linkColor = dark ? '#fbbf24' : '#d97706';
+  return `<div style="margin:22px auto 6px; max-width:920px; padding-top:14px; border-top:1px solid ${border}; text-align:center; font-size:12px; color:${fg}; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
+    ⚡ Powered by <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; font-weight:800; text-decoration:none">AuraTradie</a> — Send job photos, quotes &amp; invoices in 15 seconds · <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; text-decoration:underline">Start 14-day free trial</a>
+  </div>`;
+}
+
+function getPublicBaseUrl(req) {
+  if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL;
+  const proto = req.headers['x-forwarded-proto'] || 'http';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || `127.0.0.1:${PORT}`;
+  return `${proto}://${host}`;
+}
+
+const DEFAULT_MODELS = {
+  gemini: process.env.GEMINI_MODEL || 'gemini-4-neon',
+  openai: process.env.OPENAI_MODEL || 'gpt-4.1-mini',
+  anthropic: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514',
+  ollama: process.env.OLLAMA_MODEL || 'qwen2.5vl',
+};
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.pdf': 'application/pdf',
+  '.csv': 'text/csv; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.zip': 'application/zip',
+};
+
+function loadJsonFile(filePath, fallback) {
+  try {
+    if (!fs.existsSync(filePath)) return structuredClone(fallback);
+    return JSON.parse(fs.readFileSync(filePath, 'utf8')) ?? structuredClone(fallback);
+  } catch {
+    return structuredClone(fallback);
+  }
+}
+
+function saveJsonFile(filePath, data) {
+  try {
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+  } catch (err) {
+    console.error(`Failed saving ${path.basename(filePath)}:`, err.message);
+  }
+}
+
+function loadVaultIndex() {
+  const list = loadJsonFile(getScopedDirs().vaultIndexFile, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function saveVaultIndex(list) {
+  saveJsonFile(getScopedDirs().vaultIndexFile, list);
+}
+
+function loadVaultFolders() {
+  const list = loadJsonFile(getScopedDirs().vaultFoldersFile, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function saveVaultFolders(list) {
+  saveJsonFile(getScopedDirs().vaultFoldersFile, list);
+}
+
+function loadCalendarEvents() {
+  const list = loadJsonFile(getScopedDirs().calendarFile, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function saveCalendarEvents(list) {
+  saveJsonFile(getScopedDirs().calendarFile, list);
+}
+
+// =========================================================================
+// DIRECT OFFICIAL OAUTH 2.0 STORAGE & TOKEN REFRESH (GMAIL + XERO)
+// =========================================================================
+function loadConnections() {
+  return loadJsonFile(getScopedDirs().connectionsFile, { gmail: null, xero: null, oauthConfig: {} });
+}
+
+function saveConnections(conn) {
+  saveJsonFile(getScopedDirs().connectionsFile, conn);
+}
+
+function getOAuthCredentials() {
+  const conn = loadConnections();
+  const cfg = conn.oauthConfig || {};
+  return {
+    googleClientId: (process.env.GOOGLE_CLIENT_ID || cfg.googleClientId || '').trim(),
+    googleClientSecret: (process.env.GOOGLE_CLIENT_SECRET || cfg.googleClientSecret || '').trim(),
+    xeroClientId: (process.env.XERO_CLIENT_ID || cfg.xeroClientId || '').trim(),
+    xeroClientSecret: (process.env.XERO_CLIENT_SECRET || cfg.xeroClientSecret || '').trim(),
+  };
+}
+
+async function getValidGmailToken() {
+  const conn = loadConnections();
+  const g = conn.gmail;
+  if (!g?.accessToken) throw new Error('Gmail is not connected yet. Connect Gmail in Business Profile.');
+  if (g.expiresAt && Date.now() < g.expiresAt - 60000) return g.accessToken;
+  if (!g.refreshToken) return g.accessToken;
+
+  const { googleClientId, googleClientSecret } = getOAuthCredentials();
+  if (!googleClientId || !googleClientSecret) throw new Error('Missing Google OAuth credentials.');
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: googleClientId,
+      client_secret: googleClientSecret,
+      refresh_token: g.refreshToken,
+      grant_type: 'refresh_token',
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.access_token) throw new Error(data.error_description || 'Could not refresh Gmail token — please reconnect Gmail.');
+  conn.gmail.accessToken = data.access_token;
+  conn.gmail.expiresAt = Date.now() + Number(data.expires_in || 3500) * 1000;
+  saveConnections(conn);
+  return conn.gmail.accessToken;
+}
+
+async function getValidXeroToken() {
+  const conn = loadConnections();
+  const x = conn.xero;
+  if (!x?.accessToken || !x?.tenantId) throw new Error('Xero is not connected yet. Connect Xero in Business Profile.');
+  if (x.expiresAt && Date.now() < x.expiresAt - 60000) return { accessToken: x.accessToken, tenantId: x.tenantId };
+  if (!x.refreshToken) return { accessToken: x.accessToken, tenantId: x.tenantId };
+
+  const { xeroClientId, xeroClientSecret } = getOAuthCredentials();
+  if (!xeroClientId || !xeroClientSecret) throw new Error('Missing Xero OAuth credentials.');
+  const basicAuth = Buffer.from(`${xeroClientId}:${xeroClientSecret}`).toString('base64');
+  const res = await fetch('https://identity.xero.com/connect/token', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Authorization: `Basic ${basicAuth}`,
+    },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: x.refreshToken,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.access_token) throw new Error(data.error_description || 'Could not refresh Xero token — please reconnect Xero.');
+  conn.xero.accessToken = data.access_token;
+  if (data.refresh_token) conn.xero.refreshToken = data.refresh_token;
+  conn.xero.expiresAt = Date.now() + Number(data.expires_in || 1700) * 1000;
+  saveConnections(conn);
+  return { accessToken: conn.xero.accessToken, tenantId: conn.xero.tenantId };
+}
+
+function buildMimeEmailRaw({ from, to, subject, text, attachment = null }) {
+  const safeSubj = `=?UTF-8?B?${Buffer.from(String(subject || ''), 'utf8').toString('base64')}?=`;
+  if (!attachment) {
+    const raw = [
+      from ? `From: ${from}` : '',
+      `To: ${to}`,
+      `Subject: ${safeSubj}`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset="UTF-8"',
+      '',
+      String(text || ''),
+    ].filter((l, i) => i >= 5 || l !== '').join('\r\n');
+    return Buffer.from(raw, 'utf8').toString('base64url');
+  }
+  const boundary = `sitesnap_${crypto.randomBytes(8).toString('hex')}`;
+  const raw = [
+    from ? `From: ${from}` : '',
+    `To: ${to}`,
+    `Subject: ${safeSubj}`,
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: 7bit',
+    '',
+    String(text || ''),
+    '',
+    `--${boundary}`,
+    `Content-Type: ${attachment.mimeType || 'application/pdf'}; name="${attachment.filename}"`,
+    `Content-Disposition: attachment; filename="${attachment.filename}"`,
+    'Content-Transfer-Encoding: base64',
+    '',
+    attachment.base64,
+    '',
+    `--${boundary}--`,
+  ].filter((l, i) => i >= 4 || l !== '').join('\r\n');
+  return Buffer.from(raw, 'utf8').toString('base64url');
+}
+
+function timeToMinutes(hhmm = '08:00') {
+  const [h, m] = String(hhmm || '08:00').split(':').map((n) => Number(n) || 0);
+  return h * 60 + m;
+}
+
+function findCalendarConflicts(events, candidate) {
+  const cStart = timeToMinutes(candidate.startTime);
+  const cEnd = cStart + Math.max(15, Number(candidate.durationMins || 60));
+  const cCrew = String(candidate.crew || 'Van 1').trim().toLowerCase();
+  return events.filter((ev) => {
+    if (ev.id === candidate.id) return false;
+    if (ev.date !== candidate.date) return false;
+    if (String(ev.crew || 'Van 1').trim().toLowerCase() !== cCrew) return false;
+    const eStart = timeToMinutes(ev.startTime);
+    const eEnd = eStart + Math.max(15, Number(ev.durationMins || 60));
+    return cStart < eEnd && eStart < cEnd;
+  });
+}
+
+function ensureVaultFolderByName(rawName) {
+  const name = String(rawName || '').trim().slice(0, 80);
+  if (!name) return null;
+  const folders = loadVaultFolders();
+  const existing = folders.find((f) => f.name.toLowerCase() === name.toLowerCase());
+  if (existing) {
+    if (existing.dirName) fs.mkdirSync(path.join(VAULT_FOLDERS_DIR, existing.dirName), { recursive: true });
+    return { folder: existing, created: false };
+  }
+  const scoped = getScopedDirs();
+  const id = `fld-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+  const safeDir = `${name.replace(/[^a-zA-Z0-9-_ ]/g, '').trim().replace(/\s+/g, '_').slice(0, 40) || 'Folder'}-${id.slice(-4)}`;
+  fs.mkdirSync(path.join(scoped.vaultFoldersDir, safeDir), { recursive: true });
+  const folder = { id, name, dirName: safeDir, createdAt: new Date().toISOString() };
+  folders.push(folder);
+  saveVaultFolders(folders);
+  return { folder, created: true };
+}
+
+// Saves base64 dataUrl images to disk inside scoped vault/<entryId>/ and returns lightweight /vault-media URLs
+function persistVaultImages(entryId, images = [], prefix = 'img') {
+  const scoped = getScopedDirs();
+  const safeId = String(entryId).replace(/[^a-zA-Z0-9-_]/g, '_');
+  const dir = path.join(scoped.vaultDir, safeId);
+  fs.mkdirSync(dir, { recursive: true });
+
+  const saved = [];
+  images.forEach((img, idx) => {
+    if (!img) return;
+    if (img.url && !img.dataUrl) {
+      saved.push({ id: img.id || `${prefix}-${idx + 1}`, name: img.name || `${prefix}-${idx + 1}.jpg`, tag: img.tag || '', url: img.url });
+      return;
+    }
+    const parsed = parseDataUrl(img.dataUrl || '');
+    if (!parsed) return;
+    const ext = parsed.mimeType.includes('png') ? 'png' : 'jpg';
+    const fname = `${prefix}-${String(idx + 1).padStart(2, '0')}.${ext}`;
+    fs.writeFileSync(path.join(dir, fname), Buffer.from(parsed.data, 'base64'));
+    saved.push({
+      id: img.id || `${prefix}-${idx + 1}`,
+      name: img.name || fname,
+      tag: img.tag || '',
+      url: `${scoped.mediaPrefix}/${safeId}/${fname}`,
+    });
+  });
+  return saved;
+}
+
+function upsertVaultEntry(entry) {
+  const list = loadVaultIndex();
+  const idx = list.findIndex((x) => x.id === entry.id);
+  if (idx >= 0) list[idx] = { ...list[idx], ...entry, updatedAt: new Date().toISOString() };
+  else list.unshift({ ...entry, createdAt: entry.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() });
+  saveVaultIndex(list);
+  return list[idx >= 0 ? idx : 0];
+}
+
+function loadSharedStore() {
+  return loadJsonFile(SHARED_FILE, {});
+}
+
+function saveSharedStore(store) {
+  saveJsonFile(SHARED_FILE, store);
+}
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function sendHtml(res, status, html) {
+  res.writeHead(status, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': Buffer.byteLength(html),
+    'Cache-Control': 'no-store',
+  });
+  res.end(html);
+}
+
+function readJsonBody(req, maxBytes = 40 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error('Request payload too large (max 40MB).'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve(text ? JSON.parse(text) : {});
+      } catch {
+        reject(new Error('Invalid JSON payload.'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function parseDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string') return null;
+  const match = dataUrl.match(/^data:([^;,]+)(?:;[^;,]+)*;base64,(.+)$/);
+  if (!match) return null;
+  return { mimeType: match[1], data: match[2] };
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function parseMoney(val) {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  const m = String(val ?? '').replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+  return m ? Number(m[0]) : 0;
+}
+
+function slugifyBusiness(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
+
+// =========================================================================
+// PURE ZERO-DEPENDENCY A4 BRANDED PDF INVOICE GENERATOR (PDF 1.4)
+// =========================================================================
+function pdfCleanText(str) {
+  return String(str ?? '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2022/g, '|')
+    .replace(/[^\x20-\x7E\n]/g, '')
+    .trim();
+}
+
+function pdfEsc(str) {
+  return pdfCleanText(str).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+
+function pdfWrap(str, maxChars = 78) {
+  const out = [];
+  const paragraphs = pdfCleanText(str).split(/\r?\n/);
+  for (const para of paragraphs) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    let line = '';
+    for (const w of words) {
+      if (!line) line = w;
+      else if (line.length + 1 + w.length <= maxChars) line += ' ' + w;
+      else { out.push(line); line = w; }
+    }
+    if (line) out.push(line);
+  }
+  return out;
+}
+
+function hexToPdfRgb(hex, fallback = [0.85, 0.47, 0.02]) {
+  const m = String(hex || '').trim().match(/^#?([0-9a-f]{6})$/i);
+  if (!m) return fallback;
+  const n = parseInt(m[1], 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+function buildInvoicePdfBuffer(inv = {}, profile = {}) {
+  const W = 595;
+  const H = 842;
+  const M = 42;
+  const CW = W - M * 2;
+  const accent = hexToPdfRgb(profile.accentColor || '#d97706');
+  const rgb = (c) => c.map((v) => v.toFixed(3)).join(' ');
+  const money = (n) => `$${Number(n || 0).toFixed(2)}`;
+
+  const pages = [];
+  let ops = [];
+  let y = H;
+
+  const pushPage = () => {
+    if (ops.length) pages.push(ops.join('\n'));
+    ops = [];
+    y = H - 46;
+  };
+  const ensureSpace = (needed) => {
+    if (y - needed < 56) pushPage();
+  };
+  const fillRect = (x, yy, w, h, color) => {
+    ops.push(`${rgb(color)} rg ${x.toFixed(1)} ${yy.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`);
+  };
+  const strokeRect = (x, yy, w, h, color, lw = 0.8) => {
+    ops.push(`${lw} w ${rgb(color)} RG ${x.toFixed(1)} ${yy.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re S`);
+  };
+  const drawLine = (x1, y1, x2, y2, color, lw = 0.7) => {
+    ops.push(`${lw} w ${rgb(color)} RG ${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S`);
+  };
+  const text = (str, x, yy, size = 10, bold = false, color = [0.07, 0.09, 0.15]) => {
+    const clean = pdfEsc(str);
+    if (!clean) return;
+    ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${rgb(color)} rg ${x.toFixed(1)} ${yy.toFixed(1)} Td (${clean}) Tj ET`);
+  };
+  const textRight = (str, rightX, yy, size = 10, bold = false, color = [0.07, 0.09, 0.15]) => {
+    const clean = pdfCleanText(str);
+    const estW = clean.length * size * (bold ? 0.56 : 0.52);
+    text(clean, Math.max(M, rightX - estW), yy, size, bold, color);
+  };
+
+  // Header Banner
+  const headerH = 82;
+  fillRect(0, H - headerH, W, headerH, [0.067, 0.094, 0.153]);
+  fillRect(0, H - headerH - 5, W, 5, accent);
+  text(profile.businessName || 'Trade Services', M, H - 36, 18, true, [1, 1, 1]);
+  const bizMeta = [profile.tradeType, profile.license, profile.phone, profile.email].filter(Boolean).join('  |  ');
+  if (bizMeta) text(bizMeta.slice(0, 72), M, H - 56, 8.8, false, [0.8, 0.84, 0.88]);
+
+  textRight('TAX INVOICE', W - M, H - 28, 9.5, true, [0.98, 0.75, 0.14]);
+  textRight(inv.invoiceNumber || 'INV-001', W - M, H - 48, 16, true, [1, 1, 1]);
+  textRight(`Due: ${inv.dueDate || ''}`, W - M, H - 64, 9, false, [0.8, 0.84, 0.88]);
+
+  y = H - headerH - 32;
+
+  // Job Title
+  const titleLines = pdfWrap(inv.jobTitle || 'Trade Services Invoice', 58);
+  titleLines.forEach((ln) => {
+    text(ln, M, y, 14, true, [0.06, 0.09, 0.16]);
+    y -= 18;
+  });
+  y -= 6;
+
+  // Metadata Box
+  const metaH = 66;
+  fillRect(M, y - metaH, CW, metaH, [0.97, 0.98, 0.99]);
+  strokeRect(M, y - metaH, CW, metaH, [0.88, 0.91, 0.94]);
+  const midX = M + CW * 0.54;
+  text('BILL TO', M + 12, y - 16, 7.5, true, [0.39, 0.45, 0.55]);
+  text(inv.clientName || 'Client', M + 12, y - 30, 10.5, true);
+  if (inv.clientEmail) text(inv.clientEmail, M + 12, y - 44, 9, false, [0.28, 0.33, 0.41]);
+  if (inv.propertyAddress) text(`Site: ${inv.propertyAddress}`.slice(0, 48), M + 12, y - 57, 8.8, false, [0.28, 0.33, 0.41]);
+
+  text('ISSUE DATE', midX, y - 16, 7.5, true, [0.39, 0.45, 0.55]);
+  text(inv.issueDate || '', midX, y - 30, 10, true);
+  text('DUE DATE', midX + 108, y - 16, 7.5, true, [0.39, 0.45, 0.55]);
+  text(inv.dueDate || '', midX + 108, y - 30, 10, true);
+  text('REFERENCE', midX, y - 46, 7.5, true, [0.39, 0.45, 0.55]);
+  text(inv.invoiceNumber || '', midX, y - 58, 9.5, true);
+  y -= metaH + 16;
+
+  // Work Completed Summary
+  if (inv.workDescription && pdfCleanText(inv.workDescription)) {
+    const descLines = pdfWrap(inv.workDescription, 84);
+    const boxH = 26 + descLines.length * 13.5;
+    ensureSpace(boxH + 12);
+    fillRect(M, y - boxH, CW, boxH, [0.97, 0.98, 0.99]);
+    fillRect(M, y - boxH, 3.5, boxH, accent);
+    text('WORK COMPLETED', M + 12, y - 15, 8, true, [0.39, 0.45, 0.55]);
+    let dy = y - 30;
+    descLines.forEach((ln) => {
+      text(ln, M + 12, dy, 9.5, false, [0.12, 0.16, 0.23]);
+      dy -= 13.5;
+    });
+    y -= boxH + 16;
+  }
+
+  // Line Items Table Header
+  const drawTableHeader = () => {
+    fillRect(M, y - 22, CW, 22, [0.94, 0.96, 0.98]);
+    strokeRect(M, y - 22, CW, 22, [0.85, 0.88, 0.92]);
+    text('DESCRIPTION', M + 10, y - 14.5, 8.2, true, [0.28, 0.33, 0.41]);
+    textRight('QTY', M + CW - 168, y - 14.5, 8.2, true, [0.28, 0.33, 0.41]);
+    textRight('UNIT PRICE', M + CW - 92, y - 14.5, 8.2, true, [0.28, 0.33, 0.41]);
+    textRight('LINE TOTAL', M + CW - 10, y - 14.5, 8.2, true, [0.28, 0.33, 0.41]);
+    y -= 22;
+  };
+  ensureSpace(60);
+  drawTableHeader();
+
+  const items = Array.isArray(inv.lineItems) ? inv.lineItems : [];
+  items.forEach((li) => {
+    const wrapped = pdfWrap(li.description || 'Trade Item', 52);
+    const rowH = Math.max(24, wrapped.length * 13 + 11);
+    if (y - rowH < 70) {
+      pushPage();
+      drawTableHeader();
+    }
+    strokeRect(M, y - rowH, CW, rowH, [0.89, 0.91, 0.94], 0.6);
+    let ly = y - 15;
+    wrapped.forEach((ln) => {
+      text(ln, M + 10, ly, 9.5, false, [0.08, 0.11, 0.17]);
+      ly -= 13;
+    });
+    const qty = Number(li.qty || 0);
+    const unit = Number(li.unitPrice || 0);
+    textRight(String(qty), M + CW - 168, y - 15, 9.5, false);
+    textRight(money(unit), M + CW - 92, y - 15, 9.5, false);
+    textRight(money(qty * unit), M + CW - 10, y - 15, 9.5, true);
+    y -= rowH;
+  });
+
+  y -= 14;
+
+  // Totals Box
+  const subtotal = items.reduce((s, li) => s + (Number(li.qty) || 0) * (Number(li.unitPrice) || 0), 0);
+  const taxRate = Math.max(0, Number(inv.taxRate ?? 10) || 0);
+  const taxAmt = Number(((subtotal * taxRate) / 100).toFixed(2));
+  const total = Number((subtotal + taxAmt).toFixed(2));
+
+  ensureSpace(95);
+  const totW = 225;
+  const totX = M + CW - totW;
+  const totH = 74;
+  fillRect(totX, y - totH, totW, totH, [0.97, 0.98, 0.99]);
+  strokeRect(totX, y - totH, totW, totH, [0.85, 0.88, 0.92]);
+  text('Subtotal', totX + 12, y - 19, 9.5, false, [0.28, 0.33, 0.41]);
+  textRight(money(subtotal), totX + totW - 12, y - 19, 9.5, true);
+  text(`Tax / GST (${taxRate}%)`, totX + 12, y - 36, 9.5, false, [0.28, 0.33, 0.41]);
+  textRight(money(taxAmt), totX + totW - 12, y - 36, 9.5, true);
+  drawLine(totX + 10, y - 46, totX + totW - 10, y - 46, [0.79, 0.84, 0.88], 1);
+  text('TOTAL DUE', totX + 12, y - 64, 11.5, true, [0.06, 0.09, 0.16]);
+  textRight(money(total), totX + totW - 12, y - 64, 12.5, true, [0.06, 0.09, 0.16]);
+  y -= totH + 18;
+
+  // Payment Details Box (strictly matching tradie's selected payment option)
+  const pay = inv.payment || {};
+  const pm = pay.method || 'both';
+  const payLines = [];
+  if (pm === 'cash') {
+    payLines.push('Payment Method: Cash or EFTPOS / Card on Site');
+  } else {
+    if (pm === 'bank' || pm === 'both') {
+      if (pay.accountName) payLines.push(`Account Name: ${pay.accountName}`);
+      const bsbAcc = [pay.bsb ? `BSB: ${pay.bsb}` : '', pay.accountNumber ? `Account No: ${pay.accountNumber}` : ''].filter(Boolean).join('     ');
+      if (bsbAcc) payLines.push(bsbAcc);
+    }
+    if ((pm === 'payid' || pm === 'both') && pay.payId) {
+      payLines.push(`PayID (Instant Transfer): ${pay.payId}`);
+    }
+  }
+  if (!payLines.length && inv.paymentDetails) {
+    payLines.push(...pdfWrap(inv.paymentDetails, 80));
+  }
+  if (payLines.length) {
+    payLines.push(`Payment Reference: ${inv.invoiceNumber || ''}`);
+    const pBoxH = 26 + payLines.length * 14;
+    ensureSpace(pBoxH + 16);
+    fillRect(M, y - pBoxH, CW, pBoxH, [1, 0.984, 0.92]);
+    strokeRect(M, y - pBoxH, CW, pBoxH, [0.96, 0.62, 0.04], 1.1);
+    text('HOW TO PAY', M + 12, y - 16, 8.2, true, [0.57, 0.25, 0.05]);
+    let py = y - 32;
+    payLines.forEach((ln, idx) => {
+      text(ln, M + 12, py, 9.5, idx === payLines.length - 1, [0.15, 0.11, 0.04]);
+      py -= 14;
+    });
+    y -= pBoxH + 14;
+  }
+
+  // Notes
+  if (inv.notes && pdfCleanText(inv.notes)) {
+    const nLines = pdfWrap(inv.notes, 88);
+    ensureSpace(nLines.length * 13 + 12);
+    nLines.forEach((ln) => {
+      text(ln, M, y, 8.8, false, [0.39, 0.45, 0.55]);
+      y -= 13;
+    });
+  }
+
+  // Viral growth footer (removable on Pro AI / Crew plans)
+  if (!profile?.removeBranding) {
+    text('Powered by AuraTradie (auratradie.com) - Quotes, job photos & invoices in 15 seconds', M, 28, 7.8, false, [0.55, 0.6, 0.68]);
+  }
+
+  if (ops.length) pages.push(ops.join('\n'));
+
+  // Assemble PDF 1.4 binary
+  const objs = [];
+  const addObj = (body) => {
+    objs.push(body);
+    return objs.length;
+  };
+  const catalogId = addObj(''); // 1
+  const pagesId = addObj('');   // 2
+  const f1Id = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const f2Id = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
+
+  const pageIds = [];
+  for (const stream of pages) {
+    const len = Buffer.byteLength(stream, 'latin1');
+    const contentId = addObj(`<< /Length ${len} >>\nstream\n${stream}\nendstream`);
+    const pageId = addObj(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1Id} 0 R /F2 ${f2Id} 0 R >> >> /Contents ${contentId} 0 R >>`);
+    pageIds.push(pageId);
+  }
+  objs[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
+  objs[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
+
+  const chunks = ['%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'];
+  const offsets = [0];
+  let pos = Buffer.byteLength(chunks[0], 'latin1');
+  objs.forEach((body, idx) => {
+    offsets.push(pos);
+    const entry = `${idx + 1} 0 obj\n${body}\nendobj\n`;
+    chunks.push(entry);
+    pos += Buffer.byteLength(entry, 'latin1');
+  });
+  const xrefPos = pos;
+  chunks.push(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`);
+  for (let i = 1; i <= objs.length; i++) {
+    chunks.push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  }
+  chunks.push(`trailer\n<< /Size ${objs.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`);
+  return Buffer.from(chunks.join(''), 'latin1');
+}
+
+// Pure Zero-Dependency Branded A4 PDF Generator for Cleaned Paperwork Documents
+function buildCleanDocPdfBuffer(doc = {}, profile = {}) {
+  const W = 595;
+  const H = 842;
+  const M = 42;
+  const CW = W - M * 2;
+  const accent = hexToPdfRgb(profile.accentColor || '#d97706');
+  const rgb = (c) => c.map((v) => v.toFixed(3)).join(' ');
+
+  const pages = [];
+  let ops = [];
+  let y = H;
+
+  const pushPage = () => {
+    if (ops.length) pages.push(ops.join('\n'));
+    ops = [];
+    y = H - 46;
+  };
+  const ensureSpace = (needed) => {
+    if (y - needed < 56) pushPage();
+  };
+  const fillRect = (x, yy, w, h, color) => {
+    ops.push(`${rgb(color)} rg ${x.toFixed(1)} ${yy.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`);
+  };
+  const strokeRect = (x, yy, w, h, color, lw = 0.8) => {
+    ops.push(`${lw} w ${rgb(color)} RG ${x.toFixed(1)} ${yy.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re S`);
+  };
+  const text = (str, x, yy, size = 10, bold = false, color = [0.07, 0.09, 0.15]) => {
+    const clean = pdfEsc(str);
+    if (!clean) return;
+    ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${rgb(color)} rg ${x.toFixed(1)} ${yy.toFixed(1)} Td (${clean}) Tj ET`);
+  };
+  const textRight = (str, rightX, yy, size = 10, bold = false, color = [0.07, 0.09, 0.15]) => {
+    const clean = pdfCleanText(str);
+    const estW = clean.length * size * (bold ? 0.56 : 0.52);
+    text(clean, Math.max(M, rightX - estW), yy, size, bold, color);
+  };
+
+  // Header Banner
+  const headerH = 78;
+  fillRect(0, H - headerH, W, headerH, [0.067, 0.094, 0.153]);
+  fillRect(0, H - headerH - 5, W, 5, accent);
+  text(profile.businessName || 'Trade Documentation', M, H - 34, 17.5, true, [1, 1, 1]);
+  const bizMeta = [profile.tradeType, profile.license, profile.phone, profile.email].filter(Boolean).join('  |  ');
+  if (bizMeta) text(bizMeta.slice(0, 72), M, H - 54, 8.8, false, [0.8, 0.84, 0.88]);
+  textRight(String(doc.documentType || 'CLEANED DOCUMENT').toUpperCase(), W - M, H - 30, 9, true, [0.98, 0.75, 0.14]);
+  textRight(doc.date || new Date().toISOString().slice(0, 10), W - M, H - 48, 9.5, false, [0.85, 0.88, 0.92]);
+
+  y = H - headerH - 30;
+
+  // Document Title
+  pdfWrap(doc.title || 'Cleaned Trade Document', 56).forEach((ln) => {
+    text(ln, M, y, 15, true, [0.06, 0.09, 0.16]);
+    y -= 19;
+  });
+  y -= 4;
+
+  // Summary Box
+  if (doc.cleanSummary && pdfCleanText(doc.cleanSummary)) {
+    const sLines = pdfWrap(doc.cleanSummary, 84);
+    const boxH = 22 + sLines.length * 13.5;
+    ensureSpace(boxH + 10);
+    fillRect(M, y - boxH, CW, boxH, [0.97, 0.98, 0.99]);
+    fillRect(M, y - boxH, 3.5, boxH, accent);
+    let sy = y - 16;
+    sLines.forEach((ln) => {
+      text(ln, M + 12, sy, 9.5, false, [0.12, 0.16, 0.23]);
+      sy -= 13.5;
+    });
+    y -= boxH + 14;
+  }
+
+  // Key Details Grid (2 columns)
+  const fields = Array.isArray(doc.keyFields) ? doc.keyFields.filter((f) => f?.label && f?.value) : [];
+  if (fields.length) {
+    const rows = Math.ceil(fields.length / 2);
+    const gridH = rows * 32 + 12;
+    ensureSpace(gridH + 12);
+    fillRect(M, y - gridH, CW, gridH, [0.97, 0.98, 0.99]);
+    strokeRect(M, y - gridH, CW, gridH, [0.88, 0.91, 0.94]);
+    const colW = CW / 2;
+    fields.forEach((f, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const fx = M + 12 + col * colW;
+      const fy = y - 16 - row * 32;
+      text(String(f.label).toUpperCase().slice(0, 32), fx, fy, 7.5, true, [0.39, 0.45, 0.55]);
+      text(String(f.value).slice(0, 44), fx, fy - 13, 9.5, true, [0.07, 0.09, 0.15]);
+    });
+    y -= gridH + 16;
+  }
+
+  // Clean Sections
+  const sections = Array.isArray(doc.sections) ? doc.sections : [];
+  sections.forEach((sec) => {
+    const heading = pdfCleanText(sec.heading || '');
+    const bullets = Array.isArray(sec.bullets) ? sec.bullets.filter(Boolean) : [];
+    const bodyText = pdfCleanText(sec.body || '');
+    if (!heading && !bullets.length && !bodyText) return;
+    ensureSpace(44);
+    if (heading) {
+      text(heading.toUpperCase(), M, y, 9.5, true, [0.28, 0.33, 0.41]);
+      y -= 5;
+      fillRect(M, y, CW, 1, [0.88, 0.91, 0.94]);
+      y -= 14;
+    }
+    if (bodyText) {
+      pdfWrap(bodyText, 86).forEach((ln) => {
+        ensureSpace(16);
+        text(ln, M, y, 9.5, false, [0.12, 0.16, 0.23]);
+        y -= 13.5;
+      });
+      y -= 4;
+    }
+    bullets.forEach((b) => {
+      const bLines = pdfWrap(b, 82);
+      bLines.forEach((ln, bi) => {
+        ensureSpace(16);
+        text(bi === 0 ? `- ${ln}` : `  ${ln}`, M + 6, y, 9.5, false, [0.12, 0.16, 0.23]);
+        y -= 13.5;
+      });
+    });
+    y -= 10;
+  });
+
+  // Table / Line Items
+  const items = Array.isArray(doc.lineItems) ? doc.lineItems.filter((li) => li?.item) : [];
+  if (items.length) {
+    ensureSpace(58);
+    text('ITEMS, QUANTITIES & AMOUNTS', M, y, 9.5, true, [0.28, 0.33, 0.41]);
+    y -= 14;
+    fillRect(M, y - 20, CW, 20, [0.94, 0.96, 0.98]);
+    strokeRect(M, y - 20, CW, 20, [0.85, 0.88, 0.92]);
+    text('ITEM / DESCRIPTION', M + 10, y - 13.5, 8, true, [0.28, 0.33, 0.41]);
+    textRight('QTY', M + CW - 145, y - 13.5, 8, true, [0.28, 0.33, 0.41]);
+    textRight('PRICE / NOTE', M + CW - 10, y - 13.5, 8, true, [0.28, 0.33, 0.41]);
+    y -= 20;
+    items.forEach((li) => {
+      const wrapped = pdfWrap(li.item, 56);
+      const rowH = Math.max(22, wrapped.length * 12.5 + 10);
+      ensureSpace(rowH + 10);
+      strokeRect(M, y - rowH, CW, rowH, [0.89, 0.91, 0.94], 0.6);
+      let ly = y - 14;
+      wrapped.forEach((ln) => {
+        text(ln, M + 10, ly, 9.2, false, [0.08, 0.11, 0.17]);
+        ly -= 12.5;
+      });
+      textRight(String(li.qty || '1'), M + CW - 145, y - 14, 9.2, false);
+      textRight(String(li.amount || li.notes || '-').slice(0, 22), M + CW - 10, y - 14, 9.2, true);
+      y -= rowH;
+    });
+    if (doc.totalAmount && pdfCleanText(doc.totalAmount)) {
+      y -= 16;
+      textRight(`Total: ${doc.totalAmount}`, M + CW - 4, y, 11.5, true, [0.06, 0.09, 0.16]);
+    }
+    y -= 16;
+  }
+
+  // Action Items
+  const actions = Array.isArray(doc.actionItems) ? doc.actionItems.filter(Boolean) : [];
+  if (actions.length) {
+    ensureSpace(40 + actions.length * 14);
+    text('NEXT STEPS / ACTION ITEMS', M, y, 9.5, true, [0.57, 0.25, 0.05]);
+    y -= 15;
+    actions.forEach((a) => {
+      pdfWrap(a, 82).forEach((ln, bi) => {
+        ensureSpace(15);
+        text(bi === 0 ? `[ ] ${ln}` : `    ${ln}`, M + 6, y, 9.3, false, [0.15, 0.11, 0.04]);
+        y -= 13.5;
+      });
+    });
+  }
+
+  if (!profile?.removeBranding) {
+    text('Cleaned & formatted with AuraTradie (auratradie.com) - Australian Trade Office AI', M, 28, 7.8, false, [0.55, 0.6, 0.68]);
+  }
+
+  if (ops.length) pages.push(ops.join('\n'));
+
+  const objs = [];
+  const addObj = (body) => { objs.push(body); return objs.length; };
+  const catalogId = addObj('');
+  const pagesId = addObj('');
+  const f1Id = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const f2Id = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
+  const pageIds = [];
+  for (const stream of pages) {
+    const len = Buffer.byteLength(stream, 'latin1');
+    const contentId = addObj(`<< /Length ${len} >>\nstream\n${stream}\nendstream`);
+    const pageId = addObj(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1Id} 0 R /F2 ${f2Id} 0 R >> >> /Contents ${contentId} 0 R >>`);
+    pageIds.push(pageId);
+  }
+  objs[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
+  objs[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
+
+  const chunks = ['%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'];
+  const offsets = [0];
+  let pos = Buffer.byteLength(chunks[0], 'latin1');
+  objs.forEach((body, idx) => {
+    offsets.push(pos);
+    const entry = `${idx + 1} 0 obj\n${body}\nendobj\n`;
+    chunks.push(entry);
+    pos += Buffer.byteLength(entry, 'latin1');
+  });
+  const xrefPos = pos;
+  chunks.push(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`);
+  for (let i = 1; i <= objs.length; i++) {
+    chunks.push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  }
+  chunks.push(`trailer\n<< /Size ${objs.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`);
+  return Buffer.from(chunks.join(''), 'latin1');
+}
+
+function formatMoney(n) {
+  return `$${Number(n || 0).toFixed(2)}`;
+}
+
+function extractJsonObject(rawText) {
+  const cleaned = String(rawText || '')
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw new Error('AI returned non-JSON output. Try again or switch to a stronger vision model.');
+  }
+}
+
+function resolveAiConfig(reqBody = {}) {
+  const provider = (reqBody.provider || process.env.AI_PROVIDER || (process.env.OPENAI_API_KEY ? 'openai' : process.env.ANTHROPIC_API_KEY ? 'anthropic' : 'gemini')).toLowerCase();
+  const model = (reqBody.model || DEFAULT_MODELS[provider] || DEFAULT_MODELS.gemini).trim();
+  const ollamaUrl = (reqBody.ollamaUrl || process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+
+  let apiKey = (reqBody.apiKey || '').trim();
+  if (!apiKey) {
+    if (provider === 'gemini') apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    else if (provider === 'openai') apiKey = (process.env.OPENAI_API_KEY || '').trim();
+    else if (provider === 'anthropic') apiKey = (process.env.ANTHROPIC_API_KEY || '').trim();
+  }
+
+  if (provider !== 'ollama' && !apiKey) {
+    throw new Error(
+      `Live AI is not configured yet. Add your ${provider.toUpperCase()} API key in "Rates, Profile & AI" (or in .env), or select Local Ollama.`
+    );
+  }
+
+  return { provider, model, apiKey, ollamaUrl };
+}
+
+const NANO_BANANA_MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-3';
+
+async function callNanoBanana3({ apiKey, promptText, images = [] }) {
+  const parts = [{ text: promptText }];
+  for (const img of images) {
+    const parsed = parseDataUrl(img.dataUrl || img);
+    if (!parsed) continue;
+    parts.push({ inline_data: { mime_type: parsed.mimeType, data: parsed.data } });
+  }
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(NANO_BANANA_MODEL)}:generateContent`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts }],
+      generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Nano Banana 3 (${res.status}): ${(await res.text()).slice(0, 300)}`);
+  }
+  const data = await res.json();
+  const resParts = data?.candidates?.[0]?.content?.parts || [];
+  const imgPart = resParts.find((p) => p.inlineData?.data || p.inline_data?.data);
+  if (!imgPart) {
+    const fallbackText = resParts.map((p) => p.text).filter(Boolean).join(' ').slice(0, 200);
+    throw new Error(fallbackText || 'Nano Banana 3 did not return an image.');
+  }
+  const inline = imgPart.inlineData || imgPart.inline_data;
+  const mimeType = inline.mimeType || inline.mime_type || 'image/jpeg';
+  return {
+    model: NANO_BANANA_MODEL,
+    mimeType,
+    dataUrl: `data:${mimeType};base64,${inline.data}`,
+  };
+}
+
+// Unified Live Multimodal LLM Caller (Gemini, OpenAI, Anthropic, Ollama)
+async function callVisionJson({ provider, model, apiKey, ollamaUrl, promptText, images = [] }) {
+  if (provider === 'gemini') {
+    const parts = [{ text: promptText }];
+    for (const img of images) {
+      const parsed = parseDataUrl(img.dataUrl);
+      if (!parsed) continue;
+      if (img.contextLabel) parts.push({ text: img.contextLabel });
+      parts.push({ inline_data: { mime_type: parsed.mimeType, data: parsed.data } });
+    }
+    const resolvedModel = model === 'auto-pro-router' ? 'gemini-4-neon' : model;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(resolvedModel)}:generateContent`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          temperature: 0.15,
+          responseMimeType: 'application/json',
+        },
+      }),
+    });
+    if (!res.ok) throw new Error(`Gemini API (${res.status}): ${(await res.text()).slice(0, 320)}`);
+    const data = await res.json();
+    const resParts = data?.candidates?.[0]?.content?.parts || [];
+    const text = resParts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim() || resParts[0]?.text;
+    if (!text) throw new Error('Gemini returned an empty response.');
+    return extractJsonObject(text);
+  }
+
+  if (provider === 'openai') {
+    const content = [{ type: 'text', text: promptText }];
+    for (const img of images) {
+      if (!img.dataUrl) continue;
+      if (img.contextLabel) content.push({ type: 'text', text: img.contextLabel });
+      content.push({ type: 'image_url', image_url: { url: img.dataUrl, detail: 'high' } });
+    }
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.15,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'user', content }],
+      }),
+    });
+    if (!res.ok) throw new Error(`OpenAI API (${res.status}): ${(await res.text()).slice(0, 320)}`);
+    const data = await res.json();
+    const text = data?.choices?.[0]?.message?.content;
+    if (!text) throw new Error('OpenAI returned an empty response.');
+    return extractJsonObject(text);
+  }
+
+  if (provider === 'anthropic') {
+    const content = [{ type: 'text', text: promptText }];
+    for (const img of images) {
+      const parsed = parseDataUrl(img.dataUrl);
+      if (!parsed) continue;
+      if (img.contextLabel) content.push({ type: 'text', text: img.contextLabel });
+      content.push({
+        type: 'image',
+        source: { type: 'base64', media_type: parsed.mimeType, data: parsed.data },
+      });
+    }
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 4096,
+        temperature: 0.15,
+        messages: [{ role: 'user', content }],
+      }),
+    });
+    if (!res.ok) throw new Error(`Anthropic API (${res.status}): ${(await res.text()).slice(0, 320)}`);
+    const data = await res.json();
+    const text = data?.content?.find((c) => c.type === 'text')?.text;
+    if (!text) throw new Error('Anthropic returned an empty response.');
+    return extractJsonObject(text);
+  }
+
+  if (provider === 'ollama') {
+    const base64Images = [];
+    for (const img of images) {
+      const parsed = parseDataUrl(img.dataUrl);
+      if (parsed) base64Images.push(parsed.data);
+    }
+    const res = await fetch(`${ollamaUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        format: 'json',
+        messages: [
+          {
+            role: 'user',
+            content: promptText,
+            ...(base64Images.length ? { images: base64Images } : {}),
+          },
+        ],
+      }),
+    });
+    if (!res.ok) throw new Error(`Ollama error (${res.status}): ${(await res.text()).slice(0, 320)}`);
+    const data = await res.json();
+    const text = data?.message?.content;
+    if (!text) throw new Error('Ollama returned an empty response.');
+    return extractJsonObject(text);
+  }
+
+  throw new Error(`Unsupported AI provider: ${provider}`);
+}
+
+function enrichFinancialAudit(report, profile = {}) {
+  const markupPct = Number(profile.materialMarkupPct ?? 35);
+  const hourlyRate = Number(profile.hourlyRate ?? 125);
+  const calloutFee = Number(profile.calloutFee ?? 95);
+
+  const materials = (report.materialsUsed || []).map((m) => {
+    const costNum = parseMoney(m.unitCost ?? m.cost);
+    const totalCost = m.totalCostNum != null ? Number(m.totalCostNum) : costNum;
+    const sellPrice = m.sellPriceNum != null
+      ? Number(m.sellPriceNum)
+      : Number((totalCost * (1 + markupPct / 100)).toFixed(2));
+    return {
+      item: m.item || 'Trade material',
+      qty: String(m.qty || '1'),
+      source: m.source || 'Job notes / Van stock',
+      cost: totalCost > 0 ? formatMoney(totalCost) : (m.cost || '$0.00'),
+      costNum: totalCost,
+      sellPrice: sellPrice > 0 ? formatMoney(sellPrice) : formatMoney(totalCost),
+      sellPriceNum: sellPrice,
+      unbilledRisk: Boolean(m.unbilledRisk),
+      flagReason: m.flagReason || '',
+    };
+  });
+
+  const materialsCostTotal = Number(materials.reduce((s, m) => s + (m.costNum || 0), 0).toFixed(2));
+  const materialsSellTotal = Number(materials.reduce((s, m) => s + (m.sellPriceNum || 0), 0).toFixed(2));
+  const laborHours = Number(report.profitAudit?.laborHours ?? 1.5);
+  const laborTotal = Number((laborHours * hourlyRate).toFixed(2));
+  const subtotalExGst = Number((calloutFee + laborTotal + materialsSellTotal).toFixed(2));
+  const grossProfit = Number((subtotalExGst - materialsCostTotal).toFixed(2));
+  const grossMarginPct = subtotalExGst > 0 ? Math.round((grossProfit / subtotalExGst) * 100) : 0;
+
+  const capLimit = parseMoney(report.profitAudit?.approvedCap ?? 0);
+  const capStatus = capLimit > 0
+    ? subtotalExGst <= capLimit
+      ? `Within Pre-Approved Cap (${formatMoney(subtotalExGst)} / ${formatMoney(capLimit)})`
+      : `Exceeds Cap by ${formatMoney(subtotalExGst - capLimit)} — Request Variation Before Invoicing`
+    : 'No Spending Cap Specified';
+
+  const unbilledAlerts = (report.profitAudit?.unbilledAlerts || []).length
+    ? report.profitAudit.unbilledAlerts
+    : materials
+        .filter((m) => m.unbilledRisk)
+        .map((m) => `Unbilled part risk: ${m.item} (${m.cost}) — ${m.flagReason || 'Verify included on final invoice.'}`);
+
+  const csvRows = [
+    ['ItemCode', 'Description', 'Quantity', 'UnitAmount', 'AccountCode'],
+    ['CALLOUT', 'Service Callout & Diagnostic Attendance', '1', calloutFee.toFixed(2), '200'],
+    ['LABOUR', `Qualified Trade Labour (${laborHours} hrs @ ${formatMoney(hourlyRate)}/hr)`, String(laborHours), hourlyRate.toFixed(2), '200'],
+    ...materials.map((m, idx) => [
+      `MAT-${idx + 1}`,
+      `${m.item} (${m.source})`,
+      '1',
+      (m.sellPriceNum || m.costNum || 0).toFixed(2),
+      '200',
+    ]),
+  ];
+  const billingCsv = csvRows
+    .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+    .join('\n');
+
+  report.materialsUsed = materials;
+  report.profitAudit = {
+    markupPct,
+    hourlyRate,
+    calloutFee,
+    laborHours,
+    materialsCostTotal,
+    materialsSellTotal,
+    laborTotal,
+    subtotalExGst,
+    grossProfit,
+    grossMarginPct,
+    approvedCap: capLimit,
+    capStatus,
+    withinCap: capLimit === 0 || subtotalExGst <= capLimit,
+    unbilledAlerts,
+    recoveredDollars: Number(
+      materials
+        .filter((m) => m.unbilledRisk)
+        .reduce((s, m) => s + (m.sellPriceNum || 0), 0)
+        .toFixed(2)
+    ),
+    billingCsv,
+  };
+
+  return report;
+}
+
+// REAL 2-STAGE LIVE MULTI-AGENT PIPELINE WITH SMART MULTI-MODEL ROUTING
+// Stage 1 (Multimodal Vision): gemini-3.5-flash (or selected model) — Paperwork OCR + Spatial Fault Callouts + Uncertainty Audit
+// Stage 2 (Deep Reasoning): gemini-3.1-pro-preview (in auto-pro-router mode, with 3.5-flash fallback) — Profit/Parts Auditor + Audience Comms + Upsell
+async function runLiveMultiAgentPipeline({ aiConfig, mode, audience, paperworkImages, sitePhotos, voiceNote, profile, isBatch = false }) {
+  const isAutoGemini = aiConfig.provider === 'gemini' && aiConfig.model === 'auto-pro-router';
+  const stage1Model = isAutoGemini ? 'gemini-3.8-flash' : aiConfig.model;
+  const stage2Model = isAutoGemini ? (isBatch ? 'gemini-3.8-flash' : 'gemini-4-neon') : aiConfig.model;
+
+  const today = new Date().toISOString().slice(0, 10);
+  const biz = (profile?.businessName || '').trim() || 'Trade Business';
+  const tech = (profile?.techName || '').trim() || 'Technician';
+  const trade = (profile?.tradeType || '').trim() || 'General Maintenance';
+  const reviewUrl = (profile?.googleReviewUrl || '').trim();
+  const markupPct = Number(profile?.materialMarkupPct ?? 35);
+  const hourlyRate = Number(profile?.hourlyRate ?? 125);
+  const calloutFee = Number(profile?.calloutFee ?? 95);
+
+  const images = [];
+  (paperworkImages || []).forEach((img, i) => {
+    images.push({
+      dataUrl: img.dataUrl,
+      contextLabel: `PAPERWORK IMAGE #${i + 1} (${img.name || 'paperwork.jpg'}): Read ALL printed & handwritten text, numbers, addresses, emails, work order/PO refs, spending caps, and supplier receipt line items.`,
+    });
+  });
+  (sitePhotos || []).forEach((img, i) => {
+    images.push({
+      dataUrl: img.dataUrl,
+      contextLabel: `SITE PHOTO #${i + 1} (index=${i}, user_tag=${img.tag || 'Auto'}, name=${img.name || `photo-${i + 1}.jpg`}): Identify if Before/Issue Found/During/After, describe visible condition accurately, and locate focal/fault coordinates [x, y] from 0.0 to 1.0.`,
+    });
+  });
+
+  // STAGE 1: Real Vision OCR + Visual Site Evidence Extraction
+  const stage1Prompt = `You are Stage 1 of SiteSnap's Multi-Agent Trade AI: [Agent 1: Paperwork OCR Specialist] + [Agent 3: Visual Site Evidence Analyst].
+Trade: ${trade}. Workflow Mode: ${mode}. Today's date: ${today}.
+Technician Note: ${voiceNote ? `"${voiceNote}"` : '(None provided — extract everything from the images)'}
+Paperwork images attached: ${(paperworkImages || []).length}. Site photos attached: ${(sitePhotos || []).length}.
+
+Extract ONLY factual information actually present in the images and technician note. Never invent fake addresses, fake work order numbers, or fake receipt prices. If any handwriting or receipt number is blurry/ambiguous, add a short warning to "ocrConfidenceWarnings" so the user can double-check it instead of guessing.
+
+Return ONLY valid JSON:
+{
+  "ocrAgentFinding": "1-sentence summary of what Agent 1 actually read from the paperwork/notes",
+  "visualAgentFinding": "1-sentence summary of what Agent 3 actually observed in the site photos",
+  "ocrConfidenceWarnings": ["Any blurry/uncertain text or numbers to verify, or empty array []"],
+  "documentTypes": ["e.g. Work Order", "Supplier Receipt", "Handwritten Note"],
+  "workOrderRef": "Exact WO/PO/Job ref read, or '' if none",
+  "propertyAddress": "Exact address read, or ''",
+  "suburbOnly": "Suburb and state/city only (NO street number), or ''",
+  "clientName": "Client, agency, or PM name read, or ''",
+  "clientEmail": "Exact email read, or ''",
+  "clientPhone": "Exact phone read, or ''",
+  "tenantOrOccupant": "Tenant/onsite contact read, or ''",
+  "approvedCap": 0,
+  "estimatedLaborHours": 1.5,
+  "rawPaperworkSummary": "Comprehensive summary of all handwritten & printed text read from the paperwork.",
+  "keyFields": [{ "label": "Field name", "value": "Extracted value" }],
+  "extractedMaterials": [
+    { "item": "Exact part/material name", "qty": "1", "source": "Docket/Receipt # or Note", "cost": "$0.00" }
+  ],
+  "observedIssue": "Factual description of the fault/issue observed in photos & notes",
+  "observedWorkDone": ["Factual action 1", "Factual action 2"],
+  "observedSecondaryWear": "Any secondary wear, aging component, or potential preventive work mentioned or visible, or ''",
+  "photoLabels": [
+    {
+      "index": 0,
+      "tag": "Before",
+      "caption": "Factual client-ready caption for site photo #1",
+      "autoCallout": { "x": 0.5, "y": 0.5, "label": "SHORT UPPERCASE LABEL" }
+    }
+  ]
+}`;
+
+  const stage1 = await callVisionJson({
+    ...aiConfig,
+    model: stage1Model,
+    promptText: stage1Prompt,
+    images,
+  });
+
+  // STAGE 2: Real Profit/Unbilled-Parts Auditor + Audience Comms, Upsell & Social Strategist
+  const audienceGuide = {
+    property_manager:
+      'Property Manager / Strata Manager: crisp, factual, zero fluff. Clarify wear-and-tear vs misuse objectively if evident, confirm cap compliance, confirm cleanup/testing, and make it 1-click ready to approve for invoicing with ZERO email back-and-forth.',
+    homeowner:
+      'Homeowner: warm, friendly, plain English, zero confusing trade jargon. Reassure them what was fixed and tested.',
+    commercial:
+      'Commercial Builder / Site Supervisor: concise, scope/PO-aligned, formal handover & defect-clearance focus.',
+  }[audience] || 'Property Manager / Client: clear, professional, zero back-and-forth.';
+
+  const stage2Prompt = `You are Stage 2 of SiteSnap's Multi-Agent Trade AI: [Agent 2: Profit & Unbilled-Parts Auditor] + [Agent 4: Audience Comms, Upsell & Local Marketing Strategist].
+
+BUSINESS PROFILE:
+- Business: ${biz} | Technician: ${tech} | Trade: ${trade}
+- Rates: Callout $${calloutFee}, Labour $${hourlyRate}/hr, Material Markup ${markupPct}%
+- Google Review URL: ${reviewUrl || '(Not configured — do NOT invent a fake link; write a polite review request without a placeholder URL)'}
+- Target Audience & Tone: ${audienceGuide}
+
+VERIFIED STAGE-1 OCR & VISUAL FINDINGS:
+${JSON.stringify(stage1, null, 2)}
+
+ORIGINAL TECHNICIAN NOTE:
+${voiceNote ? `"${voiceNote}"` : '(None)'}
+
+YOUR TASKS:
+1. [Agent 2 — Profit & Unbilled-Parts Auditor]:
+   - Include all extractedMaterials from Stage 1 accurately.
+   - Check if common small job-specific consumables/disposal items (e.g. PTFE/sealant, fixings, fasteners, cable clips, waste removal) were clearly used for this trade task yet missing from the supplier receipt—if genuinely applicable, add at most 1 realistic consumable line marked "unbilledRisk": true with a brief "flagReason" and realistic modest cost, and add a clear alert in "unbilledAlerts".
+   - Do NOT fabricate wild costs or legal compliance certificates.
+2. [Agent 4 — Comms, Upsell & Local Marketing Strategist]:
+   - Produce a polished, zero-back-and-forth Job Completion Report & Client Email tailored strictly to the Target Audience above.
+   - If Stage 1 found secondary wear or a logical preventive follow-up ("observedSecondaryWear"), populate "upsellOpportunity" with "detected": true, a realistic ballpark price, and a 1-line quick-approve reply. Otherwise set "detected": false.
+   - Write a natural, short Google Review SMS${reviewUrl ? ` including ${reviewUrl}` : ' (no fake URL — omit link since Google Review URL is not set yet)'}.
+   - Write an anonymized local marketing post ("socialPost") using ONLY "suburbOnly" (NEVER include a street number or client full name for privacy!).
+   - Write a concise 4-bullet "careAndOperationGuide" tailored specifically to the exact fixture/work completed (how to operate, simple care tips, what's normal, and when to call back) so the homeowner doesn't call with basic questions 3 days later.
+
+Return ONLY valid JSON:
+{
+  "profitAgentFinding": "1-sentence summary of Agent 2's parts/markup/cap audit",
+  "commsAgentFinding": "1-sentence summary of Agent 4's audience tone, upsell & marketing output",
+  "audience": "${audience}",
+  "jobTitle": "Clear professional job title",
+  "workOrderRef": "Exact ref from Stage 1 or SS-${today.replace(/-/g, '').slice(2)}-01 if none",
+  "dateCompleted": "${today}",
+  "propertyAddress": "Exact address from Stage 1 or 'Not specified — click to edit'",
+  "suburbOnly": "Suburb only (NO street number)",
+  "clientName": "Client/agency name from Stage 1 or 'Client — click to edit'",
+  "clientContact": "Email or phone from Stage 1 or ''",
+  "tenantOrOccupant": "Tenant/occupant from Stage 1 or ''",
+  "status": "Completed",
+  "executiveSummary": "2-3 crisp sentences tailored to the target audience.",
+  "issueFound": "Clear factual description of root cause / fault.",
+  "workCompleted": ["Bullet 1", "Bullet 2"],
+  "testingAndHandover": ["Testing/verification check 1", "Clean-up/handover check 2"],
+  "materialsUsed": [
+    { "item": "Material", "qty": "1", "source": "Source", "cost": "$0.00", "unbilledRisk": false, "flagReason": "" }
+  ],
+  "profitAudit": {
+    "laborHours": 1.5,
+    "approvedCap": 0,
+    "unbilledAlerts": []
+  },
+  "upsellOpportunity": {
+    "detected": false,
+    "title": "",
+    "reason": "",
+    "ballparkPrice": "",
+    "quickApproveReply": ""
+  },
+  "followUpNotes": "Recommended follow-up or 'None — issue fully resolved.'",
+  "careAndOperationGuide": [
+    "Plain-English operating / care tip 1 specific to what was fixed or installed",
+    "Tip 2",
+    "Tip 3",
+    "Tip 4"
+  ],
+  "clientEmail": {
+    "to": "",
+    "subject": "Job Completed — ...",
+    "body": "Tailored zero-back-and-forth email body."
+  },
+  "reviewSms": "Friendly short review SMS with review link.",
+  "socialPost": {
+    "headline": "Punchy Before/After headline (max 44 chars)",
+    "caption": "Anonymized local SEO caption (suburb only, zero street address).",
+    "hashtags": "#LocalTradie #BeforeAndAfter"
+  },
+  "zeroBackAndForthChecks": [
+    { "label": "Check label", "ok": true }
+  ]
+}`;
+
+  let actualStage2Model = stage2Model;
+  let stage2;
+  try {
+    stage2 = await callVisionJson({
+      ...aiConfig,
+      model: stage2Model,
+      promptText: stage2Prompt,
+      images: [],
+    });
+  } catch (err) {
+    if (isAutoGemini && stage2Model !== 'gemini-3.8-flash') {
+      actualStage2Model = 'gemini-3.8-flash';
+      stage2 = await callVisionJson({
+        ...aiConfig,
+        model: 'gemini-3.8-flash',
+        promptText: stage2Prompt,
+        images: [],
+      });
+    } else {
+      throw err;
+    }
+  }
+
+  // Merge verified Stage 1 + Stage 2 into final report (clean tradie-facing labels — no internal model names)
+  const ocrWarnings = Array.isArray(stage1.ocrConfidenceWarnings) ? stage1.ocrConfidenceWarnings.filter(Boolean) : [];
+  const report = {
+    ...stage2,
+    agentTrace: [
+      { agent: 'Paperwork Reader', finding: stage1.ocrAgentFinding || 'Extracted structured fields from paperwork & notes.' },
+      { agent: 'Parts & Margin Check', finding: stage2.profitAgentFinding || 'Checked materials, markup & spending cap.' },
+      { agent: 'Photo Labeling', finding: stage1.visualAgentFinding || 'Analyzed site photos & fault callouts.' },
+      { agent: 'Client Comms & Upsell', finding: stage2.commsAgentFinding || 'Prepared client email, upsell & marketing post.' },
+    ],
+    paperworkExtracted: {
+      documentTypes: stage1.documentTypes || [],
+      keyFields: stage1.keyFields || [],
+      rawSummary: stage1.rawPaperworkSummary || '',
+      ocrWarnings,
+    },
+    photoLabels: Array.isArray(stage1.photoLabels) ? stage1.photoLabels : [],
+    zeroBackAndForthChecks: [
+      ...(stage2.zeroBackAndForthChecks || []),
+      ...ocrWarnings.map((w) => ({ label: `Double-check: ${w}`, ok: false })),
+    ],
+  };
+
+  return enrichFinancialAudit(report, profile);
+}
+
+async function refineReportLive({ aiConfig, report, instruction, profile }) {
+  const promptText = `You are SiteSnap AI Co-Pilot. Update the JSON Job Completion Report below according to this exact user instruction:
+"${instruction}"
+
+Preserve all existing schema keys (agentTrace, audience, jobTitle, workOrderRef, dateCompleted, propertyAddress, suburbOnly, clientName, clientContact, status, executiveSummary, issueFound, workCompleted, testingAndHandover, materialsUsed, profitAudit, upsellOpportunity, followUpNotes, paperworkExtracted, photoLabels, clientEmail, reviewSms, socialPost, zeroBackAndForthChecks).
+Append one entry to agentTrace: { "agent": "AI Co-Pilot", "finding": "Brief summary of change applied" }.
+Return ONLY valid JSON.
+
+CURRENT REPORT JSON:
+${JSON.stringify(report)}`;
+
+  const updated = await callVisionJson({ ...aiConfig, promptText, images: [] });
+  return enrichFinancialAudit(updated, profile);
+}
+
+function renderPublicPortalHtml(shareId, entry) {
+  const { report, profile, sitePhotos = [], approvedAt, approvedBy } = entry;
+  const accent = profile?.accentColor || '#d97706';
+  const beforePhoto = sitePhotos.find((p, i) => (report.photoLabels?.[i]?.tag || p.tag || '').toLowerCase().includes('before')) || sitePhotos[0];
+  const afterPhoto = sitePhotos.find((p, i) => (report.photoLabels?.[i]?.tag || p.tag || '').toLowerCase().includes('after')) || sitePhotos[1];
+  const hasSlider = Boolean(beforePhoto && afterPhoto && beforePhoto !== afterPhoto);
+
+  const materialsRows = (report.materialsUsed || [])
+    .map(
+      (m) => `<tr><td>${escapeHtml(m.item)}</td><td>${escapeHtml(m.qty)}</td><td>${escapeHtml(m.source)}</td><td>${escapeHtml(m.sellPrice || m.cost || '—')}</td></tr>`
+    )
+    .join('');
+
+  const photosCards = sitePhotos
+    .map((p, idx) => {
+      const lbl = (report.photoLabels || []).find((l) => l.index === idx) || { tag: p.tag || 'Photo', caption: `Site Photo #${idx + 1}` };
+      const cls = (lbl.tag || '').toLowerCase().includes('before') ? 'before' : (lbl.tag || '').toLowerCase().includes('after') ? 'after' : '';
+      return `<div class="pcard"><div class="pwrap"><img src="${p.dataUrl || p.url || ''}" alt="${escapeHtml(lbl.caption)}" /><span class="pbadge ${cls}">${escapeHtml(lbl.tag)}</span></div><div class="pcap">${escapeHtml(lbl.caption)}</div></div>`;
+    })
+    .join('');
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${escapeHtml(report.workOrderRef)} — ${escapeHtml(report.jobTitle)}</title>
+<style>
+  :root { --accent: ${escapeHtml(accent)}; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #111827; padding: 28px 16px 60px; }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  .top-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; color: #e2e8f0; flex-wrap: wrap; }
+  .btn { padding: 10px 16px; border-radius: 9px; font-weight: 700; font-size: 13.5px; border: none; cursor: pointer; }
+  .btn-approve { background: #10b981; color: #052e1e; }
+  .btn-print { background: #334155; color: #fff; }
+  .approved-pill { background: rgba(16,185,129,0.2); border: 1px solid #10b981; color: #6ee7b7; padding: 8px 14px; border-radius: 9px; font-weight: 700; font-size: 13px; }
+  .sheet { background: #fff; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.45); }
+  .banner { background: #111827; color: #fff; padding: 24px 30px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; border-bottom: 5px solid var(--accent); }
+  .biz { font-size: 21px; font-weight: 800; }
+  .meta { font-size: 12.5px; color: #cbd5e1; margin-top: 3px; }
+  .ref-box { text-align: right; }
+  .ref-box .t { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: #fbbf24; font-weight: 800; }
+  .ref-box .r { font-size: 20px; font-weight: 800; font-family: monospace; }
+  .body { padding: 28px 30px; }
+  h1 { margin: 0 0 16px; font-size: 22px; color: #0f172a; }
+  .mgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-bottom: 22px; }
+  .mgrid small { display: block; font-size: 10.5px; text-transform: uppercase; color: #64748b; font-weight: 800; }
+  .mgrid strong { font-size: 13.5px; color: #0f172a; }
+  .sec { margin-bottom: 22px; }
+  .sec h2 { margin: 0 0 8px; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #475569; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 5px; }
+  .sec p, .sec li { font-size: 14px; color: #1e293b; line-height: 1.55; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { background: #f1f5f9; text-align: left; padding: 8px 10px; border: 1px solid #e2e8f0; font-size: 11px; text-transform: uppercase; }
+  td { padding: 8px 10px; border: 1px solid #e2e8f0; }
+  .slider-box { position: relative; width: 100%; height: 340px; border-radius: 10px; overflow: hidden; border: 1px solid #cbd5e1; user-select: none; margin-bottom: 16px; }
+  .slider-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .slider-after { clip-path: inset(0 0 0 50%); }
+  .slider-range { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; z-index: 5; margin: 0; }
+  .slider-line { position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; background: #fff; box-shadow: 0 0 10px rgba(0,0,0,0.6); z-index: 4; pointer-events: none; }
+  .slider-tag { position: absolute; top: 12px; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 800; color: #fff; z-index: 3; }
+  .slider-tag.b { left: 12px; background: #dc2626; }
+  .slider-tag.a { right: 12px; background: #059669; }
+  .pgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .pcard { border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; background: #f8fafc; }
+  .pwrap { position: relative; }
+  .pcard img { width: 100%; height: 210px; object-fit: cover; display: block; }
+  .pbadge { position: absolute; top: 10px; left: 10px; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 800; color: #fff; background: #0f172a; text-transform: uppercase; }
+  .pbadge.before { background: #dc2626; }
+  .pbadge.after { background: #059669; }
+  .pcap { padding: 10px 12px; font-size: 13px; color: #1e293b; }
+  .upsell { background: #fffbeb; border: 1.5px solid #f59e0b; border-radius: 10px; padding: 14px 16px; }
+  @media print { body { background: #fff; padding: 0; } .top-actions, .slider-box { display: none !important; } .sheet { box-shadow: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-actions">
+    <div><strong>Live Job Completion Portal</strong> • Verified by ${escapeHtml(profile?.businessName || 'AuraTradie')}</div>
+    <div style="display:flex; gap:10px; align-items:center">
+      <button class="btn btn-print" onclick="window.print()">🖨️ Download / Print PDF</button>
+      <span id="approve-wrap">
+        ${
+          approvedAt
+            ? `<span class="approved-pill">✅ Approved for Invoicing (${escapeHtml(approvedBy || 'Client')})</span>`
+            : `<button class="btn btn-approve" id="approve-btn">✅ Approve Report for Invoicing</button>`
+        }
+      </span>
+    </div>
+  </div>
+  <div class="sheet">
+    <div class="banner">
+      <div>
+        <div class="biz">${escapeHtml(profile?.businessName || 'Trade Services')}</div>
+        <div class="meta">${escapeHtml([profile?.tradeType, profile?.license, profile?.phone, profile?.email].filter(Boolean).join(' • '))}</div>
+      </div>
+      <div class="ref-box">
+        <div class="t">Job Completion Report</div>
+        <div class="r">${escapeHtml(report.workOrderRef)}</div>
+      </div>
+    </div>
+    <div class="body">
+      <h1>${escapeHtml(report.jobTitle)}</h1>
+      <div class="mgrid">
+        <div><small>Property Address</small><strong>${escapeHtml(report.propertyAddress)}</strong></div>
+        <div><small>Client / Agency</small><strong>${escapeHtml(report.clientName)}</strong></div>
+        <div><small>Date Completed</small><strong>${escapeHtml(report.dateCompleted)}</strong></div>
+        <div><small>Technician</small><strong>${escapeHtml(profile?.techName || 'Technician')}</strong></div>
+      </div>
+      ${
+        hasSlider
+          ? `<div class="sec"><h2>Interactive Before &amp; After Comparison (Drag Slider)</h2>
+             <div class="slider-box">
+               <img src="${beforePhoto.dataUrl || beforePhoto.url || ''}" alt="Before" />
+               <img src="${afterPhoto.dataUrl || afterPhoto.url || ''}" alt="After" class="slider-after" id="sa" />
+               <div class="slider-line" id="sl"></div>
+               <span class="slider-tag b">BEFORE</span>
+               <span class="slider-tag a">AFTER</span>
+               <input type="range" min="0" max="100" value="50" class="slider-range" id="sr" />
+             </div></div>`
+          : ''
+      }
+      <div class="sec"><h2>Executive Summary</h2><p>${escapeHtml(report.executiveSummary)}</p></div>
+      <div class="sec"><h2>Root Cause / Issue Found</h2><p>${escapeHtml(report.issueFound)}</p></div>
+      <div class="sec"><h2>Work Completed</h2><ul>${(report.workCompleted || []).map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></div>
+      ${materialsRows ? `<div class="sec"><h2>Materials &amp; Parts</h2><table><thead><tr><th>Description</th><th>Qty</th><th>Source</th><th>Line Total</th></tr></thead><tbody>${materialsRows}</tbody></table></div>` : ''}
+      <div class="sec"><h2>Testing &amp; Handover</h2><ul>${(report.testingAndHandover || []).map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul></div>
+      ${
+        (report.careAndOperationGuide || []).length
+          ? `<div class="sec"><h2>Customer Care &amp; Operation Guide</h2><ul>${report.careAndOperationGuide.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul></div>`
+          : ''
+      }
+      ${
+        report.upsellOpportunity?.detected
+          ? `<div class="sec"><div class="upsell"><strong>💡 Optional Recommended Extra Work: ${escapeHtml(report.upsellOpportunity.title)}</strong><p style="margin:6px 0">${escapeHtml(report.upsellOpportunity.reason)}</p><p style="margin:0"><strong>Ballpark:</strong> ${escapeHtml(report.upsellOpportunity.ballparkPrice)} — <em>${escapeHtml(report.upsellOpportunity.quickApproveReply)}</em></p></div></div>`
+          : ''
+      }
+      ${photosCards ? `<div class="sec"><h2>Labeled Site Photos</h2><div class="pgrid">${photosCards}</div></div>` : ''}
+    </div>
+  </div>
+  ${buildViralFooterHtml(profile, false)}
+</div>
+<script>
+  const sr = document.getElementById('sr');
+  if (sr) {
+    sr.addEventListener('input', () => {
+      const v = sr.value;
+      document.getElementById('sa').style.clipPath = 'inset(0 0 0 ' + v + '%)';
+      document.getElementById('sl').style.left = v + '%';
+    });
+  }
+  const ab = document.getElementById('approve-btn');
+  if (ab) {
+    ab.addEventListener('click', async () => {
+      const name = prompt('Enter your name to confirm approval for invoicing:', '${escapeHtml(report.clientName || 'Property Manager')}');
+      if (name === null) return;
+      ab.disabled = true;
+      ab.textContent = 'Recording approval...';
+      const r = await fetch('/api/share/${encodeURIComponent(shareId)}/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approvedBy: name || 'Client' }),
+      });
+      if (r.ok) {
+        document.getElementById('approve-wrap').innerHTML = '<span class="approved-pill">✅ Approved for Invoicing (' + (name || 'Client') + ')</span>';
+      }
+    });
+  }
+</script>
+</body>
+</html>`;
+}
+
+function renderVariationPortalHtml(varId, entry) {
+  const { variation, profile, approvedAt, approvedBy, declinedAt } = entry;
+  const accent = profile?.accentColor || '#d97706';
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Scope Variation Approval — ${escapeHtml(variation.variationRef || varId)}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #111827; padding: 32px 16px; }
+  .card { max-width: 680px; margin: 0 auto; background: #fff; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.45); }
+  .head { background: #111827; color: #fff; padding: 22px 26px; border-bottom: 5px solid ${escapeHtml(accent)}; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .body { padding: 26px; }
+  h1 { margin: 0 0 12px; font-size: 21px; }
+  .price-box { background: #fffbeb; border: 2px solid #f59e0b; border-radius: 10px; padding: 14px 16px; margin: 16px 0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .price { font-size: 24px; font-weight: 900; color: #b45309; }
+  .meta { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; font-size: 13.5px; display: grid; gap: 6px; margin-bottom: 16px; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+  .btn { padding: 13px 20px; border-radius: 10px; border: none; font-weight: 800; font-size: 14.5px; cursor: pointer; }
+  .btn-yes { background: #10b981; color: #052e1e; flex: 1; }
+  .btn-no { background: #e2e8f0; color: #334155; }
+  .pill { padding: 12px 16px; border-radius: 10px; font-weight: 800; font-size: 14px; }
+  .pill.ok { background: #d1fae5; color: #065f46; }
+  .pill.no { background: #fee2e2; color: #991b1b; }
+  img { width: 100%; max-height: 280px; object-fit: cover; border-radius: 10px; margin-top: 12px; border: 1px solid #cbd5e1; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <div><strong style="font-size:18px">${escapeHtml(profile?.businessName || 'Trade Services')}</strong><div style="font-size:12px; color:#cbd5e1">On-Site Extra Work / Scope Variation Confirmation</div></div>
+      <div style="text-align:right; font-family:monospace; font-weight:800; color:#fbbf24">${escapeHtml(variation.variationRef || varId)}</div>
+    </div>
+    <div class="body">
+      <h1>${escapeHtml(variation.title || 'Additional Work Requested')}</h1>
+      <div class="meta">
+        <div><strong>Property / Job:</strong> ${escapeHtml(variation.propertyAddress || 'Current Job Site')}</div>
+        <div><strong>Client:</strong> ${escapeHtml(variation.clientName || 'Client')}</div>
+        <div><strong>Schedule Impact:</strong> ${escapeHtml(variation.scheduleImpact || 'Completed during current visit')}</div>
+      </div>
+      <p style="font-size:14.5px; line-height:1.6; color:#1e293b">${escapeHtml(variation.scopeDescription || '')}</p>
+      ${variation.exclusions ? `<p style="font-size:13px; color:#475569"><strong>Clarification / Exclusions:</strong> ${escapeHtml(variation.exclusions)}</p>` : ''}
+      ${entry.photoDataUrl ? `<img src="${entry.photoDataUrl}" alt="Variation Photo" />` : ''}
+      <div class="price-box">
+        <div><strong>Additional Agreed Cost (Outside Original Quote)</strong><div style="font-size:12px; color:#78350f">${escapeHtml(variation.priceNote || 'Fixed addition ex GST')}</div></div>
+        <div class="price">${escapeHtml(variation.extraPrice || '$0.00')}</div>
+      </div>
+      <div id="status-area">
+        ${
+          approvedAt
+            ? `<div class="pill ok">✅ Approved by ${escapeHtml(approvedBy || 'Client')} on ${escapeHtml(new Date(approvedAt).toLocaleString())}</div>`
+            : declinedAt
+              ? `<div class="pill no">❌ Declined — original scope only will be completed.</div>`
+              : `<div class="actions">
+                   <button class="btn btn-yes" id="btn-approve">✅ Approve Extra Work (${escapeHtml(variation.extraPrice || '')})</button>
+                   <button class="btn btn-no" id="btn-decline">Decline Extra</button>
+                 </div>`
+        }
+      </div>
+    </div>
+  </div>
+  ${buildViralFooterHtml(profile, false)}
+<script>
+  const okBtn = document.getElementById('btn-approve');
+  const noBtn = document.getElementById('btn-decline');
+  if (okBtn) {
+    okBtn.addEventListener('click', async () => {
+      const name = prompt('Enter your full name to confirm approval of this extra work:', '${escapeHtml(variation.clientName || '')}');
+      if (name === null) return;
+      okBtn.disabled = true;
+      const r = await fetch('/api/variation/${encodeURIComponent(varId)}/respond', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision: 'approved', name: name || 'Client' })
+      });
+      if (r.ok) document.getElementById('status-area').innerHTML = '<div class="pill ok">✅ Approved by ' + (name || 'Client') + ' — timestamp logged!</div>';
+    });
+  }
+  if (noBtn) {
+    noBtn.addEventListener('click', async () => {
+      noBtn.disabled = true;
+      const r = await fetch('/api/variation/${encodeURIComponent(varId)}/respond', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision: 'declined', name: 'Client' })
+      });
+      if (r.ok) document.getElementById('status-area').innerHTML = '<div class="pill no">❌ Declined — original scope only will be completed.</div>';
+    });
+  }
+</script>
+</body>
+</html>`;
+}
+
+function renderPublicIntakePortalHtml(slug, cfg, customerNameHint = '', linkObj = null) {
+  const accent = cfg.accentColor || '#d97706';
+  const biz = cfg.businessName || 'Trade Services';
+  const linkId = linkObj?.linkId || '';
+  const submissions = Array.isArray(linkObj?.submissions) ? linkObj.submissions : [];
+  const hasSaved = submissions.length > 0;
+  const greeting = hasSaved
+    ? `Saved Job Request for ${biz}`
+    : customerNameHint
+      ? `Hi ${customerNameHint} — tell us what you need done`
+      : `Send ${biz} photos & details of what you need done`;
+
+  const savedHtml = hasSaved
+    ? `<div class="body" id="saved-view" style="border-bottom:1px solid #253344">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap">
+          <div style="font-size:13px; font-weight:800; color:#6ee7b7">✅ Saved Customer Photos &amp; Job Details</div>
+          <button type="button" class="photo-btn" id="btn-toggle-add" style="margin:0; padding:7px 12px; font-size:12.5px">➕ Add More Photos / Details</button>
+        </div>
+        ${submissions
+          .map(
+            (sub, idx) => `
+          <div class="saved-card">
+            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px">
+              <strong style="font-size:15px">${escapeHtml(sub.name || customerNameHint || 'Customer')}</strong>
+              <span style="font-size:11.5px; color:#98a8bc">${submissions.length > 1 ? `Update #${idx + 1} • ` : ''}${escapeHtml(new Date(sub.submittedAt).toLocaleString())}</span>
+            </div>
+            <div class="meta-pills">
+              ${sub.suburb ? `<span>📍 ${escapeHtml(sub.suburb)}</span>` : ''}
+              ${sub.contact ? `<span>📞 ${escapeHtml(sub.contact)}</span>` : ''}
+              ${sub.preferredSlot ? `<span>🗓️ ${escapeHtml(sub.preferredSlot)}</span>` : ''}
+              ${sub.budget ? `<span>💰 ${escapeHtml(sub.budget)}</span>` : ''}
+            </div>
+            ${
+              sub.description
+                ? `<div class="saved-desc"><div style="font-size:11px; text-transform:uppercase; color:#98a8bc; font-weight:800; margin-bottom:4px">What the Customer Needs</div>${escapeHtml(sub.description)}</div>`
+                : ''
+            }
+            ${
+              (sub.photos || []).length
+                ? `<div class="saved-gallery">${sub.photos
+                    .map(
+                      (p) =>
+                        `<div class="saved-photo"><a href="${escapeHtml(p.url)}" target="_blank" title="Open full photo"><img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.name || 'Customer photo')}" /></a><a class="dl-link" href="${escapeHtml(p.url)}" download="${escapeHtml(p.name || 'photo.jpg')}">⬇️ Download</a></div>`
+                    )
+                    .join('')}</div>`
+                : ''
+            }
+          </div>`
+          )
+          .join('')}
+      </div>`
+    : '';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${hasSaved ? 'Saved Job Request' : 'Send Job Photos'} — ${escapeHtml(biz)}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0f14; color: #f3f6fa; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; padding: 24px 14px 48px; }
+  .box { max-width: 700px; margin: 0 auto; background: #141c26; border: 1px solid #253344; border-radius: 16px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.5); }
+  .head { background: #111827; padding: 22px 24px; border-bottom: 4px solid ${escapeHtml(accent)}; }
+  .biz { font-size: 21px; font-weight: 800; }
+  .sub { font-size: 13.5px; color: #98a8bc; margin-top: 4px; }
+  .body { padding: 22px 24px; display: grid; gap: 14px; }
+  label { display: block; font-size: 12px; font-weight: 700; color: #98a8bc; margin-bottom: 5px; }
+  input, textarea, select { width: 100%; background: #1b2532; border: 1px solid #34465c; border-radius: 9px; padding: 11px 13px; color: #f3f6fa; font: inherit; font-size: 14.5px; }
+  .photo-drop { border: 2px dashed #3a4f69; border-radius: 12px; padding: 18px; text-align: center; background: rgba(27,37,50,0.6); }
+  .photo-btn { display: inline-block; background: #243142; border: 1px solid #475e7b; color: #f3f6fa; padding: 10px 16px; border-radius: 9px; font-weight: 700; font-size: 14px; cursor: pointer; margin-top: 6px; }
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 12px; }
+  .thumb { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid #34465c; }
+  .thumb img { width: 100%; height: 82px; object-fit: cover; display: block; }
+  .thumb button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: none; background: rgba(0,0,0,0.85); color: #fff; font-weight: 800; cursor: pointer; }
+  .btn { background: ${escapeHtml(accent)}; color: #11161c; border: none; border-radius: 11px; padding: 14px 18px; font-weight: 800; font-size: 15.5px; cursor: pointer; width: 100%; }
+  .btn:disabled { opacity: 0.6; }
+  .result { display: none; background: rgba(16,185,129,0.12); border: 1.5px solid #10b981; border-radius: 11px; padding: 16px; }
+  .bands { background: #1b2532; border: 1px solid #2a3a4d; border-radius: 9px; padding: 11px 13px; font-size: 12.5px; color: #cbd5e1; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .saved-card { background: #1b2532; border: 1px solid #2e4056; border-radius: 12px; padding: 14px 16px; display: grid; gap: 10px; }
+  .meta-pills { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12.5px; color: #cbd5e1; }
+  .meta-pills span { background: #111827; border: 1px solid #2a3a4d; border-radius: 7px; padding: 4px 9px; }
+  .saved-desc { background: #111827; border: 1px solid #253344; border-radius: 9px; padding: 12px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; color: #f3f6fa; }
+  .saved-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
+  .saved-photo { background: #111827; border: 1px solid #2a3a4d; border-radius: 9px; overflow: hidden; }
+  .saved-photo img { width: 100%; height: 145px; object-fit: cover; display: block; }
+  .dl-link { display: block; text-align: center; padding: 6px; font-size: 12px; font-weight: 700; color: #7dd3fc; text-decoration: none; border-top: 1px solid #253344; }
+  @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="head">
+      <div class="biz">${escapeHtml(biz)}</div>
+      <div class="sub">${escapeHtml(greeting)}</div>
+    </div>
+    ${savedHtml}
+    <div class="body" id="form-area" style="${hasSaved ? 'display:none' : ''}">
+      ${cfg.priceBands ? `<div class="bands"><strong>Typical Price Guide:</strong> ${escapeHtml(cfg.priceBands)}</div>` : ''}
+
+      <div class="photo-drop">
+        <div style="font-size:28px">📸</div>
+        <div style="font-weight:700; font-size:14px">Add Photos of What You Want Done (Up to 6)</div>
+        <div style="font-size:12px; color:#98a8bc; margin-top:2px">Clear photos help us quote accurately without wasting your time</div>
+        <label class="photo-btn" for="c-photos">📷 Choose / Take Photos</label>
+        <input id="c-photos" type="file" accept="image/*" multiple style="display:none" />
+        <div class="thumbs" id="c-thumbs"></div>
+      </div>
+
+      <div>
+        <label>What do you want fixed, replaced, or installed?</label>
+        <textarea id="c-desc" rows="4" placeholder="Describe what you'd like done, any measurements, colours, or issues..."></textarea>
+      </div>
+
+      <div class="grid2">
+        <div><label>Your Name</label><input id="c-name" value="${escapeHtml(submissions[0]?.name || customerNameHint)}" placeholder="Your name" /></div>
+        <div><label>Phone or Email (so we can reply)</label><input id="c-contact" value="${escapeHtml(submissions[0]?.contact || '')}" placeholder="0400... or email" /></div>
+      </div>
+
+      <div class="grid2">
+        <div><label>Address or Suburb</label><input id="c-suburb" value="${escapeHtml(submissions[0]?.suburb || '')}" placeholder="e.g. 14 King St, Norwood" /></div>
+        <div><label>Best Time / Urgency</label>
+          <select id="c-slot">
+            <option>ASAP / Urgent</option>
+            <option>This week (Flexible)</option>
+            <option>Weekday Morning (8am – 12pm)</option>
+            <option>Weekday Afternoon (12pm – 4pm)</option>
+            <option>Just looking for a quote first</option>
+          </select>
+        </div>
+      </div>
+
+      <div><label>Rough Budget (Optional)</label><input id="c-budget" value="${escapeHtml(submissions[0]?.budget || '')}" placeholder="e.g. $400 – $1,000 or unsure" /></div>
+
+      <button class="btn" id="c-submit">⚡ Send Photos &amp; Details to ${escapeHtml(biz)}</button>
+      <div class="result" id="c-result"></div>
+    </div>
+  </div>
+  ${buildViralFooterHtml(cfg, true)}
+<script>
+  const LINK_ID = ${JSON.stringify(linkId)};
+  const toggleBtn = document.getElementById('btn-toggle-add');
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      const fa = document.getElementById('form-area');
+      const open = fa.style.display === 'none';
+      fa.style.display = open ? 'grid' : 'none';
+      toggleBtn.textContent = open ? '✕ Hide Form' : '➕ Add More Photos / Details';
+    });
+  }
+  const selectedPhotos = [];
+  function compress(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const max = 1200;
+          let w = img.width, h = img.height;
+          if (w > max || h > max) {
+            if (w >= h) { h = Math.round(h * max / w); w = max; }
+            else { w = Math.round(w * max / h); h = max; }
+          }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          c.getContext('2d').drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', 0.8));
+        };
+        img.onerror = reject;
+        img.src = r.result;
+      };
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+  }
+  function renderThumbs() {
+    const box = document.getElementById('c-thumbs');
+    box.innerHTML = '';
+    selectedPhotos.forEach((p, idx) => {
+      const d = document.createElement('div');
+      d.className = 'thumb';
+      d.innerHTML = '<img src="' + p.dataUrl + '" /><button type="button">×</button>';
+      d.querySelector('button').onclick = () => { selectedPhotos.splice(idx, 1); renderThumbs(); };
+      box.appendChild(d);
+    });
+  }
+  document.getElementById('c-photos').addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    for (const f of files) {
+      if (selectedPhotos.length >= 6) break;
+      if (!f.type.startsWith('image/')) continue;
+      selectedPhotos.push({ name: f.name || 'photo.jpg', dataUrl: await compress(f) });
+    }
+    renderThumbs();
+    e.target.value = '';
+  });
+  document.getElementById('c-submit').addEventListener('click', async () => {
+    const btn = document.getElementById('c-submit');
+    const name = document.getElementById('c-name').value.trim();
+    const desc = document.getElementById('c-desc').value.trim();
+    if (!name || (!desc && !selectedPhotos.length)) { alert('Please enter your name and describe what you want done (or add photos).'); return; }
+    btn.disabled = true; btn.textContent = 'Saving your photos & details...';
+    try {
+      const res = await fetch('/api/intake/${encodeURIComponent(slug)}/submit', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          linkId: LINK_ID,
+          name,
+          contact: document.getElementById('c-contact').value.trim(),
+          suburb: document.getElementById('c-suburb').value.trim(),
+          description: desc,
+          budget: document.getElementById('c-budget').value.trim(),
+          preferredSlot: document.getElementById('c-slot').value,
+          photos: selectedPhotos
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Submission failed');
+      if (LINK_ID) {
+        location.reload();
+        return;
+      }
+      const box = document.getElementById('c-result');
+      box.style.display = 'block';
+      box.innerHTML = '<strong>✅ Photos &amp; Details Sent to ${escapeHtml(biz)}!</strong><p style="margin:8px 0 0; font-size:13.5px; color:#d1fae5">Thank you! Your photos and job details are now saved with our team for personal review. We will get back to you shortly.</p>';
+      btn.textContent = '✅ Saved & Sent for Review';
+    } catch (e) {
+      alert('Error: ' + e.message);
+      btn.disabled = false; btn.textContent = '⚡ Send Photos & Details to ${escapeHtml(biz)}';
+    }
+  });
+</script>
+</body>
+</html>`;
+}
+
+function serveStatic(req, res) {
+  const urlPath = (req.url || '/').split('?')[0];
+  let relPath = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  relPath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
+  const fullPath = path.join(PUBLIC_DIR, relPath);
+
+  if (!fullPath.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  fs.stat(fullPath, (err, stat) => {
+    if (err || !stat.isFile()) {
+      const fallback = path.join(PUBLIC_DIR, 'index.html');
+      fs.readFile(fallback, (e2, data) => {
+        if (e2) {
+          res.writeHead(404);
+          res.end('Not found');
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(data);
+      });
+      return;
+    }
+
+    const ext = path.extname(fullPath).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+    });
+    fs.createReadStream(fullPath).pipe(res);
+  });
+}
+
+const server = http.createServer((req, res) => {
+  const cookies = parseCookies(req);
+  const uid = verifySessionToken(cookies.auratradie_session || '');
+  const user = uid ? loadUsers().find((u) => u.id === uid) || null : null;
+  requestContext.run({ userId: user?.id || '', user }, () => {
+    handleRequest(req, res).catch((err) => {
+      console.error('Unhandled request error:', err);
+      if (!res.headersSent) sendJson(res, 500, { ok: false, error: err?.message || 'Internal server error' });
+    });
+  });
+});
+
+async function handleRequest(req, res) {
+  const urlPath = (req.url || '/').split('?')[0];
+
+  if (req.method === 'GET' && urlPath === '/api/health') {
+    return sendJson(res, 200, {
+      ok: true,
+      app: 'AuraTradie',
+      version: '2.0-saas',
+      ready: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY),
+      stripeConfigured: Boolean((process.env.STRIPE_SECRET_KEY || '').trim()),
+      publicBaseUrl: PUBLIC_BASE_URL,
+    });
+  }
+
+  // =========================================================================
+  // MULTI-TRADIE AUTH, 14-DAY FREE TRIAL & 60-SECOND ONBOARDING
+  // =========================================================================
+  if (req.method === 'GET' && urlPath === '/api/auth/me') {
+    const u = getActiveUser();
+    return sendJson(res, 200, {
+      ok: true,
+      user: sanitizeUser(u),
+      billing: computeBillingSummary(u),
+      totalAccounts: loadUsers().length,
+    });
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/auth/signup') {
+    try {
+      const body = await readJsonBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      const businessName = String(body.businessName || '').trim().slice(0, 80);
+      const tradeType = String(body.tradeType || 'Plumbing & Gas').trim().slice(0, 60);
+      const phone = String(body.phone || '').trim().slice(0, 40);
+
+      if (!email || !email.includes('@') || !email.includes('.')) {
+        return sendJson(res, 400, { ok: false, error: 'Enter a valid email address.' });
+      }
+      if (password.length < 6) {
+        return sendJson(res, 400, { ok: false, error: 'Password must be at least 6 characters.' });
+      }
+      const users = loadUsers();
+      if (users.some((u) => u.email === email)) {
+        return sendJson(res, 409, { ok: false, error: 'An account with this email already exists. Log in instead.' });
+      }
+
+      const id = `trd_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+      const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+      const newUser = {
+        id,
+        email,
+        passwordHash: hashPassword(password),
+        businessName,
+        tradeType,
+        phone,
+        plan: 'trial',
+        subscriptionStatus: 'trialing',
+        trialEndsAt,
+        stripeCustomerId: '',
+        stripeSubscriptionId: '',
+        onboardingDone: Boolean(businessName),
+        profile: {
+          businessName,
+          tradeType,
+          phone,
+          email,
+          removeBranding: false,
+        },
+        createdAt: new Date().toISOString(),
+      };
+      users.push(newUser);
+      saveUsers(users);
+      fs.mkdirSync(path.join(ACCOUNTS_DIR, id, 'vault', 'folders'), { recursive: true });
+
+      const token = createSessionToken(id);
+      setSessionCookie(res, token);
+      return sendJson(res, 200, {
+        ok: true,
+        user: sanitizeUser(newUser),
+        billing: computeBillingSummary(newUser),
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/auth/login') {
+    try {
+      const body = await readJsonBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      const users = loadUsers();
+      const found = users.find((u) => u.email === email);
+      if (!found || !verifyPassword(password, found.passwordHash)) {
+        return sendJson(res, 401, { ok: false, error: 'Incorrect email or password.' });
+      }
+      const token = createSessionToken(found.id);
+      setSessionCookie(res, token);
+      return sendJson(res, 200, {
+        ok: true,
+        user: sanitizeUser(found),
+        billing: computeBillingSummary(found),
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/auth/logout') {
+    clearSessionCookie(res);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/auth/onboarding') {
+    try {
+      const body = await readJsonBody(req);
+      const active = getActiveUser();
+      if (!active) {
+        return sendJson(res, 200, { ok: true, localMode: true, profile: body.profile || {} });
+      }
+      const users = loadUsers();
+      const target = users.find((u) => u.id === active.id);
+      if (!target) return sendJson(res, 404, { ok: false, error: 'Account not found.' });
+      const p = body.profile && typeof body.profile === 'object' ? body.profile : body;
+      target.businessName = String(p.businessName || target.businessName || '').trim().slice(0, 80);
+      target.tradeType = String(p.tradeType || target.tradeType || 'Plumbing & Gas').trim().slice(0, 60);
+      target.phone = String(p.phone || target.phone || '').trim().slice(0, 40);
+      target.profile = { ...(target.profile || {}), ...p };
+      target.onboardingDone = true;
+      target.updatedAt = new Date().toISOString();
+      saveUsers(users);
+      return sendJson(res, 200, {
+        ok: true,
+        user: sanitizeUser(target),
+        billing: computeBillingSummary(target),
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // =========================================================================
+  // WEB-ONLY STRIPE SUBSCRIPTION BILLING (0% APPLE / GOOGLE APP STORE CUT)
+  // =========================================================================
+  if (req.method === 'GET' && urlPath === '/api/billing/status') {
+    const u = getActiveUser();
+    return sendJson(res, 200, { ok: true, billing: computeBillingSummary(u), user: sanitizeUser(u) });
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/billing/checkout') {
+    try {
+      const body = await readJsonBody(req);
+      const planId = String(body.planId || 'pro').trim().toLowerCase();
+      const plan = SAAS_PLANS.find((p) => p.id === planId);
+      if (!plan) return sendJson(res, 400, { ok: false, error: 'Invalid subscription plan.' });
+
+      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+      if (!stripeKey) {
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'STRIPE_NOT_CONFIGURED',
+          error: 'Add STRIPE_SECRET_KEY to your .env file to enable live web checkout.',
+        });
+      }
+
+      const active = getActiveUser();
+      const baseUrl = getPublicBaseUrl(req);
+      const params = new URLSearchParams({
+        mode: 'subscription',
+        success_url: `${baseUrl}/?billing=success&plan=${plan.id}`,
+        cancel_url: `${baseUrl}/?billing=cancelled`,
+        'metadata[planId]': plan.id,
+        'metadata[userId]': active?.id || 'local',
+        'subscription_data[metadata][planId]': plan.id,
+        'subscription_data[metadata][userId]': active?.id || 'local',
+        allow_promotion_codes: 'true',
+      });
+      if (active?.stripeCustomerId) {
+        params.set('customer', active.stripeCustomerId);
+      } else if (active?.email || body.email) {
+        params.set('customer_email', active?.email || String(body.email).trim());
+      }
+
+      const configuredPriceId = (process.env[plan.stripePriceEnv] || '').trim();
+      if (configuredPriceId) {
+        params.set('line_items[0][price]', configuredPriceId);
+        params.set('line_items[0][quantity]', '1');
+      } else {
+        params.set('line_items[0][price_data][currency]', 'aud');
+        params.set('line_items[0][price_data][unit_amount]', String(plan.unitAmountCents));
+        params.set('line_items[0][price_data][recurring][interval]', 'month');
+        params.set('line_items[0][price_data][product_data][name]', `AuraTradie ${plan.name}`);
+        params.set('line_items[0][price_data][product_data][description]', plan.tagline);
+        params.set('line_items[0][quantity]', '1');
+      }
+
+      const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params,
+      });
+      const stripeData = await stripeRes.json();
+      if (!stripeRes.ok || !stripeData.url) {
+        return sendJson(res, 502, { ok: false, error: stripeData.error?.message || 'Stripe Checkout creation failed.' });
+      }
+      return sendJson(res, 200, { ok: true, url: stripeData.url, sessionId: stripeData.id });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/billing/portal') {
+    try {
+      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+      const active = getActiveUser();
+      if (!stripeKey) return sendJson(res, 400, { ok: false, error: 'STRIPE_SECRET_KEY is not configured.' });
+      if (!active?.stripeCustomerId) {
+        return sendJson(res, 400, { ok: false, error: 'No active Stripe billing profile found on this account yet.' });
+      }
+      const baseUrl = getPublicBaseUrl(req);
+      const stripeRes = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          customer: active.stripeCustomerId,
+          return_url: `${baseUrl}/?tab=settings`,
+        }),
+      });
+      const stripeData = await stripeRes.json();
+      if (!stripeRes.ok || !stripeData.url) {
+        return sendJson(res, 502, { ok: false, error: stripeData.error?.message || 'Could not open billing portal.' });
+      }
+      return sendJson(res, 200, { ok: true, url: stripeData.url });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/billing/webhook') {
+    try {
+      const rawBuf = await new Promise((resolve, reject) => {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => resolve(Buffer.concat(chunks)));
+        req.on('error', reject);
+      });
+      const rawText = rawBuf.toString('utf8');
+      const whSecret = (process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+      if (whSecret) {
+        const sigHeader = String(req.headers['stripe-signature'] || '');
+        const parts = Object.fromEntries(sigHeader.split(',').map((p) => p.split('=')));
+        const expected = crypto.createHmac('sha256', whSecret).update(`${parts.t || ''}.${rawText}`).digest('hex');
+        const a = Buffer.from(parts.v1 || '');
+        const b = Buffer.from(expected);
+        if (!parts.t || !parts.v1 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+          return sendJson(res, 400, { ok: false, error: 'Invalid Stripe webhook signature.' });
+        }
+      }
+      const event = JSON.parse(rawText || '{}');
+      const obj = event?.data?.object || {};
+      const users = loadUsers();
+      let changed = false;
+
+      if (event.type === 'checkout.session.completed') {
+        const uid = obj.metadata?.userId;
+        const planId = obj.metadata?.planId || 'pro';
+        const target = users.find((u) => u.id === uid || (obj.customer_email && u.email === obj.customer_email.toLowerCase()));
+        if (target) {
+          target.plan = planId;
+          target.subscriptionStatus = 'active';
+          if (obj.customer) target.stripeCustomerId = obj.customer;
+          if (obj.subscription) target.stripeSubscriptionId = obj.subscription;
+          changed = true;
+        }
+      } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
+        const target = users.find((u) => u.stripeCustomerId === obj.customer || u.stripeSubscriptionId === obj.id);
+        if (target) {
+          target.subscriptionStatus = event.type === 'customer.subscription.deleted' ? 'canceled' : (obj.status || 'active');
+          if (obj.metadata?.planId) target.plan = obj.metadata.planId;
+          if (event.type === 'customer.subscription.deleted') target.plan = 'trial';
+          changed = true;
+        }
+      }
+      if (changed) saveUsers(users);
+      return sendJson(res, 200, { ok: true, received: true });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // =========================================================================
+  // COMMAND CENTER HOME / TODAY DASHBOARD LIVE SUMMARY
+  // =========================================================================
+  if (req.method === 'GET' && urlPath === '/api/dashboard/today') {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const calEvents = loadCalendarEvents();
+    const todayJobs = calEvents
+      .filter((e) => e.date === todayIso)
+      .sort((a, b) => String(a.startTime || '').localeCompare(String(b.startTime || '')));
+    const upcomingJobs = calEvents
+      .filter((e) => e.date > todayIso && e.status !== 'completed')
+      .sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`))
+      .slice(0, 5);
+    const vaultItems = loadVaultIndex();
+    const vaultFolders = loadVaultFolders();
+    const intakeStore = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    const recentLeads = (intakeStore.leads || []).slice(0, 5);
+    const recoveredTotal = vaultItems.reduce((s, x) => s + Number(x.recoveredDollars || 0), 0);
+    const conn = loadConnections();
+    const u = getActiveUser();
+    return sendJson(res, 200, {
+      ok: true,
+      todayIso,
+      todayJobs,
+      upcomingJobs,
+      stats: {
+        todayCount: todayJobs.length,
+        totalScheduled: calEvents.filter((e) => e.status !== 'completed').length,
+        vaultItemsCount: vaultItems.length,
+        vaultFoldersCount: vaultFolders.length,
+        openLeadsCount: (intakeStore.leads || []).filter((l) => l.status !== 'reviewed').length,
+        recoveredDollars: recoveredTotal,
+        hoursSaved: Number((vaultItems.length * 0.65).toFixed(1)),
+      },
+      recentLeads,
+      recentVault: vaultItems.slice(0, 5),
+      integrations: {
+        gmailConnected: Boolean(conn.gmail?.accessToken),
+        xeroConnected: Boolean(conn.xero?.accessToken),
+      },
+      billing: computeBillingSummary(u),
+    });
+  }
+
+  // Live Connection Tester
+  if (req.method === 'POST' && urlPath === '/api/test-ai') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const testModel = aiConfig.provider === 'gemini' && aiConfig.model === 'auto-pro-router' ? 'gemini-4-neon' : aiConfig.model;
+      const result = await callVisionJson({
+        ...aiConfig,
+        model: testModel,
+        promptText: 'Return ONLY JSON: {"status":"connected","message":"Live Vision AI is online"}',
+        images: [],
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        provider: aiConfig.provider,
+        model: aiConfig.model === 'auto-pro-router' ? 'Smart Router (3.8-Flash + 4-Neon)' : aiConfig.model,
+        reply: result.message || 'Live Vision AI is online',
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  const COMPOSIO_API_V3 = 'https://backend.composio.dev/api/v3';
+const COMPOSIO_API_V31 = 'https://backend.composio.dev/api/v3.1';
+const DEFAULT_COMPOSIO_MCP_URL = process.env.COMPOSIO_MCP_URL || 'https://connect.composio.dev/mcp';
+
+async function composioMcpCall({ mcpUrl, consumerKey, method, params = {}, sessionId = null }) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+    'x-consumer-api-key': consumerKey,
+    ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
+  };
+  const res = await fetch(mcpUrl || DEFAULT_COMPOSIO_MCP_URL, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Composio MCP (${res.status}): ${text.slice(0, 260)}`);
+  const sid = res.headers.get('mcp-session-id') || sessionId;
+  // Handle both plain JSON and SSE-framed "data: {...}" responses
+  let parsed = {};
+  const sseLines = text.split(/\r?\n/).filter((l) => l.startsWith('data:'));
+  if (sseLines.length) {
+    parsed = JSON.parse(sseLines[sseLines.length - 1].replace(/^data:\s*/, ''));
+  } else if (text.trim()) {
+    parsed = JSON.parse(text);
+  }
+  if (parsed.error) throw new Error(`Composio MCP error: ${parsed.error.message || JSON.stringify(parsed.error)}`);
+  return { result: parsed.result, sessionId: sid };
+}
+
+async function composioFetch(baseUrl, endpoint, apiKey, options = {}) {
+  const res = await fetch(`${baseUrl}${endpoint}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      ...(options.headers || {}),
+    },
+  });
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+  if (!res.ok) {
+    const msg = data?.error?.message || data?.message || data?.detail || text.slice(0, 260) || `HTTP ${res.status}`;
+    throw new Error(`Composio (${res.status}): ${msg}`);
+  }
+  return data;
+}
+
+async function composioEnsureAuthConfig(apiKey, toolkitSlug) {
+  const list = await composioFetch(
+    COMPOSIO_API_V3,
+    `/auth_configs?toolkit_slug=${encodeURIComponent(toolkitSlug)}`,
+    apiKey
+  );
+  const items = Array.isArray(list.items) ? list.items : Array.isArray(list) ? list : [];
+  const existing = items.find((c) => {
+    const slug = (c.toolkit?.slug || c.toolkit_slug || '').toLowerCase();
+    return slug === toolkitSlug.toLowerCase() && (c.status || 'ENABLED').toUpperCase() !== 'DISABLED';
+  });
+  if (existing?.id) return existing.id;
+
+  const created = await composioFetch(COMPOSIO_API_V3, '/auth_configs', apiKey, {
+    method: 'POST',
+    body: JSON.stringify({
+      toolkit: { slug: toolkitSlug },
+      auth_config: {
+        name: `SiteSnap ${toolkitSlug}`,
+        type: 'use_composio_managed_auth',
+      },
+    }),
+  });
+  const id = created?.auth_config?.id || created?.id;
+  if (!id) throw new Error(`Could not create Composio auth config for ${toolkitSlug}.`);
+  return id;
+}
+
+async function composioListConnections(apiKey, userId) {
+  const data = await composioFetch(
+    COMPOSIO_API_V3,
+    `/connected_accounts?user_ids=${encodeURIComponent(userId)}`,
+    apiKey
+  );
+  const items = Array.isArray(data.items) ? data.items : Array.isArray(data) ? data : [];
+  const byToolkit = {};
+  for (const acc of items) {
+    const slug = (acc.toolkit?.slug || acc.toolkit_slug || acc.appName || '').toLowerCase();
+    if (!slug) continue;
+    const status = String(acc.status || '').toUpperCase();
+    if (!byToolkit[slug] || status === 'ACTIVE') {
+      byToolkit[slug] = {
+        id: acc.id,
+        status: status || 'UNKNOWN',
+        connected: status === 'ACTIVE',
+      };
+    }
+  }
+  return byToolkit;
+}
+
+// Live 2-Stage 4-Agent Vision Analyzer
+  if (req.method === 'POST' && urlPath === '/api/analyze') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const {
+        mode = 'all_in_one',
+        audience = 'property_manager',
+        paperworkImages = [],
+        sitePhotos = [],
+        voiceNote = '',
+        profile = {},
+      } = body;
+
+      if (!paperworkImages.length && !sitePhotos.length && !String(voiceNote).trim()) {
+        return sendJson(res, 400, { ok: false, error: 'Upload paperwork, site photos, or enter a job note first.' });
+      }
+
+      const report = await runLiveMultiAgentPipeline({
+        aiConfig,
+        mode,
+        audience,
+        paperworkImages,
+        sitePhotos,
+        voiceNote,
+        profile,
+      });
+
+      return sendJson(res, 200, {
+        ok: true,
+        report,
+      });
+    } catch (err) {
+      const status = err.message.includes('not configured') ? 400 : 502;
+      return sendJson(res, status, { ok: false, error: err.message || 'Live AI analysis failed.' });
+    }
+  }
+
+  // Live Nano Banana 3 Image Studio (Trade Logo, Visual Upsell Preview, Pro Before/After Ad Graphic)
+  if (req.method === 'POST' && urlPath === '/api/image/generate') {
+    try {
+      const body = await readJsonBody(req);
+      const apiKey = String(body.apiKey || process.env.GEMINI_API_KEY || '').trim();
+      if (!apiKey) {
+        return sendJson(res, 400, { ok: false, error: 'Gemini API key is required for Nano Banana 3.' });
+      }
+      const { kind = 'logo', profile = {}, report = {}, images = [], customPrompt = '' } = body;
+      const biz = profile.businessName || 'Trade Services';
+      const trade = profile.tradeType || 'Property Maintenance';
+      const accent = profile.accentColor || '#d97706';
+
+      let promptText = '';
+      if (kind === 'logo') {
+        promptText = `Design a clean, ultra-sharp, modern vector-style square emblem logo for a professional "${trade}" trade company named "${biz}". Primary accent color ${accent} on a deep charcoal dark-navy background. Crisp industrial icon mark representing ${trade}, minimal geometric style, balanced composition, clean flat design, NO small unreadable text, suitable for a branded PDF report header.`;
+      } else if (kind === 'upsell_preview') {
+        const upTitle = report.upsellOpportunity?.title || 'Recommended Trade Upgrade';
+        const upReason = report.upsellOpportunity?.reason || '';
+        promptText = `Using the attached real site photo, create a realistic, natural-lighting illustrative preview showing how this exact space/fixture would look AFTER completing the recommended upgrade: "${upTitle}" (${upReason}). Preserve the exact room, cabinetry, walls, and camera angle from the photo—only realistically upgrade the specific worn/old component to look newly installed, tidy, and professional. Photorealistic trade photography, no text overlays.`;
+      } else if (kind === 'social_ad') {
+        const headline = customPrompt || report.socialPost?.headline || report.jobTitle || 'Before & After Transformation';
+        const suburb = report.suburbOnly || 'Local Area';
+        const phone = profile.phone || '';
+        promptText = `Create a sleek, high-converting 16:9 Before & After social media marketing graphic for "${biz}" (${trade}) serving ${suburb}. Incorporate the attached real Before and After job photos side-by-side cleanly with bold high-contrast "BEFORE" (red tag) and "AFTER" (emerald green tag) badges, modern industrial dark slate banner framing with ${accent} accent stripe, clean headline "${headline}", suburb badge "${suburb}" (DO NOT invent any street number), and clean bottom brand strip "${biz}${phone ? ' • ' + phone : ''}". Agency-quality Facebook & Google Business Profile ad design.`;
+      } else {
+        promptText = customPrompt || 'Create a clean professional trade showcase graphic.';
+      }
+
+      const generated = await callNanoBanana3({ apiKey, promptText, images });
+      return sendJson(res, 200, { ok: true, ...generated });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message || 'Nano Banana 3 image generation failed.' });
+    }
+  }
+
+  // Real Live AI Co-Pilot Refinement
+  if (req.method === 'POST' && urlPath === '/api/refine') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { report, instruction = '', profile = {} } = body;
+      if (!report || !instruction.trim()) {
+        return sendJson(res, 400, { ok: false, error: 'Missing report or instruction.' });
+      }
+      const updated = await refineReportLive({ aiConfig, report, instruction, profile });
+      return sendJson(res, 200, {
+        ok: true,
+        provider: aiConfig.provider,
+        model: aiConfig.model,
+        report: updated,
+      });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message || 'Live AI refinement failed.' });
+    }
+  }
+
+  // Real Live 5 PM Batch Multi-Job Processor
+  if (req.method === 'POST' && urlPath === '/api/batch') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { jobs = [], profile = {}, audience = 'property_manager' } = body;
+      if (!jobs.length) return sendJson(res, 400, { ok: false, error: 'Batch queue is empty.' });
+
+      const results = [];
+      for (const j of jobs) {
+        const report = await runLiveMultiAgentPipeline({
+          aiConfig,
+          mode: j.mode || 'paperwork_only',
+          audience: j.audience || audience,
+          paperworkImages: j.paperworkImages || [],
+          sitePhotos: j.sitePhotos || [],
+          voiceNote: j.voiceNote || '',
+          profile,
+          isBatch: true,
+        });
+        results.push({
+          tempId: j.tempId,
+          report,
+          sitePhotos: j.sitePhotos || [],
+          paperworkImages: j.paperworkImages || [],
+        });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        provider: aiConfig.provider,
+        model: aiConfig.model,
+        results,
+      });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message || 'Batch processing failed.' });
+    }
+  }
+
+  // =========================================================================
+  // 7 SUPER-ADVANCED LIVE GEMINI 4 NEON TRADE TIME-SAVERS
+  // =========================================================================
+
+  // 1. 30-Second Good / Better / Best Quote Engine
+  if (req.method === 'POST' && urlPath === '/api/tools/quote') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { inquiryNote = '', images = [], profile = {}, audience = 'homeowner' } = body;
+      if (!inquiryNote.trim() && !images.length) {
+        return sendJson(res, 400, { ok: false, error: 'Drop customer inquiry photos/screenshots or enter job notes first.' });
+      }
+      const markup = Number(profile.materialMarkupPct ?? 35);
+      const hourly = Number(profile.hourlyRate ?? 125);
+      const callout = Number(profile.calloutFee ?? 95);
+      const today = new Date().toISOString().slice(0, 10);
+
+      const promptText = `You are SiteSnap's Senior Trade Estimator AI for "${profile.businessName || 'Trade Business'}" (${profile.tradeType || 'Trade Services'}).
+Rates: Callout $${callout}, Labour $${hourly}/hr, Material Markup ${markup}%. Audience: ${audience}. Date: ${today}.
+Customer Inquiry / Tradie Rough Notes: ${inquiryNote ? `"${inquiryNote}"` : '(Read directly from attached customer photos/screenshots)'}
+
+Build a sharp, realistic, high-converting **Good / Better / Best** 3-tier quote using ONLY factual scope from the photos/notes (never invent fake street addresses—leave blank or "To be confirmed" if absent). Protect the tradie with crystal-clear Inclusions & Exclusions so there is zero scope creep.
+
+Return ONLY valid JSON:
+{
+  "quoteRef": "Q-${today.replace(/-/g, '').slice(2)}-01",
+  "date": "${today}",
+  "validDays": 14,
+  "clientName": "Extracted name or 'Valued Client'",
+  "clientContact": "Extracted email/phone or ''",
+  "propertyAddress": "Extracted address or 'To be confirmed'",
+  "jobTitle": "Clear professional quote title",
+  "summary": "2-sentence overview of the job and how options differ.",
+  "tiers": [
+    {
+      "tier": "Good",
+      "badge": "Essential Fix",
+      "headline": "Short tier name",
+      "priceExGst": "$480.00",
+      "estimatedTime": "2 hrs",
+      "warranty": "12-Month Workmanship",
+      "description": "Plain-English summary",
+      "bullets": ["Item 1", "Item 2", "Item 3"]
+    },
+    {
+      "tier": "Better",
+      "badge": "Most Popular",
+      "headline": "Recommended Standard",
+      "priceExGst": "$790.00",
+      "estimatedTime": "3 hrs",
+      "warranty": "2-Year Workmanship",
+      "description": "Plain-English summary",
+      "bullets": ["Everything in Good", "Upgrade 1", "Upgrade 2"]
+    },
+    {
+      "tier": "Best",
+      "badge": "Premium Long-Life",
+      "headline": "Complete Future-Proof Upgrade",
+      "priceExGst": "$1,290.00",
+      "estimatedTime": "4.5 hrs",
+      "warranty": "5-Year Workmanship",
+      "description": "Plain-English summary",
+      "bullets": ["Everything in Better", "Premium upgrade 1", "Premium upgrade 2"]
+    }
+  ],
+  "inclusions": ["Clean-up and removal of old fittings", "Full testing prior to handover"],
+  "exclusions": ["Hidden structural/asbestos/concealed damage outside visible area", "Additional work requested on-site (quoted separately via variation)"],
+  "clientEmail": { "subject": "Quote Ready — ...", "body": "Warm, crisp email presenting the 3 options with 1-line reply instruction." },
+  "clientSms": "Short SMS letting client know their 3-option quote is ready."
+}`;
+
+      const formattedImgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `INQUIRY IMAGE #${i + 1} (${img.name || 'photo.jpg'})` }));
+      const quote = await callVisionJson({ ...aiConfig, promptText, images: formattedImgs });
+      return sendJson(res, 200, { ok: true, model: aiConfig.model, quote });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // 2. Morning Crew Run Sheet & Combined Wholesaler Pick-List
+  if (req.method === 'POST' && urlPath === '/api/tools/runsheet') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { crews = 'Van 1 (Lead Tech)', notes = '', images = [], date = '' } = body;
+      if (!notes.trim() && !images.length) {
+        return sendJson(res, 400, { ok: false, error: 'Drop tomorrow’s work order photos/screenshots or paste job details first.' });
+      }
+      const runDate = date || new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+      const promptText = `You are SiteSnap's Trade Dispatch & Operations AI.
+Available Crews / Vans: ${crews}
+Run Date: ${runDate}
+Work Orders / Notes: ${notes ? `"${notes}"` : '(Extract all jobs from the attached work order images)'}
+
+Read EVERY job from the images and notes. Group and sequence jobs logically by suburb/geography to minimize driving, balance stops evenly across the listed crews, pull every gate code, tenant phone, special warning, and pre-approved cap, and compile ONE combined Morning Wholesaler Pick-List across all jobs so nobody makes a second hardware-store trip.
+
+Return ONLY valid JSON:
+{
+  "runDate": "${runDate}",
+  "dispatchSummary": "1-2 sentence overview of total stops, routing logic & key alerts.",
+  "masterPickList": [
+    { "item": "Material / part", "totalQty": "Qty", "forJobs": "WO#s", "supplierHint": "Wholesaler / Van Stock" }
+  ],
+  "crewSheets": [
+    {
+      "crewName": "Van 1",
+      "stops": [
+        {
+          "order": 1,
+          "timeWindow": "8:00 AM – 9:30 AM",
+          "workOrderRef": "WO#",
+          "address": "Full address",
+          "suburb": "Suburb",
+          "contactAndAccess": "Tenant name, phone, gate/lockbox code",
+          "scope": "Clear brief of job",
+          "partsNeeded": ["Part 1", "Part 2"],
+          "watchOuts": "Spending cap, pets, parking, shut-off note"
+        }
+      ],
+      "smsBrief": "Clean ready-to-paste WhatsApp/SMS morning rundown for this tech."
+    }
+  ]
+}`;
+      const formattedImgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `WORK ORDER #${i + 1} (${img.name || 'wo.jpg'})` }));
+      const runsheet = await callVisionJson({ ...aiConfig, promptText, images: formattedImgs });
+      return sendJson(res, 200, { ok: true, model: aiConfig.model, runsheet });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // 3. Blueprint / Scope -> Material Takeoff & Wastage Calculator
+  if (req.method === 'POST' && urlPath === '/api/tools/takeoff') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { tradeType = 'General Trade', scope = '', wastagePct = 10, supplier = 'Trade Desk', images = [] } = body;
+      if (!scope.trim() && !images.length) {
+        return sendJson(res, 400, { ok: false, error: 'Upload a plan/sketch/photo or enter room/fence dimensions first.' });
+      }
+      const promptText = `You are SiteSnap's Quantity Surveyor & Material Takeoff AI for ${tradeType}.
+Wastage Buffer: ${wastagePct}% | Target Supplier: ${supplier}
+Job Dimensions / Scope: ${scope ? `"${scope}"` : '(Read measurements & counts directly from attached floorplan/photo)'}
+
+Calculate exact primary materials with ${wastagePct}% wastage included, PLUS catch every commonly forgotten secondary consumable (fixings, screws, primer, adhesive, tape, sealant, clips, spacers) so the tradie does ZERO extra hardware-store runs. Flag any missing dimensions clearly under "assumptionsToVerify".
+
+Return ONLY valid JSON:
+{
+  "projectTitle": "Short title",
+  "wastagePct": ${Number(wastagePct) || 10},
+  "measurementSummary": "Clear breakdown of area/linear lengths calculated.",
+  "primaryMaterials": [
+    { "item": "Material description", "netQty": "10", "withWastageQty": "11", "unit": "sheets/m/L/boxes", "notes": "Spec / colour / grade" }
+  ],
+  "forgottenConsumables": [
+    { "item": "Consumable often missed", "qty": "1", "whyNeeded": "Prevents extra trip" }
+  ],
+  "assumptionsToVerify": ["Any dimension or spec the tradie should double-check before ordering"],
+  "supplierOrderText": "Clean copy-paste SMS/email order ready to send straight to ${supplier}.",
+  "orderCsv": "Item,Quantity,Unit,Notes\\n..."
+}`;
+      const formattedImgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `PLAN / SITE PHOTO #${i + 1} (${img.name || 'plan.jpg'})` }));
+      const takeoff = await callVisionJson({ ...aiConfig, promptText, images: formattedImgs });
+      return sendJson(res, 200, { ok: true, model: aiConfig.model, takeoff });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // 4. 15-Second "While You're Here..." Scope Variation + Live Approval Link
+  if (req.method === 'POST' && urlPath === '/api/tools/variation') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { clientName = '', propertyAddress = '', extraWork = '', extraPrice = '', scheduleImpact = '', photoDataUrl = '', profile = {} } = body;
+      if (!extraWork.trim()) {
+        return sendJson(res, 400, { ok: false, error: 'Describe the extra work requested on site first.' });
+      }
+      const varRef = `VAR-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+      const promptText = `You are SiteSnap's Trade Variation Protector AI for "${profile.businessName || 'Trade Business'}".
+Client: ${clientName || 'Client'} | Property: ${propertyAddress || 'Current Job Site'} | Extra Price: ${extraPrice || 'TBC'} | Schedule Impact: ${scheduleImpact || 'Same visit'}
+Extra Work Requested On-Site: "${extraWork}"
+
+Turn this into a crystal-clear, polite, zero-ambiguity Scope Variation Confirmation that protects the tradie from end-of-job billing disputes.
+
+Return ONLY valid JSON:
+{
+  "variationRef": "${varRef}",
+  "title": "Short title of extra work",
+  "clientName": "${clientName || 'Client'}",
+  "propertyAddress": "${propertyAddress || 'Current Job Site'}",
+  "scopeDescription": "Clear 2-3 sentence plain-English confirmation of the extra work requested outside the original quote.",
+  "extraPrice": "${extraPrice || 'To be confirmed'}",
+  "priceNote": "Fixed addition ex GST (outside original quote)",
+  "scheduleImpact": "${scheduleImpact || 'Completed during current visit'}",
+  "exclusions": "Any brief boundary clarification.",
+  "approvalSms": "Polite 2-sentence SMS asking the client to reply YES or tap the link to approve before proceeding.",
+  "approvalEmail": { "subject": "Confirmation of Extra Work — ${varRef}", "body": "Crisp polite email confirmation." }
+}`;
+      const imgs = photoDataUrl ? [{ dataUrl: photoDataUrl, contextLabel: 'ON-SITE VARIATION PHOTO' }] : [];
+      const variation = await callVisionJson({ ...aiConfig, promptText, images: imgs });
+
+      // Automatically save live shareable approval link /v/:id
+      const store = loadJsonFile(VARIATIONS_FILE, {});
+      store[varRef] = {
+        varId: varRef,
+        createdAt: new Date().toISOString(),
+        approvedAt: null,
+        approvedBy: null,
+        declinedAt: null,
+        variation,
+        profile,
+        photoDataUrl: photoDataUrl || '',
+      };
+      saveJsonFile(VARIATIONS_FILE, store);
+      const baseUrl = getPublicBaseUrl(req);
+      const bizSlug = slugifyBusiness(profile?.businessName);
+      const approvalUrl = bizSlug ? `${baseUrl}/${bizSlug}/variation/${varRef}` : `${baseUrl}/v/${varRef}`;
+      variation.approvalSms = `${variation.approvalSms}\nApprove in 1 tap: ${approvalUrl}`;
+
+      const varPhotos = photoDataUrl ? persistVaultImages(varRef, [{ name: 'variation.jpg', tag: 'Variation', dataUrl: photoDataUrl }], 'var') : [];
+      upsertVaultEntry({
+        id: varRef,
+        kind: 'variation_link',
+        title: variation.title || 'Scope Variation',
+        ref: varRef,
+        clientName: variation.clientName || 'Client',
+        address: variation.propertyAddress || '',
+        amount: variation.extraPrice || '',
+        status: 'Awaiting Approval',
+        sentLinks: [{ label: 'Variation Approval Link', url: approvalUrl }],
+        photos: varPhotos,
+        summary: variation.scopeDescription || '',
+      });
+
+      return sendJson(res, 200, { ok: true, varId: varRef, approvalUrl, variation });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // Live Variation Portal (/:biz/variation/:varId or /v/:varId), Respond & Status
+  const varPortalMatch = urlPath.match(/^(?:\/[a-z0-9-]+\/variation|\/v)\/([^/]+)$/);
+  if (req.method === 'GET' && varPortalMatch) {
+    const varId = decodeURIComponent(varPortalMatch[1]);
+    const entry = loadJsonFile(VARIATIONS_FILE, {})[varId];
+    if (!entry) return sendHtml(res, 404, '<h1>Variation link not found.</h1>');
+    return sendHtml(res, 200, renderVariationPortalHtml(varId, entry));
+  }
+  const varRespondMatch = urlPath.match(/^\/api\/variation\/([^/]+)\/respond$/);
+  if (req.method === 'POST' && varRespondMatch) {
+    const varId = decodeURIComponent(varRespondMatch[1]);
+    const body = await readJsonBody(req);
+    const store = loadJsonFile(VARIATIONS_FILE, {});
+    const entry = store[varId];
+    if (!entry) return sendJson(res, 404, { ok: false, error: 'Variation not found' });
+    if (body.decision === 'approved') {
+      entry.approvedAt = new Date().toISOString();
+      entry.approvedBy = String(body.name || 'Client').slice(0, 80);
+    } else {
+      entry.declinedAt = new Date().toISOString();
+    }
+    saveJsonFile(VARIATIONS_FILE, store);
+    return sendJson(res, 200, { ok: true, approvedAt: entry.approvedAt, approvedBy: entry.approvedBy, declinedAt: entry.declinedAt });
+  }
+  const varStatusMatch = urlPath.match(/^\/api\/variation\/([^/]+)\/status$/);
+  if (req.method === 'GET' && varStatusMatch) {
+    const varId = decodeURIComponent(varStatusMatch[1]);
+    const entry = loadJsonFile(VARIATIONS_FILE, {})[varId];
+    if (!entry) return sendJson(res, 404, { ok: false, error: 'Not found' });
+    return sendJson(res, 200, { ok: true, approvedAt: entry.approvedAt, approvedBy: entry.approvedBy, declinedAt: entry.declinedAt });
+  }
+
+  // 5. Customer Photo Request Portal (/:bizSlug/request/:linkId — photos & details stay saved inside the link!)
+  if (req.method === 'POST' && urlPath === '/api/intake/config') {
+    try {
+      const body = await readJsonBody(req);
+      const bizName = String(body.businessName || '').trim();
+      const slug = slugifyBusiness(body.slug || bizName);
+      if (!slug) {
+        return sendJson(res, 400, { ok: false, error: 'Enter your Business Name first so it appears in your customer link.' });
+      }
+      const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+      if (!store.links) store.links = {};
+      store.configs[slug] = {
+        slug,
+        businessName: bizName || slug,
+        tradeType: body.tradeType || 'General Trade',
+        accentColor: body.accentColor || '#d97706',
+        priceBands: body.priceBands || 'Small repair: $180–$380 | Medium job: $450–$1,400 | Major install: $1,500–$4,500+',
+        minBudget: Number(body.minBudget || 200),
+      };
+
+      const baseUrl = getPublicBaseUrl(req);
+      const customerFor = String(body.customerName || '').trim();
+      const custPart = slugifyBusiness(customerFor).slice(0, 18) || 'job';
+      const linkId = `${custPart}-${crypto.randomBytes(2).toString('hex')}`;
+      const intakeUrl = `${baseUrl}/${slug}/request/${linkId}`;
+      const smsInvite = `Hi${customerFor ? ' ' + customerFor : ''}! To save you time and get you an accurate quote fast, tap this link to drop a few photos & tell us what you need done:\n${intakeUrl}\n— ${store.configs[slug].businessName}`;
+
+      store.links[linkId] = {
+        linkId,
+        slug,
+        ...store.configs[slug],
+        customerName: customerFor,
+        url: intakeUrl,
+        smsInvite,
+        createdAt: new Date().toISOString(),
+        submissions: [],
+      };
+      saveJsonFile(INTAKE_FILE, store);
+
+      // Save every generated customer link permanently into the Job Vault
+      upsertVaultEntry({
+        id: linkId,
+        kind: 'customer_link',
+        title: customerFor ? `${customerFor} — Customer Job Link` : `${store.configs[slug].businessName} — Customer Job Link`,
+        ref: linkId.toUpperCase(),
+        clientName: customerFor || 'Awaiting Customer',
+        address: '',
+        status: 'Link Sent (Awaiting Customer)',
+        sentLinks: [{ label: 'Customer Job Link (Photos & Details Stay Inside)', url: intakeUrl }],
+        smsInvite,
+        photos: [],
+        summary: 'Waiting for customer to add photos & describe what they need done.',
+      });
+
+      return sendJson(res, 200, {
+        ok: true,
+        slug,
+        linkId,
+        vaultId: linkId,
+        intakeUrl,
+        smsInvite,
+        whatsappUrl: `https://wa.me/?text=${encodeURIComponent(smsInvite)}`,
+        config: store.configs[slug],
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/intake/leads') {
+    const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    return sendJson(res, 200, { ok: true, leads: store.leads || [], configs: store.configs || {}, links: store.links || {} });
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/intake/links') {
+    const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    const links = Object.values(store.links || {}).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return sendJson(res, 200, { ok: true, links });
+  }
+
+  const delLinkMatch = urlPath.match(/^\/api\/intake\/links\/([^/]+)$/);
+  if (req.method === 'DELETE' && delLinkMatch) {
+    const linkId = decodeURIComponent(delLinkMatch[1]);
+    const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    if (store.links && store.links[linkId]) {
+      delete store.links[linkId];
+    }
+    store.leads = (store.leads || []).filter((l) => l.linkId !== linkId);
+    saveJsonFile(INTAKE_FILE, store);
+    // NEVER auto-delete from Job Vault — keep all saved Vault photos & records until the tradie deletes them in Vault
+    const vList = loadVaultIndex();
+    const vItem = vList.find((x) => x.id === linkId);
+    if (vItem) {
+      vItem.status = 'Link Closed (Saved in Vault)';
+      vItem.updatedAt = new Date().toISOString();
+      saveVaultIndex(vList);
+    }
+    return sendJson(res, 200, { ok: true, deleted: linkId });
+  }
+
+  const delLeadMatch = urlPath.match(/^\/api\/intake\/leads\/([^/]+)$/);
+  if (req.method === 'DELETE' && delLeadMatch) {
+    const leadId = decodeURIComponent(delLeadMatch[1]);
+    const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    store.leads = (store.leads || []).filter((l) => l.id !== leadId);
+    saveJsonFile(INTAKE_FILE, store);
+    return sendJson(res, 200, { ok: true, deleted: leadId });
+  }
+
+  // Per-job customer link where customer photos & text stay saved inside the link: /:bizSlug/request/:linkId
+  const intakeLinkMatch = urlPath.match(/^\/([a-z0-9-]+)\/(?:request|intake)\/([a-z0-9-]+)$/);
+  if (req.method === 'GET' && intakeLinkMatch) {
+    const slug = decodeURIComponent(intakeLinkMatch[1]);
+    const linkId = decodeURIComponent(intakeLinkMatch[2]);
+    const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    const linkObj = store.links?.[linkId] || null;
+    if (!linkObj) {
+      return sendHtml(
+        res,
+        404,
+        '<!DOCTYPE html><html><body style="margin:0;background:#0b0f14;color:#f3f6fa;font-family:Arial,sans-serif;display:grid;place-items:center;min-height:100vh;padding:24px"><div style="max-width:440px;text-align:center;background:#141c26;border:1px solid #253344;border-radius:14px;padding:28px"><h2 style="margin:0 0 8px">Link No Longer Active</h2><p style="color:#98a8bc;margin:0">This customer job link has been closed or deleted by the business.</p></div></body></html>'
+      );
+    }
+    return sendHtml(res, 200, renderPublicIntakePortalHtml(slug, linkObj, linkObj.customerName || '', linkObj));
+  }
+
+  const intakePageMatch = urlPath.match(/^\/(?:intake|request)\/([^/]+)$/) || urlPath.match(/^\/([a-z0-9-]+)\/(?:request|intake)$/);
+  if (req.method === 'GET' && intakePageMatch) {
+    const slug = decodeURIComponent(intakePageMatch[1]);
+    const parsedUrl = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+    const customerNameHint = (parsedUrl.searchParams.get('for') || '').slice(0, 60);
+    const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    const cfg = store.configs[slug] || { businessName: 'Trade Services', priceBands: '' };
+    return sendHtml(res, 200, renderPublicIntakePortalHtml(slug, cfg, customerNameHint, null));
+  }
+
+  const intakeSubmitMatch = urlPath.match(/^\/api\/intake\/([^/]+)\/submit$/);
+  if (req.method === 'POST' && intakeSubmitMatch) {
+    try {
+      const slug = decodeURIComponent(intakeSubmitMatch[1]);
+      const body = await readJsonBody(req);
+      const linkId = String(body.linkId || '').trim();
+      const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+      if (!store.links) store.links = {};
+      const linkObj = linkId ? store.links[linkId] : null;
+      const cfg = linkObj || store.configs[slug] || { businessName: 'Trade Services', tradeType: 'Trade', priceBands: '', minBudget: 200 };
+      const aiConfig = resolveAiConfig({});
+      const promptText = `You are SiteSnap's PRIVATE Internal Job Reviewer AI assisting the tradie at "${cfg.businessName}" (${cfg.tradeType}).
+IMPORTANT: Nothing you write is sent to the customer automatically — the tradie will review the customer's photos, their text, and your private notes FIRST before deciding what to reply or quote.
+
+Tradie's Internal Price Bands: ${cfg.priceBands} (Min economical budget: $${cfg.minBudget}).
+Customer Submission:
+- Name: ${body.name} | Suburb/Address: ${body.suburb || 'Unspecified'} | Contact: ${body.contact || 'Unspecified'}
+- Budget Stated: ${body.budget || 'Not stated'} | Preferred Time: ${body.preferredSlot || 'Flexible'}
+- What Customer Wrote: "${body.description}"
+
+Inspect EVERY attached customer photo and their description carefully. Give the tradie:
+1. A PRIVATE internal rough estimate range (for the tradie's eyes only).
+2. Specific questions or risks the tradie should check before quoting (e.g., access, hidden damage, dimensions, materials).
+3. A polite DRAFT reply for the tradie to review/edit/approve before sending.
+4. A polite "Decline / Pass" draft in case the tradie decides not to take the job.
+
+Return ONLY valid JSON:
+{
+  "privateBallparkForTradie": "$350 – $650 (private AI suggestion for tradie review)",
+  "qualification": "Strong Lead" | "Needs Tradie Check" | "Low Budget / Tire-Kicker Risk",
+  "urgency": "High" | "Medium" | "Low",
+  "tradieBrief": "2-3 sentence private summary of what is visible in the photos, scope, and likely time/parts.",
+  "questionsForTradieToConfirm": ["Question/check 1 before quoting", "Question/check 2"],
+  "draftReplyForApproval": "Polite draft SMS/WhatsApp reply for the tradie to approve before sending to the customer.",
+  "politeDeclineDraft": "Polite 2-sentence decline message if the tradie chooses to pass."
+}`;
+      const imgs = (body.photos || []).map((p, i) => ({ dataUrl: p.dataUrl, contextLabel: `CUSTOMER PHOTO #${i + 1}` }));
+      const aiAssessment = await callVisionJson({ ...aiConfig, promptText, images: imgs });
+
+      const savedPhotos = (body.photos || []).slice(0, 6).map((p, i) => ({
+        name: p.name || `customer-photo-${i + 1}.jpg`,
+        dataUrl: p.dataUrl,
+      }));
+      const vaultId = linkId || `lead-${Date.now().toString(36)}`;
+      const uniquePrefix = `customer-${Date.now().toString(36)}`;
+      const vaultPhotos = persistVaultImages(vaultId, savedPhotos, uniquePrefix);
+      const baseUrl = getPublicBaseUrl(req);
+      const linkUrl = linkObj?.url || (linkId ? `${baseUrl}/${slug}/request/${linkId}` : `${baseUrl}/${slug}/request`);
+
+      const submissionRecord = {
+        submittedAt: new Date().toISOString(),
+        name: body.name,
+        contact: body.contact || '',
+        suburb: body.suburb || '',
+        description: body.description || '',
+        budget: body.budget || '',
+        preferredSlot: body.preferredSlot || '',
+        photos: vaultPhotos,
+      };
+
+      // Keep images & what the customer needs permanently INSIDE the link itself!
+      if (linkObj) {
+        if (!Array.isArray(linkObj.submissions)) linkObj.submissions = [];
+        linkObj.submissions.push(submissionRecord);
+        linkObj.customerName = body.name || linkObj.customerName;
+      }
+
+      const lead = {
+        id: `lead-${Date.now().toString(36)}`,
+        linkId: linkId || '',
+        linkUrl,
+        createdAt: new Date().toISOString(),
+        status: 'awaiting_tradie_approval',
+        slug,
+        name: body.name,
+        contact: body.contact || '',
+        suburb: body.suburb || '',
+        description: body.description,
+        budget: body.budget || '',
+        preferredSlot: body.preferredSlot || '',
+        photoCount: vaultPhotos.length,
+        photos: vaultPhotos.map((vp, i) => ({ ...vp, dataUrl: savedPhotos[i]?.dataUrl || vp.url })),
+        aiAssessment,
+      };
+      store.leads.unshift(lead);
+      saveJsonFile(INTAKE_FILE, store);
+
+      // Update the Vault entry for this link so the link, all photos & customer text live together
+      const existingVault = loadVaultIndex().find((x) => x.id === vaultId);
+      const combinedPhotos = [...(existingVault?.photos || []), ...vaultPhotos];
+      const combinedSummary = linkObj
+        ? linkObj.submissions.map((s) => s.description).filter(Boolean).join('\n\n')
+        : lead.description;
+
+      upsertVaultEntry({
+        id: vaultId,
+        kind: linkId ? 'customer_link' : 'customer_submission',
+        title: `${lead.name} — ${lead.suburb || 'Customer Job Request'}`,
+        ref: vaultId.toUpperCase(),
+        clientName: lead.name,
+        contact: lead.contact,
+        address: lead.suburb || '',
+        status: `Customer Submitted (${combinedPhotos.length} photo${combinedPhotos.length === 1 ? '' : 's'})`,
+        sentLinks: [{ label: 'Customer Job Link (Photos & Details Inside)', url: linkUrl }],
+        smsInvite: linkObj?.smsInvite || existingVault?.smsInvite || '',
+        photos: combinedPhotos,
+        summary: combinedSummary,
+        aiBrief: aiAssessment.tradieBrief || '',
+        amount: aiAssessment.privateBallparkForTradie || '',
+      });
+
+      // Do NOT expose private AI ballpark or assessment to the customer response
+      return sendJson(res, 200, { ok: true, id: lead.id, linkId, linkUrl, status: 'received_for_tradie_review' });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/intake/leads/status') {
+    try {
+      const body = await readJsonBody(req);
+      const store = loadJsonFile(INTAKE_FILE, { configs: {}, leads: [] });
+      const lead = (store.leads || []).find((l) => l.id === body.id);
+      if (!lead) return sendJson(res, 404, { ok: false, error: 'Lead not found' });
+      lead.status = String(body.status || 'approved_by_tradie');
+      lead.reviewedAt = new Date().toISOString();
+      saveJsonFile(INTAKE_FILE, store);
+      return sendJson(res, 200, { ok: true, lead });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // 7. Branded Invoice Creator (Receipt / Notes -> Structured Editable Invoice + Exact Totals + Email/SMS)
+  if (req.method === 'POST' && urlPath === '/api/tools/invoice') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const {
+        notes = '',
+        images = [],
+        profile = {},
+        clientName = '',
+        clientEmail = '',
+        propertyAddress = '',
+        invoiceNumber = '',
+        issueDate = new Date().toISOString().slice(0, 10),
+        dueDays = 7,
+        taxRate = 10,
+        payment = null,
+        paymentDetails = '',
+      } = body;
+      if (!notes.trim() && !images.length) {
+        return sendJson(res, 400, { ok: false, error: 'Drop receipts/work orders or enter job notes to build an invoice.' });
+      }
+      const markup = Number(profile.materialMarkupPct ?? 35);
+      const hourly = Number(profile.hourlyRate ?? 125);
+      const callout = Number(profile.calloutFee ?? 95);
+      const invNo = invoiceNumber.trim() || `INV-${Date.now().toString().slice(-5)}`;
+      const promptText = `You are SiteSnap's Trade Invoice Assistant for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}, tech: ${profile.techName || 'Technician'}).
+Pricing defaults: Callout Fee $${callout}, Hourly Labour $${hourly}/hr, Parts Markup +${markup}%.
+Known inputs (use if provided, or extract from receipts/notes):
+- Invoice #: ${invNo} | Issue Date: ${issueDate} | Due in: ${dueDays} days | Tax/GST Rate: ${taxRate}%
+- Client: ${clientName || 'extract if visible'} | Email: ${clientEmail || 'extract if visible'} | Address: ${propertyAddress || 'extract if visible'}
+- Payment details: ${paymentDetails || profile.paymentDetails || 'Include on invoice'}
+- Rough Notes / Job Details: "${notes || '(See attached receipt / work order images)'}"
+
+Read EVERY attached receipt/work order photo and the tradie's rough description.
+1. Rewrite the tradie's rough notes into a crisp, clear, professional "workDescription" (2–4 client-ready sentences describing what was diagnosed, supplied, installed/repaired, tested, and handed over cleanly — zero slang or typos, sounding like an established trade business).
+2. Extract every billable line item (callout, labour hours, parts/materials with +${markup}% markup applied to receipt costs, consumables/disposal if mentioned) with clean professional trade wording for every line item description.
+
+Return ONLY valid JSON:
+{
+  "invoiceNumber": "${invNo}",
+  "jobTitle": "Short clear professional job title for invoice header",
+  "workDescription": "Clear, professional client-ready summary of all work carried out, tested, and completed on site.",
+  "clientName": "Client or agency name",
+  "clientEmail": "client@email.com or empty string",
+  "propertyAddress": "Job site address",
+  "issueDate": "${issueDate}",
+  "dueDate": "YYYY-MM-DD",
+  "lineItems": [
+    { "description": "Service callout, site attendance & fault diagnostics", "qty": 1, "unitPrice": ${callout} },
+    { "description": "Licensed trade labour — repair, installation & handover testing", "qty": 2, "unitPrice": ${hourly} }
+  ],
+  "notes": "Thank you for your business. Please use invoice number as payment reference.",
+  "clientEmailDraft": {
+    "subject": "Invoice ${invNo} — ...",
+    "body": "Polite, clear email with job summary, total due, due date, and payment reference."
+  },
+  "clientSmsDraft": "Short polite SMS with invoice #, total, and due date."
+}`;
+      const imgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `INVOICE SOURCE #${i + 1}` }));
+      const raw = await callVisionJson({ ...aiConfig, promptText, images: imgs });
+      const items = (Array.isArray(raw.lineItems) ? raw.lineItems : []).map((li) => ({
+        description: String(li.description || 'Trade Item').trim(),
+        qty: Math.max(0, Number(li.qty ?? 1) || 0),
+        unitPrice: Math.max(0, parseMoney(li.unitPrice)),
+      }));
+      const subtotal = items.reduce((s, li) => s + li.qty * li.unitPrice, 0);
+      const rate = Math.max(0, Number(taxRate ?? 10) || 0);
+      const taxAmount = Number(((subtotal * rate) / 100).toFixed(2));
+      const total = Number((subtotal + taxAmount).toFixed(2));
+
+      const dueDt = new Date(issueDate + 'T00:00:00');
+      if (!Number.isNaN(dueDt.getTime())) dueDt.setDate(dueDt.getDate() + (Number(dueDays) || 7));
+      const fallbackDue = Number.isNaN(dueDt.getTime()) ? issueDate : dueDt.toISOString().slice(0, 10);
+
+      const invoice = {
+        invoiceNumber: raw.invoiceNumber || invNo,
+        jobTitle: raw.jobTitle || 'Trade Services Invoice',
+        workDescription: raw.workDescription || '',
+        clientName: clientName || raw.clientName || '',
+        clientEmail: clientEmail || raw.clientEmail || '',
+        propertyAddress: propertyAddress || raw.propertyAddress || '',
+        issueDate: raw.issueDate || issueDate,
+        dueDate: raw.dueDate || fallbackDue,
+        taxRate: rate,
+        lineItems: items,
+        subtotal: Number(subtotal.toFixed(2)),
+        taxAmount,
+        total,
+        paymentDetails: paymentDetails || profile.paymentDetails || '',
+        notes: raw.notes || `Please use ${invNo} as your payment reference. Thank you for your business!`,
+        clientEmailDraft: raw.clientEmailDraft || {
+          subject: `Invoice ${invNo} — ${raw.jobTitle || 'Completed Work'}`,
+          body: `Hi ${clientName || raw.clientName || 'there'},\n\nPlease find attached Invoice ${invNo} for ${formatMoney(total)} (due ${raw.dueDate || fallbackDue}).\n\nThanks,\n${profile.businessName || ''}`,
+        },
+        clientSmsDraft: raw.clientSmsDraft || `Hi ${clientName || raw.clientName || 'there'}, your invoice ${invNo} for ${formatMoney(total)} is ready (due ${raw.dueDate || fallbackDue}). Thanks — ${profile.businessName || ''}`,
+      };
+      return sendJson(res, 200, { ok: true, invoice });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // =========================================================================
+  // 10. SUPER-ADVANCED AUTONOMOUS AI TRADE AGENT (MULTI-STEP TOOL EXECUTOR)
+  // =========================================================================
+  // =========================================================================
+  // 12. DIRECT OFFICIAL GMAIL + XERO OAUTH 2.0 CONNECTIONS & LIVE ACTIONS
+  // =========================================================================
+  if (req.method === 'GET' && urlPath === '/api/connect/status') {
+    const conn = loadConnections();
+    const creds = getOAuthCredentials();
+    const baseUrl = getPublicBaseUrl(req);
+    return sendJson(res, 200, {
+      ok: true,
+      gmail: {
+        configured: Boolean(creds.googleClientId && creds.googleClientSecret),
+        connected: Boolean(conn.gmail?.accessToken),
+        email: conn.gmail?.email || '',
+        redirectUri: `${baseUrl}/api/oauth/gmail/callback`,
+      },
+      xero: {
+        configured: Boolean(creds.xeroClientId && creds.xeroClientSecret),
+        connected: Boolean(conn.xero?.accessToken && conn.xero?.tenantId),
+        orgName: conn.xero?.orgName || '',
+        tenantId: conn.xero?.tenantId || '',
+        redirectUri: `${baseUrl}/api/oauth/xero/callback`,
+      },
+    });
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/connect/config') {
+    try {
+      const body = await readJsonBody(req);
+      const conn = loadConnections();
+      conn.oauthConfig = conn.oauthConfig || {};
+      if (body.googleClientId !== undefined && String(body.googleClientId).trim()) conn.oauthConfig.googleClientId = String(body.googleClientId).trim();
+      if (body.googleClientSecret !== undefined && String(body.googleClientSecret).trim()) conn.oauthConfig.googleClientSecret = String(body.googleClientSecret).trim();
+      if (body.xeroClientId !== undefined && String(body.xeroClientId).trim()) conn.oauthConfig.xeroClientId = String(body.xeroClientId).trim();
+      if (body.xeroClientSecret !== undefined && String(body.xeroClientSecret).trim()) conn.oauthConfig.xeroClientSecret = String(body.xeroClientSecret).trim();
+      saveConnections(conn);
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // Gmail OAuth Start -> Google Consent Screen
+  if (req.method === 'GET' && urlPath === '/api/oauth/gmail/start') {
+    const { googleClientId, googleClientSecret } = getOAuthCredentials();
+    if (!googleClientId || !googleClientSecret) {
+      return sendHtml(res, 400, '<h2>Google OAuth Client ID &amp; Secret not set yet.</h2><p>Go to Business Profile &rarr; Xero &amp; Gmail Setup and paste your Google OAuth Client ID &amp; Client Secret first.</p>');
+    }
+    const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/gmail/callback`;
+    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
+      client_id: googleClientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      access_type: 'offline',
+      prompt: 'consent',
+      scope: 'https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email',
+    }).toString()}`;
+    res.writeHead(302, { Location: authUrl });
+    res.end();
+    return;
+  }
+
+  // Gmail OAuth Callback
+  if (req.method === 'GET' && urlPath === '/api/oauth/gmail/callback') {
+    try {
+      const parsed = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+      const code = parsed.searchParams.get('code');
+      const errParam = parsed.searchParams.get('error');
+      if (errParam) return sendHtml(res, 400, `<h2>Gmail connection cancelled: ${escapeHtml(errParam)}</h2><p><a href="/">Return to AuraTradie</a></p>`);
+      if (!code) return sendHtml(res, 400, '<h2>Missing authorization code.</h2><p><a href="/">Return to AuraTradie</a></p>');
+
+      const { googleClientId, googleClientSecret } = getOAuthCredentials();
+      const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/gmail/callback`;
+      const tokRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: googleClientId,
+          client_secret: googleClientSecret,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }),
+      });
+      const tok = await tokRes.json();
+      if (!tokRes.ok || !tok.access_token) {
+        return sendHtml(res, 400, `<h2>Gmail token error</h2><pre>${escapeHtml(JSON.stringify(tok))}</pre><p><a href="/">Return to AuraTradie</a></p>`);
+      }
+
+      let email = '';
+      try {
+        const uiRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+          headers: { Authorization: `Bearer ${tok.access_token}` },
+        });
+        const ui = await uiRes.json();
+        email = ui.email || '';
+      } catch { /* ignore */ }
+
+      const conn = loadConnections();
+      conn.gmail = {
+        accessToken: tok.access_token,
+        refreshToken: tok.refresh_token || conn.gmail?.refreshToken || '',
+        expiresAt: Date.now() + Number(tok.expires_in || 3500) * 1000,
+        email,
+        connectedAt: new Date().toISOString(),
+      };
+      saveConnections(conn);
+      res.writeHead(302, { Location: '/?connected=gmail' });
+      res.end();
+      return;
+    } catch (err) {
+      return sendHtml(res, 500, `<h2>Gmail connection error</h2><p>${escapeHtml(err.message)}</p><p><a href="/">Return to AuraTradie</a></p>`);
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/oauth/gmail/disconnect') {
+    const conn = loadConnections();
+    conn.gmail = null;
+    saveConnections(conn);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Send Live Email via Connected Gmail (supports real A4 Invoice PDF attachment!)
+  if (req.method === 'POST' && urlPath === '/api/gmail/send') {
+    try {
+      const body = await readJsonBody(req);
+      const { to = '', subject = '', text = '', invoice = null, profile = {} } = body;
+      if (!to.trim() || !subject.trim()) {
+        return sendJson(res, 400, { ok: false, error: 'Enter recipient email address and subject first.' });
+      }
+      const accessToken = await getValidGmailToken();
+      const conn = loadConnections();
+      let attachment = null;
+      if (invoice) {
+        const pdfBuf = buildInvoicePdfBuffer(invoice, profile);
+        const safeName = String(invoice.invoiceNumber || 'Invoice').replace(/[^a-zA-Z0-9-_]/g, '_');
+        attachment = {
+          filename: `Invoice-${safeName}.pdf`,
+          mimeType: 'application/pdf',
+          base64: pdfBuf.toString('base64'),
+        };
+      }
+      const raw = buildMimeEmailRaw({
+        from: conn.gmail?.email || '',
+        to: to.trim(),
+        subject: subject.trim(),
+        text,
+        attachment,
+      });
+      const resG = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ raw }),
+      });
+      const data = await resG.json().catch(() => ({}));
+      if (!resG.ok) {
+        return sendJson(res, 502, { ok: false, error: data.error?.message || `Gmail send failed (${resG.status})` });
+      }
+      return sendJson(res, 200, { ok: true, id: data.id || 'sent', from: conn.gmail?.email || '' });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // Xero OAuth Start -> Official Xero Login
+  if (req.method === 'GET' && urlPath === '/api/oauth/xero/start') {
+    const { xeroClientId, xeroClientSecret } = getOAuthCredentials();
+    if (!xeroClientId || !xeroClientSecret) {
+      return sendHtml(res, 400, '<h2>Xero OAuth Client ID &amp; Secret not set yet.</h2><p>Go to Business Profile &rarr; Xero &amp; Gmail Setup and paste your Xero App Client ID &amp; Client Secret first.</p>');
+    }
+    const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/xero/callback`;
+    const authUrl = `https://login.xero.com/identity/connect/authorize?${new URLSearchParams({
+      response_type: 'code',
+      client_id: xeroClientId,
+      redirect_uri: redirectUri,
+      scope: 'openid profile email accounting.transactions accounting.contacts offline_access',
+      state: crypto.randomBytes(6).toString('hex'),
+    }).toString()}`;
+    res.writeHead(302, { Location: authUrl });
+    res.end();
+    return;
+  }
+
+  // Xero OAuth Callback
+  if (req.method === 'GET' && urlPath === '/api/oauth/xero/callback') {
+    try {
+      const parsed = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+      const code = parsed.searchParams.get('code');
+      const errParam = parsed.searchParams.get('error');
+      if (errParam) return sendHtml(res, 400, `<h2>Xero connection cancelled: ${escapeHtml(errParam)}</h2><p><a href="/">Return to AuraTradie</a></p>`);
+      if (!code) return sendHtml(res, 400, '<h2>Missing authorization code.</h2><p><a href="/">Return to AuraTradie</a></p>');
+
+      const { xeroClientId, xeroClientSecret } = getOAuthCredentials();
+      const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/xero/callback`;
+      const basicAuth = Buffer.from(`${xeroClientId}:${xeroClientSecret}`).toString('base64');
+      const tokRes = await fetch('https://identity.xero.com/connect/token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Authorization: `Basic ${basicAuth}`,
+        },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirectUri,
+        }),
+      });
+      const tok = await tokRes.json();
+      if (!tokRes.ok || !tok.access_token) {
+        return sendHtml(res, 400, `<h2>Xero token error</h2><pre>${escapeHtml(JSON.stringify(tok))}</pre><p><a href="/">Return to AuraTradie</a></p>`);
+      }
+
+      // Fetch connected Xero Organisation / Tenant ID
+      const tenantsRes = await fetch('https://api.xero.com/connections', {
+        headers: { Authorization: `Bearer ${tok.access_token}` },
+      });
+      const tenants = await tenantsRes.json().catch(() => []);
+      const org = Array.isArray(tenants) && tenants.length ? tenants[0] : null;
+      if (!org?.tenantId) {
+        return sendHtml(res, 400, '<h2>No Xero organisation was authorised.</h2><p><a href="/">Return to AuraTradie</a></p>');
+      }
+
+      const conn = loadConnections();
+      conn.xero = {
+        accessToken: tok.access_token,
+        refreshToken: tok.refresh_token || '',
+        expiresAt: Date.now() + Number(tok.expires_in || 1700) * 1000,
+        tenantId: org.tenantId,
+        orgName: org.tenantName || 'Connected Xero Org',
+        connectedAt: new Date().toISOString(),
+      };
+      saveConnections(conn);
+      res.writeHead(302, { Location: '/?connected=xero' });
+      res.end();
+      return;
+    } catch (err) {
+      return sendHtml(res, 500, `<h2>Xero connection error</h2><p>${escapeHtml(err.message)}</p><p><a href="/">Return to AuraTradie</a></p>`);
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/oauth/xero/disconnect') {
+    const conn = loadConnections();
+    conn.xero = null;
+    saveConnections(conn);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Push Invoice Directly to Connected Xero Account (Draft ACCREC Invoice with AU GST)
+  if (req.method === 'POST' && urlPath === '/api/xero/invoice') {
+    try {
+      const body = await readJsonBody(req);
+      const { invoice = {} } = body;
+      const { accessToken, tenantId } = await getValidXeroToken();
+      const taxRate = Number(invoice.taxRate ?? 10);
+      const taxType = taxRate > 0 ? 'OUTPUT' : 'EXEMPTOUTPUT';
+      const xeroLines = (invoice.lineItems || []).map((li) => ({
+        Description: String(li.description || 'Trade Work').trim(),
+        Quantity: Math.max(0.01, Number(li.qty || 1)),
+        UnitAmount: Number(li.unitPrice || 0),
+        AccountCode: '200',
+        TaxType: taxType,
+      }));
+      if (!xeroLines.length) {
+        return sendJson(res, 400, { ok: false, error: 'Invoice needs at least one line item before pushing to Xero.' });
+      }
+      const xeroPayload = {
+        Invoices: [
+          {
+            Type: 'ACCREC',
+            Contact: {
+              Name: String(invoice.clientName || 'Trade Client').trim(),
+              ...(invoice.clientEmail ? { EmailAddress: String(invoice.clientEmail).trim() } : {}),
+            },
+            Date: invoice.issueDate || new Date().toISOString().slice(0, 10),
+            DueDate: invoice.dueDate || invoice.issueDate || new Date().toISOString().slice(0, 10),
+            InvoiceNumber: invoice.invoiceNumber || undefined,
+            Reference: invoice.jobTitle || invoice.propertyAddress || invoice.invoiceNumber || '',
+            LineAmountTypes: 'Exclusive',
+            Status: 'DRAFT',
+            LineItems: xeroLines,
+          },
+        ],
+      };
+
+      const resX = await fetch('https://api.xero.com/api.xro/2.0/Invoices', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+          'xero-tenant-id': tenantId,
+        },
+        body: JSON.stringify(xeroPayload),
+      });
+      const data = await resX.json().catch(() => ({}));
+      if (!resX.ok) {
+        const msg = data?.Elements?.[0]?.ValidationErrors?.[0]?.Message || data?.Message || `Xero error (${resX.status})`;
+        return sendJson(res, 502, { ok: false, error: msg });
+      }
+      const created = data?.Invoices?.[0] || {};
+      return sendJson(res, 200, {
+        ok: true,
+        xeroInvoiceId: created.InvoiceID || '',
+        invoiceNumber: created.InvoiceNumber || invoice.invoiceNumber,
+        status: created.Status || 'DRAFT',
+        total: created.Total,
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // =========================================================================
+  // 11. SUPER-ADVANCED SMART TRADE CALENDAR & AI DISPATCH SCHEDULER
+  // =========================================================================
+  if (req.method === 'GET' && urlPath === '/api/calendar/events') {
+    const events = loadCalendarEvents().sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
+    return sendJson(res, 200, { ok: true, events });
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/calendar/events') {
+    try {
+      const body = await readJsonBody(req);
+      const events = loadCalendarEvents();
+      const id = String(body.id || `cal-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`);
+      const ev = {
+        id,
+        createdAt: body.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        title: String(body.title || 'Trade Job').trim(),
+        clientName: String(body.clientName || '').trim(),
+        phone: String(body.phone || '').trim(),
+        address: String(body.address || '').trim(),
+        suburb: String(body.suburb || '').trim(),
+        date: String(body.date || new Date().toISOString().slice(0, 10)).slice(0, 10),
+        startTime: String(body.startTime || '08:30').slice(0, 5),
+        durationMins: Math.max(15, Number(body.durationMins || 60)),
+        crew: String(body.crew || 'Van 1').trim(),
+        status: String(body.status || 'booked').trim(),
+        estValue: String(body.estValue || '').trim(),
+        accessNotes: String(body.accessNotes || '').trim(),
+        partsNeeded: String(body.partsNeeded || '').trim(),
+        notes: String(body.notes || '').trim(),
+      };
+      const conflicts = findCalendarConflicts(events, ev);
+      const idx = events.findIndex((x) => x.id === id);
+      if (idx >= 0) events[idx] = { ...events[idx], ...ev };
+      else events.push(ev);
+      saveCalendarEvents(events);
+      return sendJson(res, 200, { ok: true, event: ev, conflicts, events });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  const calDelMatch = urlPath.match(/^\/api\/calendar\/events\/([^/]+)$/);
+  if (req.method === 'DELETE' && calDelMatch) {
+    const id = decodeURIComponent(calDelMatch[1]);
+    const next = loadCalendarEvents().filter((x) => x.id !== id);
+    saveCalendarEvents(next);
+    return sendJson(res, 200, { ok: true, deleted: id, events: next });
+  }
+
+  // AI Natural-Language & Screenshot Job Scheduler (detects clashes + books 1 or multiple jobs!)
+  if (req.method === 'POST' && urlPath === '/api/tools/calendar/ai-schedule') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { prompt = '', images = [], referenceDate = new Date().toISOString().slice(0, 10), profile = {} } = body;
+      if (!prompt.trim() && !images.length) {
+        return sendJson(res, 400, { ok: false, error: 'Describe the booking(s) or drop a screenshot of a client text/work order.' });
+      }
+      const existing = loadCalendarEvents();
+      const dayName = new Date(referenceDate + 'T00:00:00').toLocaleDateString('en-AU', { weekday: 'long' });
+      const promptText = `You are SiteSnap's Smart Australian Trade Dispatch Scheduler for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}).
+Today's date is ${referenceDate} (${dayName}).
+Existing upcoming bookings (check for clashes on the same crew/van!):
+${JSON.stringify(existing.slice(-30).map((e) => ({ date: e.date, startTime: e.startTime, durationMins: e.durationMins, crew: e.crew, suburb: e.suburb, title: e.title })))}
+
+Tradie's scheduling request / pasted SMS / email:
+"${prompt || '(Extract booking details from attached screenshot/work order)'}"
+
+Extract ALL jobs to schedule (1 or more). Convert relative dates like "tomorrow", "this Friday", "next Monday" accurately from ${referenceDate}.
+If a requested time clashes with an existing booking on the same crew, note it clearly in "clashWarning" and suggest a clean alternative time slot.
+
+Return ONLY valid JSON:
+{
+  "summary": "Short confirmation of what was scheduled",
+  "clashWarning": "Empty string if no clashes, or clear warning + suggested open time slot",
+  "bookings": [
+    {
+      "title": "Clear short job title",
+      "clientName": "Client name",
+      "phone": "Phone if mentioned",
+      "address": "Street address",
+      "suburb": "Suburb",
+      "date": "YYYY-MM-DD",
+      "startTime": "HH:MM (24h, e.g. 09:00 or 13:30)",
+      "durationMins": 90,
+      "crew": "Van 1",
+      "status": "booked|urgent|quoted",
+      "estValue": "$380 or empty string",
+      "accessNotes": "Gate code, lockbox, tenant contact, dogs, parking",
+      "partsNeeded": "Parts/materials to load on the van",
+      "notes": "Any extra details"
+    }
+  ]
+}`;
+      const imgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `BOOKING SCREENSHOT #${i + 1}` }));
+      const aiRes = await callVisionJson({ ...aiConfig, promptText, images: imgs });
+      const newBookings = Array.isArray(aiRes.bookings) ? aiRes.bookings : [];
+      const created = [];
+      const allConflicts = [];
+
+      newBookings.forEach((b) => {
+        const ev = {
+          id: `cal-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          title: String(b.title || 'Booked Trade Job').trim(),
+          clientName: String(b.clientName || '').trim(),
+          phone: String(b.phone || '').trim(),
+          address: String(b.address || '').trim(),
+          suburb: String(b.suburb || '').trim(),
+          date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? b.date : referenceDate,
+          startTime: /^\d{2}:\d{2}$/.test(String(b.startTime || '')) ? b.startTime : '09:00',
+          durationMins: Math.max(15, Number(b.durationMins || 90)),
+          crew: String(b.crew || 'Van 1').trim(),
+          status: String(b.status || 'booked').trim(),
+          estValue: String(b.estValue || '').trim(),
+          accessNotes: String(b.accessNotes || '').trim(),
+          partsNeeded: String(b.partsNeeded || '').trim(),
+          notes: String(b.notes || '').trim(),
+        };
+        const clashes = findCalendarConflicts(existing, ev);
+        if (clashes.length) allConflicts.push({ booking: ev.title, clashesWith: clashes.map((c) => `${c.title} (${c.startTime})`) });
+        existing.push(ev);
+        created.push(ev);
+      });
+      saveCalendarEvents(existing);
+
+      return sendJson(res, 200, {
+        ok: true,
+        summary: aiRes.summary || `Scheduled ${created.length} job(s).`,
+        clashWarning: aiRes.clashWarning || '',
+        conflicts: allConflicts,
+        created,
+        events: existing,
+      });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // AI Smart Day Route Optimizer & Gap Finder
+  if (req.method === 'POST' && urlPath === '/api/tools/calendar/optimize') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { date = new Date().toISOString().slice(0, 10), profile = {} } = body;
+      const all = loadCalendarEvents();
+      const dayJobs = all.filter((e) => e.date === date);
+      if (!dayJobs.length) {
+        return sendJson(res, 400, { ok: false, error: `No jobs booked on ${date} to optimize.` });
+      }
+      const promptText = `You are SiteSnap's Australian Trade Route & Day Optimizer for "${profile.businessName || 'Trade Services'}".
+Optimize the stop order & schedule for ${date} to minimise driving between suburbs, group nearby jobs, highlight any open time gaps where an extra urgent callout can fit, and generate a crisp Morning Crew SMS Brief + combined van parts checklist.
+
+BOOKED JOBS ON ${date}:
+${JSON.stringify(dayJobs)}
+
+Return ONLY valid JSON:
+{
+  "headline": "Short optimization summary (e.g. Suburb-clustered 4 stops, saves ~35 mins drive time)",
+  "orderedIds": ["cal-..."],
+  "suggestedTimes": { "cal-...": "08:00" },
+  "openGaps": ["e.g. 12:30 PM – 2:00 PM open window near Norwood (good for 1 quick repair)"],
+  "vanPartsChecklist": ["Combined part 1", "Combined part 2"],
+  "crewSmsBrief": "Crisp ready-to-text morning run sheet for the crew"
+}`;
+      const opt = await callVisionJson({ ...aiConfig, promptText, images: [] });
+      // Optionally apply suggested start times if requested
+      if (body.applyTimes && opt.suggestedTimes && typeof opt.suggestedTimes === 'object') {
+        all.forEach((ev) => {
+          const t = opt.suggestedTimes[ev.id];
+          if (t && /^\d{2}:\d{2}$/.test(String(t))) ev.startTime = t;
+        });
+        saveCalendarEvents(all);
+      }
+      return sendJson(res, 200, { ok: true, optimization: opt, dayJobs, events: all });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // Live AI Voice Transcription for Speak / Dictate Buttons (works in every browser!)
+  if (req.method === 'POST' && urlPath === '/api/transcribe') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const parsed = parseDataUrl(body.audioDataUrl || '');
+      if (!parsed) {
+        return sendJson(res, 400, { ok: false, error: 'No audio recording received.' });
+      }
+      const prevTail = String(body.contextTail || '').trim().slice(-140);
+      const promptText = `You are an ultra-fast live Australian trade speech-to-text engine.
+Transcribe ONLY clear spoken human speech from this short audio clip into clean English.
+- Format Australian trade terms naturally (mm, m, $, BSB, PayID, ABN, Reece, Bunnings, Clipsal, Colorbond, suburb names).
+- ${prevTail ? `The previous spoken words ended with: "${prevTail}". Do NOT repeat those previous words — output ONLY the NEW words spoken in this clip.` : 'Output ONLY the exact words spoken.'}
+- If the audio is silent, breathing, clicks, or background noise with no clear spoken words, return {"text":""}.
+Return ONLY valid JSON: {"text":""}`;
+
+      // Use ultra-fast flash-lite for sub-second live streaming (falls back to default model if needed)
+      const fastModel = aiConfig.provider === 'gemini' ? 'gemini-3.5-flash-lite' : aiConfig.model;
+      let out;
+      try {
+        out = await callVisionJson({
+          ...aiConfig,
+          model: fastModel,
+          promptText,
+          images: [{ dataUrl: `data:${parsed.mimeType};base64,${parsed.data}` }],
+        });
+      } catch {
+        out = await callVisionJson({
+          ...aiConfig,
+          promptText,
+          images: [{ dataUrl: `data:${parsed.mimeType};base64,${parsed.data}` }],
+        });
+      }
+      const cleanTxt = String(out.text || '').trim();
+      // Guard against non-speech filler hallucinations
+      const filtered = /^(\(silence\)|\[silence\]|silence|no speech\.?|there is no speech.*)$/i.test(cleanTxt) ? '' : cleanTxt;
+      return sendJson(res, 200, { ok: true, text: filtered });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/agent/run') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { command = '', images = [], history = [], profile = {} } = body;
+      if (!command.trim() && !images.length) {
+        return sendJson(res, 400, { ok: false, error: 'Tell the AI Assistant what you want done (or attach a photo).' });
+      }
+
+      const existingFolders = loadVaultFolders();
+      const existingItems = loadVaultIndex();
+      const vaultSnapshot = {
+        folders: existingFolders.map((f) => ({ id: f.id, name: f.name })),
+        recentItems: existingItems.slice(0, 25).map((it) => ({
+          id: it.id,
+          kind: it.kind,
+          title: it.title,
+          ref: it.ref,
+          clientName: it.clientName,
+          folderId: it.folderId || '',
+        })),
+      };
+
+      const markup = Number(profile.materialMarkupPct ?? 35);
+      const hourly = Number(profile.hourlyRate ?? 125);
+      const callout = Number(profile.calloutFee ?? 95);
+      const today = new Date().toISOString().slice(0, 10);
+
+      const plannerPrompt = `You are SiteSnap's Super-Advanced Autonomous Trade Operations Agent for an Australian trade business ("${profile.businessName || 'My Trade Business'}", Trade: ${profile.tradeType || 'Trade'}, Rates: Callout $${callout}, Labour $${hourly}/hr, Parts Markup +${markup}%, Today: ${today}).
+
+You can ACTUALLY EXECUTE real actions inside SiteSnap Pro in sequence. Whatever the tradie asks you to do, plan and return the exact ordered list of actions to carry it out completely in one pass!
+
+STRICT SAFETY RULE: You NEVER delete folders or Vault items. Only the tradie can delete items manually.
+
+CURRENT VAULT STATE:
+${JSON.stringify(vaultSnapshot)}
+
+RECENT CONVERSATION:
+${JSON.stringify((history || []).slice(-6))}
+
+TRADIE'S COMMAND:
+"${command || 'Process the attached photo(s) cleanly and tell me what you did.'}"
+(Attached photos count: ${images.length})
+
+AVAILABLE ACTIONS (you may chain as many as needed in exact execution order):
+1. "create_folder": { "name": "Exact folder name requested" }
+2. "create_invoice": {
+     "clientName": "...", "clientEmail": "...", "propertyAddress": "...",
+     "jobTitle": "Crisp professional invoice title",
+     "workDescription": "Professional 2-4 sentence summary of what work was carried out & tested (rewrite rough notes professionally!)",
+     "lineItems": [{ "description": "Professional line item wording", "qty": 1, "unitPrice": 125 }],
+     "taxRate": 10, "dueDays": 7, "paymentMethod": "${profile.paymentMethod || 'both'}",
+     "folderName": "Optional folder name to save into"
+   }
+3. "create_quote": { "clientName": "...", "propertyAddress": "...", "audience": "homeowner|property_manager|commercial", "inquiryNote": "Full scope to quote", "folderName": "Optional folder name" }
+4. "create_customer_link": { "businessName": "${profile.businessName || ''}", "customerName": "Client name (optional)", "priceBands": "Optional guide", "folderName": "Optional folder name" }
+5. "create_variation": { "clientName": "...", "propertyAddress": "...", "extraWork": "...", "extraPrice": "+$...", "scheduleImpact": "...", "folderName": "Optional folder name" }
+6. "clean_paperwork": { "instruction": "Any specific cleanup instruction", "folderName": "Optional folder name" }
+7. "find_parts": { "query": "Materials/parts needed", "tradeType": "${profile.tradeType || 'All Trades'}", "folderName": "Optional folder name" }
+8. "create_takeoff": { "scope": "Dimensions & scope", "wastagePct": 10, "supplier": "Trade Desk", "folderName": "Optional folder name" }
+9. "create_invoice_chaser": { "clientName": "...", "invoiceRef": "...", "amount": "$...", "daysOverdue": "14", "jobDesc": "..." }
+10. "save_note": { "title": "...", "note": "...", "folderName": "Optional folder name" }
+11. "save_link": { "title": "...", "url": "https://...", "folderName": "Optional folder name" }
+12. "move_item": { "query": "Title, ref, or client name of existing Vault item", "targetFolderName": "Target folder name" }
+13. "schedule_job": { "title": "Job title", "clientName": "...", "phone": "...", "address": "...", "suburb": "...", "date": "YYYY-MM-DD", "startTime": "09:00", "durationMins": 90, "crew": "Van 1", "status": "booked|urgent|quoted", "estValue": "$350", "accessNotes": "Gate code / keys", "partsNeeded": "...", "notes": "..." }
+
+RULES:
+- If the tradie asks to create a folder AND save something into it (e.g. "create an invoice, create a folder named X, and save the invoice into X"), include BOTH "create_folder" and "create_invoice" with "folderName": "X"!
+- When creating an invoice from rough details, apply standard rates ($${callout} callout if applicable, $${hourly}/hr labour if hours mentioned, +${markup}% markup on wholesale part cost if cost is mentioned — or use the exact price if the tradie stated a fixed price). ALWAYS rewrite workDescription and lineItems into spotless professional trade wording!
+- If the tradie only asks a question about what's in their Vault, return "actions": [] and answer accurately in "reply".
+
+Return ONLY valid JSON:
+{
+  "actions": [
+    { "type": "create_folder", "args": { "name": "..." } },
+    { "type": "create_invoice", "args": { ... } }
+  ],
+  "reply": "Short, confident, friendly plain-English confirmation of everything done (do NOT mention AI model names)."
+}`;
+
+      const planImgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `ATTACHED PHOTO #${i + 1}` }));
+      const plan = await callVisionJson({ ...aiConfig, promptText: plannerPrompt, images: planImgs });
+      const plannedActions = Array.isArray(plan.actions) ? plan.actions : [];
+
+      const steps = [];
+      const openActions = [];
+      let lastFolder = null;
+      const baseUrl = getPublicBaseUrl(req);
+
+      const resolveFolder = (folderNameArg) => {
+        if (folderNameArg && String(folderNameArg).trim()) {
+          const resF = ensureVaultFolderByName(folderNameArg);
+          if (resF) {
+            lastFolder = resF.folder;
+            return resF.folder;
+          }
+        }
+        return lastFolder;
+      };
+
+      for (const act of plannedActions.slice(0, 10)) {
+        const type = String(act?.type || '').trim();
+        const args = act?.args || {};
+
+        if (type === 'create_folder') {
+          const resF = ensureVaultFolderByName(args.name);
+          if (resF) {
+            lastFolder = resF.folder;
+            steps.push({
+              ok: true,
+              icon: '📁',
+              label: resF.created ? `Created folder "${resF.folder.name}"` : `Selected existing folder "${resF.folder.name}"`,
+            });
+            openActions.push({ kind: 'open_folder', label: `📁 Open "${resF.folder.name}"`, folderId: resF.folder.id, folderName: resF.folder.name });
+          }
+        } else if (type === 'create_invoice') {
+          const targetFolder = resolveFolder(args.folderName);
+          const invNo = `INV-${Date.now().toString().slice(-5)}`;
+          const issueDate = today;
+          const dueDays = Number(args.dueDays ?? 7);
+          const dueDt = new Date(issueDate + 'T00:00:00');
+          dueDt.setDate(dueDt.getDate() + dueDays);
+          const dueDate = dueDt.toISOString().slice(0, 10);
+          const items = (Array.isArray(args.lineItems) ? args.lineItems : []).map((li) => ({
+            description: String(li.description || 'Trade Work').trim(),
+            qty: Math.max(0, Number(li.qty ?? 1) || 0),
+            unitPrice: Math.max(0, parseMoney(li.unitPrice)),
+          }));
+          if (!items.length) items.push({ description: args.jobTitle || 'Trade Services Completed', qty: 1, unitPrice: callout });
+          const subtotal = Number(items.reduce((s, li) => s + li.qty * li.unitPrice, 0).toFixed(2));
+          const taxRate = Math.max(0, Number(args.taxRate ?? 10) || 0);
+          const taxAmount = Number(((subtotal * taxRate) / 100).toFixed(2));
+          const total = Number((subtotal + taxAmount).toFixed(2));
+          const payObj = {
+            method: args.paymentMethod || profile.paymentMethod || 'both',
+            accountName: profile.bankAccountName || profile.businessName || '',
+            bsb: profile.bankBsb || '',
+            accountNumber: profile.bankAccountNumber || '',
+            payId: profile.payId || '',
+          };
+          const invoice = {
+            invoiceNumber: invNo,
+            jobTitle: args.jobTitle || 'Trade Services Invoice',
+            workDescription: args.workDescription || '',
+            clientName: args.clientName || '',
+            clientEmail: args.clientEmail || '',
+            propertyAddress: args.propertyAddress || '',
+            issueDate,
+            dueDate,
+            taxRate,
+            lineItems: items,
+            subtotal,
+            taxAmount,
+            total,
+            payment: payObj,
+            notes: `Please use ${invNo} as your payment reference. Thank you for your business!`,
+            clientEmailDraft: {
+              subject: `Invoice ${invNo} — ${args.jobTitle || 'Completed Work'}`,
+              body: `Hi ${args.clientName || 'there'},\n\nPlease find attached Invoice ${invNo} for ${formatMoney(total)} (due ${dueDate}).\n\nThanks,\n${profile.businessName || ''}`,
+            },
+            clientSmsDraft: `Hi ${args.clientName || 'there'}, your invoice ${invNo} for ${formatMoney(total)} is ready (due ${dueDate}). Thanks — ${profile.businessName || ''}`,
+          };
+          const savedInvId = `inv-${invNo.toLowerCase()}`;
+          upsertVaultEntry({
+            id: savedInvId,
+            kind: 'invoice',
+            folderId: targetFolder?.id || '',
+            title: `${invNo} — ${invoice.jobTitle}`,
+            ref: invNo,
+            clientName: invoice.clientName,
+            address: invoice.propertyAddress,
+            amount: formatMoney(total),
+            status: `Invoice (${formatMoney(total)})`,
+            paperworkPhotos: images.length ? persistVaultImages(savedInvId, images, 'receipt') : [],
+            summary: `${items.length} line item(s) • Due ${dueDate}`,
+            report: invoice,
+          });
+          steps.push({
+            ok: true,
+            icon: '🧾',
+            label: `Created Invoice ${invNo} (${formatMoney(total)} incl. ${taxRate}% GST)${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ' and saved to Job Vault'}`,
+          });
+          openActions.push({ kind: 'open_invoice', label: `🧾 Open ${invNo}`, data: invoice });
+          openActions.push({ kind: 'download_invoice_pdf', label: `⬇️ Download ${invNo} PDF`, data: invoice });
+        } else if (type === 'create_customer_link') {
+          const targetFolder = resolveFolder(args.folderName);
+          const bizName = String(args.businessName || profile.businessName || 'My Trade Services').trim();
+          const slug = slugifyBusiness(bizName) || 'trade-services';
+          const customerFor = String(args.customerName || '').trim();
+          const custPart = slugifyBusiness(customerFor).slice(0, 18) || 'job';
+          const linkId = `${custPart}-${crypto.randomBytes(2).toString('hex')}`;
+          const intakeUrl = `${baseUrl}/${slug}/request/${linkId}`;
+          const smsInvite = `Hi${customerFor ? ' ' + customerFor : ''}! To save you time and get you an accurate quote fast, tap this link to drop a few photos & tell us what you need done:\n${intakeUrl}\n— ${bizName}`;
+          const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+          if (!store.links) store.links = {};
+          store.configs[slug] = {
+            slug,
+            businessName: bizName,
+            tradeType: profile.tradeType || 'General Trade',
+            accentColor: profile.accentColor || '#d97706',
+            priceBands: args.priceBands || 'Small repair: $180–$380 | Medium job: $450–$1,400 | Major install: $1,500–$4,500+',
+            minBudget: 200,
+          };
+          store.links[linkId] = {
+            linkId,
+            slug,
+            ...store.configs[slug],
+            customerName: customerFor,
+            url: intakeUrl,
+            smsInvite,
+            createdAt: new Date().toISOString(),
+            submissions: [],
+          };
+          saveJsonFile(INTAKE_FILE, store);
+          upsertVaultEntry({
+            id: linkId,
+            kind: 'customer_link',
+            folderId: targetFolder?.id || '',
+            title: customerFor ? `${customerFor} — Customer Job Link` : `${bizName} — Customer Job Link`,
+            ref: linkId.toUpperCase(),
+            clientName: customerFor || 'Awaiting Customer',
+            status: 'Link Sent (Awaiting Customer)',
+            sentLinks: [{ label: 'Customer Job Link (Photos & Details Inside)', url: intakeUrl }],
+            smsInvite,
+            photos: [],
+            summary: 'Customer photos & details stay saved inside this link.',
+          });
+          steps.push({
+            ok: true,
+            icon: '🔗',
+            label: `Created customer link ${intakeUrl}${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ''}`,
+          });
+          openActions.push({ kind: 'copy_text', label: '📋 Copy Customer Link', text: intakeUrl });
+          openActions.push({ kind: 'open_url', label: '↗️ Open Link', url: intakeUrl });
+        } else if (type === 'create_quote') {
+          const targetFolder = resolveFolder(args.folderName);
+          const qPrompt = `Build a 3-Tier Good / Better / Best Australian trade quote for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}, Hourly $${hourly}/hr, Callout $${callout}, Markup +${markup}%).
+Client: ${args.clientName || 'Client'} | Address: ${args.propertyAddress || 'TBC'} | Audience: ${args.audience || 'homeowner'}
+Scope: "${args.inquiryNote || command}"
+Return ONLY valid JSON:
+{"quoteRef":"Q-${Date.now().toString().slice(-4)}","date":"${today}","validDays":14,"clientName":"${args.clientName || 'Client'}","propertyAddress":"${args.propertyAddress || 'TBC'}","jobTitle":"...","summary":"...","tiers":[{"tier":"Good","badge":"Essential Fix","headline":"...","priceExGst":"$...","estimatedTime":"...","warranty":"...","description":"...","bullets":["..."]},{"tier":"Better","badge":"Most Popular","headline":"...","priceExGst":"$...","estimatedTime":"...","warranty":"...","description":"...","bullets":["..."]},{"tier":"Best","badge":"Premium Upgrade","headline":"...","priceExGst":"$...","estimatedTime":"...","warranty":"...","description":"...","bullets":["..."]}],"inclusions":["..."],"exclusions":["..."],"clientEmail":{"subject":"...","body":"..."},"clientSms":"..."}`;
+          const quote = await callVisionJson({ ...aiConfig, promptText: qPrompt, images: planImgs });
+          const qId = `quote-${(quote.quoteRef || Date.now().toString(36)).toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`;
+          upsertVaultEntry({
+            id: qId,
+            kind: 'quote',
+            folderId: targetFolder?.id || '',
+            title: quote.jobTitle || '3-Tier Quote',
+            ref: quote.quoteRef || 'QUOTE',
+            clientName: quote.clientName || '',
+            address: quote.propertyAddress || '',
+            amount: quote.tiers?.[1]?.priceExGst || quote.tiers?.[0]?.priceExGst || '',
+            status: 'Quote Saved',
+            photos: images.length ? persistVaultImages(qId, images, 'quote') : [],
+            summary: quote.summary || '',
+            report: quote,
+          });
+          steps.push({
+            ok: true,
+            icon: '💰',
+            label: `Built 3-Tier Quote "${quote.jobTitle}" (${quote.quoteRef})${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ''}`,
+          });
+          openActions.push({ kind: 'open_quote', label: `💰 Open Quote ${quote.quoteRef || ''}`, data: quote });
+        } else if (type === 'create_variation') {
+          const targetFolder = resolveFolder(args.folderName);
+          const varRef = `VAR-${Date.now().toString().slice(-4)}`;
+          const bizSlug = slugifyBusiness(profile.businessName);
+          const approvalUrl = bizSlug ? `${baseUrl}/${bizSlug}/variation/${varRef}` : `${baseUrl}/v/${varRef}`;
+          const variation = {
+            variationRef: varRef,
+            title: `Extra Work — ${String(args.extraWork || 'On-Site Addition').slice(0, 55)}`,
+            clientName: args.clientName || 'Client',
+            propertyAddress: args.propertyAddress || 'Job Site',
+            extraPrice: args.extraPrice || 'TBC ex GST',
+            priceNote: 'Additional agreed cost outside original quote (ex GST)',
+            scheduleImpact: args.scheduleImpact || 'Completed during current visit',
+            scopeDescription: args.extraWork || command,
+            exclusions: 'Covers only the additional work described above.',
+            approvalSms: `Hi ${args.clientName || 'there'}, confirming the extra work requested on site (${args.extraWork}) for ${args.extraPrice || 'agreed rate'}.\nApprove in 1 tap: ${approvalUrl}`,
+            approvalEmail: {
+              subject: `Scope Variation Approval (${varRef})`,
+              body: `Hi ${args.clientName || 'there'},\n\nPlease confirm approval for the extra work: ${args.extraWork} (${args.extraPrice || 'agreed rate'}).\n\nApprove in 1 tap: ${approvalUrl}`,
+            },
+          };
+          const vStore = loadJsonFile(VARIATIONS_FILE, {});
+          vStore[varRef] = { varId: varRef, createdAt: new Date().toISOString(), approvedAt: null, approvedBy: null, declinedAt: null, variation, profile, photoDataUrl: images[0]?.dataUrl || '' };
+          saveJsonFile(VARIATIONS_FILE, vStore);
+          upsertVaultEntry({
+            id: varRef,
+            kind: 'variation_link',
+            folderId: targetFolder?.id || '',
+            title: variation.title,
+            ref: varRef,
+            clientName: variation.clientName,
+            address: variation.propertyAddress,
+            amount: variation.extraPrice,
+            status: 'Awaiting Approval',
+            sentLinks: [{ label: 'Variation Approval Link', url: approvalUrl }],
+            photos: images[0]?.dataUrl ? persistVaultImages(varRef, [images[0]], 'var') : [],
+            summary: variation.scopeDescription,
+          });
+          steps.push({
+            ok: true,
+            icon: '✍️',
+            label: `Created Variation Link ${varRef} (${variation.extraPrice})${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ''}`,
+          });
+          openActions.push({ kind: 'copy_text', label: '📋 Copy Approval SMS', text: variation.approvalSms });
+          openActions.push({ kind: 'open_url', label: '↗️ Open Approval Page', url: approvalUrl });
+        } else if (type === 'clean_paperwork') {
+          const targetFolder = resolveFolder(args.folderName);
+          const cpPrompt = `Clean the attached messy paperwork / notes into a spotless Australian trade document for "${profile.businessName || 'Trade Services'}". Instruction: "${args.instruction || command}".
+Return ONLY valid JSON:
+{"documentType":"Cleaned Document","title":"...","date":"${today}","clientName":"","propertyAddress":"","cleanSummary":"...","keyFields":[{"label":"...","value":"..."}],"sections":[{"heading":"...","body":"","bullets":["..."]}],"lineItems":[{"item":"...","qty":"1","amount":"","notes":""}],"totalAmount":"","actionItems":[],"unclearToVerify":[],"cleanPlainText":"..."}`;
+          const doc = await callVisionJson({ ...aiConfig, promptText: cpPrompt, images: planImgs });
+          const cId = `clean-${Date.now().toString(36)}`;
+          upsertVaultEntry({
+            id: cId,
+            kind: 'cleaned_doc',
+            folderId: targetFolder?.id || '',
+            title: doc.title || 'Cleaned Paperwork',
+            ref: (doc.documentType || 'CLEAN DOC').toUpperCase().slice(0, 18),
+            clientName: doc.clientName || '',
+            address: doc.propertyAddress || '',
+            amount: doc.totalAmount || '',
+            status: 'Cleaned & Saved',
+            paperworkPhotos: images.length ? persistVaultImages(cId, images, 'clean') : [],
+            summary: doc.cleanSummary || '',
+            report: doc,
+          });
+          steps.push({
+            ok: true,
+            icon: '✨',
+            label: `Cleaned paperwork into "${doc.title}"${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ''}`,
+          });
+          openActions.push({ kind: 'open_clean_doc', label: '✨ Open Cleaned Document', data: doc });
+        } else if (type === 'find_parts') {
+          const targetFolder = resolveFolder(args.folderName);
+          const auSups = "Reece, Tradelink, Voltex, Middy's, Rexel, L&H Electrical, Jaycar, Bowens, Dahlsens, Mitre 10 Trade, Stratco, Actrol, Kirby HVACR, Dulux Trade, Inspirations Paint, Beaumont Tiles, National Tiles, BOC Gas & Gear, Blackwoods, Konnect Fasteners, Repco, Supercheap Auto, Bunnings, Total Tools, Sydney Tools, TradeTools, RSEA Safety";
+          const spPrompt = `Identify Australian trade parts & best wholesalers (${auSups}) for: "${args.query || command}" (Trade: ${args.tradeType || profile.tradeType || 'All Trades'}).
+Return ONLY valid JSON:
+{"summaryTitle":"...","identificationNotes":"...","parts":[{"name":"...","specs":"...","qty":"1","searchQuery":"2-5 word search term","estTradePrice":"$...","bestSupplier":"Reece","alternative":"..."}],"pairedConsumables":[{"name":"...","qty":"1","searchQuery":"...","whyNeeded":"..."}],"tradeDeskOrderText":"..."}`;
+          const sfRes = await callVisionJson({ ...aiConfig, promptText: spPrompt, images: planImgs });
+          if (targetFolder) {
+            upsertVaultEntry({
+              id: `parts-${Date.now().toString(36)}`,
+              kind: 'saved_parts_list',
+              folderId: targetFolder.id,
+              title: sfRes.summaryTitle || 'Parts & Supplier List',
+              ref: 'PARTS',
+              status: `${(sfRes.parts || []).length} Part(s)`,
+              summary: sfRes.tradeDeskOrderText || sfRes.identificationNotes || '',
+            });
+          }
+          steps.push({
+            ok: true,
+            icon: '🛒',
+            label: `Found ${(sfRes.parts || []).length} trade part(s) with live AU wholesaler links${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ''}`,
+          });
+          openActions.push({ kind: 'open_parts', label: '🛒 Open Parts & Buy Links', data: sfRes });
+        } else if (type === 'create_takeoff') {
+          const targetFolder = resolveFolder(args.folderName);
+          const toPrompt = `Calculate Australian material takeoff with +${args.wastagePct || 10}% wastage for: "${args.scope || command}" (Trade: ${profile.tradeType || 'Building'}).
+Return ONLY valid JSON:
+{"projectTitle":"...","wastagePct":${Number(args.wastagePct || 10)},"measurementSummary":"...","assumptionsToVerify":[],"primaryMaterials":[{"item":"...","netQty":"...","withWastageQty":"...","unit":"...","notes":"..."}],"forgottenConsumables":[{"item":"...","qty":"...","whyNeeded":"..."}],"supplierOrderText":"...","orderCsv":"Item,OrderQty,Unit\\n"}`;
+          const takeoff = await callVisionJson({ ...aiConfig, promptText: toPrompt, images: planImgs });
+          upsertVaultEntry({
+            id: `takeoff-${Date.now().toString(36)}`,
+            kind: 'takeoff',
+            folderId: targetFolder?.id || '',
+            title: takeoff.projectTitle || 'Material Takeoff',
+            ref: 'TAKEOFF',
+            status: `+${takeoff.wastagePct || 10}% Wastage`,
+            summary: takeoff.measurementSummary || '',
+            report: takeoff,
+          });
+          steps.push({
+            ok: true,
+            icon: '📐',
+            label: `Built Material Takeoff "${takeoff.projectTitle}"${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ''}`,
+          });
+          openActions.push({ kind: 'open_takeoff', label: '📐 Open Material Takeoff', data: takeoff });
+        } else if (type === 'create_invoice_chaser') {
+          const chPrompt = `Write a 3-stage Polite -> Firm -> Final overdue invoice follow-up pack for "${profile.businessName || 'Trade Services'}": Client ${args.clientName}, Invoice ${args.invoiceRef || ''}, Amount ${args.amount || ''}, Days overdue: ${args.daysOverdue || 14}, Job: ${args.jobDesc || ''}.
+Return ONLY valid JSON:
+{"stages":[{"stage":"Stage 1 — Friendly Nudge","whenToSend":"3-7 days","sms":"...","emailSubject":"...","emailBody":"..."},{"stage":"Stage 2 — Firm Reminder","whenToSend":"14-21 days","sms":"...","emailSubject":"...","emailBody":"..."},{"stage":"Stage 3 — Final Notice","whenToSend":"30+ days","sms":"...","emailSubject":"...","emailBody":"..."}]}`;
+          const chase = await callVisionJson({ ...aiConfig, promptText: chPrompt, images: [] });
+          steps.push({
+            ok: true,
+            icon: '💸',
+            label: `Generated 3-stage overdue invoice follow-up pack for ${args.clientName || 'client'}`,
+          });
+          openActions.push({ kind: 'copy_text', label: '💬 Copy Stage 1 SMS', text: chase.stages?.[0]?.sms || '' });
+          openActions.push({ kind: 'copy_text', label: '💬 Copy Stage 2 SMS', text: chase.stages?.[1]?.sms || '' });
+        } else if (type === 'save_note') {
+          const targetFolder = resolveFolder(args.folderName);
+          upsertVaultEntry({
+            id: `note-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+            kind: 'saved_note',
+            folderId: targetFolder?.id || '',
+            title: args.title || 'Saved Note',
+            ref: 'NOTE',
+            status: 'Saved Note',
+            summary: args.note || '',
+            photos: [],
+            files: [],
+          });
+          steps.push({
+            ok: true,
+            icon: '📝',
+            label: `Saved note "${args.title || 'Note'}"${targetFolder ? ` into 📁 "${targetFolder.name}"` : ' to Job Vault'}`,
+          });
+        } else if (type === 'save_link') {
+          const targetFolder = resolveFolder(args.folderName);
+          upsertVaultEntry({
+            id: `link-${Date.now().toString(36)}`,
+            kind: 'saved_link',
+            folderId: targetFolder?.id || '',
+            title: args.title || args.url || 'Saved Link',
+            ref: 'LINK',
+            status: 'Saved Link',
+            sentLinks: [{ label: args.title || 'Saved Link', url: args.url || '' }],
+            summary: targetFolder ? `Saved in folder "${targetFolder.name}".` : 'Saved in Job Vault.',
+          });
+          steps.push({
+            ok: true,
+            icon: '🔗',
+            label: `Saved link "${args.title || args.url}"${targetFolder ? ` into 📁 "${targetFolder.name}"` : ''}`,
+          });
+        } else if (type === 'move_item') {
+          const targetFolder = resolveFolder(args.targetFolderName);
+          const q = String(args.query || '').toLowerCase();
+          const all = loadVaultIndex();
+          const hit = all.find((x) => `${x.title} ${x.ref} ${x.clientName} ${x.address}`.toLowerCase().includes(q));
+          if (hit && targetFolder) {
+            hit.folderId = targetFolder.id;
+            hit.updatedAt = new Date().toISOString();
+            saveVaultIndex(all);
+            steps.push({ ok: true, icon: '📂', label: `Moved "${hit.title}" into 📁 "${targetFolder.name}"` });
+          }
+        } else if (type === 'schedule_job') {
+          const events = loadCalendarEvents();
+          const ev = {
+            id: `cal-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+            createdAt: new Date().toISOString(),
+            title: String(args.title || 'Booked Trade Job').trim(),
+            clientName: String(args.clientName || '').trim(),
+            phone: String(args.phone || '').trim(),
+            address: String(args.address || '').trim(),
+            suburb: String(args.suburb || '').trim(),
+            date: String(args.date || today).slice(0, 10),
+            startTime: String(args.startTime || '09:00').slice(0, 5),
+            durationMins: Math.max(15, Number(args.durationMins || 90)),
+            crew: String(args.crew || 'Van 1').trim(),
+            status: String(args.status || 'booked').trim(),
+            estValue: String(args.estValue || '').trim(),
+            accessNotes: String(args.accessNotes || '').trim(),
+            partsNeeded: String(args.partsNeeded || '').trim(),
+            notes: String(args.notes || '').trim(),
+          };
+          const conflicts = findCalendarConflicts(events, ev);
+          events.push(ev);
+          saveCalendarEvents(events);
+          steps.push({
+            ok: true,
+            icon: '📅',
+            label: `Booked "${ev.title}" on ${ev.date} at ${ev.startTime} (${ev.crew})${conflicts.length ? ` — ⚠️ overlaps "${conflicts[0].title}"` : ''}`,
+          });
+          openActions.push({ kind: 'open_calendar', label: `📅 Open Calendar (${ev.date})`, date: ev.date });
+        }
+      }
+
+      // Deduplicate open_folder action if created multiple times
+      if (lastFolder && !openActions.some((a) => a.kind === 'open_folder' && a.folderId === lastFolder.id)) {
+        openActions.unshift({ kind: 'open_folder', label: `📁 Open Folder "${lastFolder.name}"`, folderId: lastFolder.id, folderName: lastFolder.name });
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        reply: plan.reply || 'Done! All requested tasks have been completed.',
+        steps,
+        openActions,
+      });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // 9. Universal Messy Paperwork Cleaner (ANY photo -> spotless structured trade document + PDF + handoff)
+  if (req.method === 'POST' && urlPath === '/api/tools/clean-paperwork') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { images = [], instruction = '', existingDoc = null, profile = {} } = body;
+      if (!images.length && !instruction.trim() && !existingDoc) {
+        return sendJson(res, 400, { ok: false, error: 'Upload or paste a photo of your messy paperwork first.' });
+      }
+      const promptText = existingDoc
+        ? `You are SiteSnap's Paperwork Cleaner AI for "${profile.businessName || 'Australian Trade Business'}" (${profile.tradeType || 'Trade'}).
+Update the already-cleaned document JSON below based on the tradie's instruction:
+"${instruction}"
+Keep the exact same JSON schema and return ONLY valid JSON.
+CURRENT DOCUMENT:
+${JSON.stringify(existingDoc)}`
+        : `You are SiteSnap's Master Australian Trade Paperwork Cleaner AI for "${profile.businessName || 'Australian Trade Business'}" (${profile.tradeType || 'Trade'}, AU metric/AUD/GST).
+
+The tradie just snapped a photo of messy paperwork — it could be ANYTHING: handwritten notebook scribble, crumpled job card, coffee-stained supplier docket/receipt, hand-drawn sketch/measurements, rough quote notes, work order, materials shopping list, site diary, warranty card, safety checklist, or client info sheet.
+${instruction.trim() ? `Tradie's extra instruction: "${instruction.trim()}"` : ''}
+
+Your job:
+1. Decipher EVERY handwritten word, margin note, crossed-out correction, receipt line, phone number, address, date, and measurement across ALL attached images.
+2. Clean it up into a spotless, ultra-professional, well-organized trade document with zero typos, zero slang, and crystal-clear formatting.
+3. NEVER invent facts, prices, or names not present in the images. If a word or number is genuinely smudged or illegible, list it in "unclearToVerify" so the tradie can double-check it.
+4. Detect what kind of document it is (e.g. "Job Sheet & Notes", "Supplier Receipt Breakdown", "Handwritten Quote", "Materials & Measurements List", "Work Order Summary", "Site Diary", "Trade Document").
+5. Extract any items/parts/costs/measurements into clean "lineItems" AND calculate "totalAmount" if costs appear.
+6. Also generate a clean ready-to-paste "cleanPlainText" version and optional "clientEmail" + "clientSms" if it's something they might send to a client or bookkeeper.
+
+Return ONLY valid JSON:
+{
+  "documentType": "Job Sheet & Notes",
+  "title": "Crisp professional title for this cleaned document",
+  "date": "${new Date().toISOString().slice(0, 10)}",
+  "clientName": "Client or supplier name if present (or empty string)",
+  "propertyAddress": "Address if present (or empty string)",
+  "cleanSummary": "2-3 crystal-clear professional sentences summarizing everything on the messy paperwork.",
+  "keyFields": [
+    { "label": "Client / Supplier", "value": "..." },
+    { "label": "Reference / Docket #", "value": "..." }
+  ],
+  "sections": [
+    {
+      "heading": "Clear Section Heading (e.g. Work Details / Measurements / Site Notes)",
+      "body": "Optional clean paragraph",
+      "bullets": ["Clean, typo-free bullet point 1", "Clean bullet point 2"]
+    }
+  ],
+  "lineItems": [
+    { "item": "Clean part, labour, or measurement item", "qty": "1", "amount": "$85.00 or empty string", "notes": "" }
+  ],
+  "totalAmount": "$420.00 or empty string if no prices on document",
+  "actionItems": ["Follow-up or next step noticed in the notes (e.g. Order replacement seal, Invoice client)"],
+  "unclearToVerify": ["Only include genuinely smudged/hard-to-read parts, or empty array [] if everything was clear"],
+  "cleanPlainText": "Full spotless plain-text version ready to copy-paste anywhere",
+  "clientEmail": { "subject": "...", "body": "..." },
+  "clientSms": "Short polite summary text if needed"
+}`;
+      const imgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `MESSY PAPERWORK PAGE #${i + 1}` }));
+      const cleaned = await callVisionJson({ ...aiConfig, promptText, images: imgs });
+      return sendJson(res, 200, { ok: true, doc: cleaned });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // 9B. Direct Branded A4 PDF Download for Cleaned Paperwork
+  if (req.method === 'POST' && urlPath === '/api/tools/clean-paperwork/pdf') {
+    try {
+      const body = await readJsonBody(req);
+      const { doc = {}, profile = {} } = body;
+      const pdfBuf = buildCleanDocPdfBuffer(doc, profile);
+      const safeName = String(doc.title || 'Cleaned-Document').replace(/[^a-zA-Z0-9-_ ]/g, '').trim().replace(/\s+/g, '-').slice(0, 48) || 'Cleaned-Document';
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="${safeName}.pdf"`,
+        'Content-Length': pdfBuf.length,
+        'Cache-Control': 'no-store',
+      });
+      res.end(pdfBuf);
+      return;
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // 8. Super-Advanced AI Photo-to-Part Identifier & Trade Supplier Sourcing Engine
+  if (req.method === 'POST' && urlPath === '/api/tools/supply-finder') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { query = '', images = [], tradeType = 'All Trades', profile = {} } = body;
+      if (!query.trim() && !images.length) {
+        return sendJson(res, 400, { ok: false, error: 'Upload a photo of the part/fitting or describe what materials you need.' });
+      }
+      const auSuppliers = "Reece, Tradelink, Voltex, Middy's, Rexel, L&H Electrical, Jaycar, Bowens, Dahlsens, Mitre 10 Trade, Stratco, Actrol, Kirby HVACR, Dulux Trade, Inspirations Paint, Beaumont Tiles, National Tiles, BOC Gas & Gear, Blackwoods, Konnect Fasteners, Repco, Supercheap Auto, Bunnings, Total Tools, Sydney Tools, TradeTools, RSEA Safety";
+
+      const promptText = `You are SiteSnap's Master Australian Trade Parts & Wholesaler Sourcing AI for a ${tradeType} business ("${profile.businessName || 'Trade Services'}") operating in Australia (AUD, metric mm/m, AS/NZS standards).
+Major Australian suppliers available: ${auSuppliers}.
+
+Tradie's request / rough part description: "${query || '(Identify every part/material visible in the attached photos)'}"
+
+Inspect EVERY attached photo (e.g. broken valve, pipe fitting, switchboard breaker, nameplate, bracket, job list, sketch) and the text carefully:
+1. Identify the exact trade parts/materials needed with proper trade terminology and sizing (e.g. mm, BSP, gauge, wattage, grade, finish).
+2. For EVERY part, produce a CLEAN, SHORT 2–5 word "searchQuery" that actually gets real hits on wholesaler websites (e.g. "20mm tempering valve", "15mm brass compression elbow", "1800mm colorbond fence panel" — NO long sentences or filler words!).
+3. Provide a practical backup/alternative part in case the main item is out of stock.
+4. List every paired consumable/accessory needed to install it properly (saves a second counter run).
+5. Write a crisp Trade Desk SMS/Email Click & Collect order list.
+
+Return ONLY valid JSON:
+{
+  "summaryTitle": "Short clear parts kit title",
+  "identificationNotes": "2 sentences explaining what was identified from the photo/notes, key sizing to double-check before ordering.",
+  "parts": [
+    {
+      "name": "Exact Trade Part Name",
+      "specs": "Sizing / material / standard spec (e.g. 20mm BSP Brass, AS/NZS 4032)",
+      "qty": "1",
+      "searchQuery": "20mm tempering valve",
+      "estTradePrice": "$85 - $115",
+      "bestSupplier": "Reece",
+      "alternative": "Compatible brand/model or substitute if out of stock"
+    }
+  ],
+  "pairedConsumables": [
+    {
+      "name": "Paired consumable (e.g. Pink Gas/Water PTFE Thread Tape 12mm)",
+      "qty": "1 roll",
+      "searchQuery": "ptfe thread tape",
+      "whyNeeded": "Sealing threaded brass joints"
+    }
+  ],
+  "tradeDeskOrderText": "Ready-to-SMS/Email trade desk Click & Collect pick-list"
+}`;
+      const imgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `PART / JOB PHOTO #${i + 1}` }));
+      const result = await callVisionJson({ ...aiConfig, promptText, images: imgs });
+      return sendJson(res, 200, { ok: true, result });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // Custom Local Trade Suppliers Persistence
+  if (req.method === 'GET' && urlPath === '/api/suppliers/custom') {
+    const list = loadJsonFile(getScopedDirs().customSuppliersFile, []);
+    return sendJson(res, 200, { ok: true, suppliers: Array.isArray(list) ? list : [] });
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/suppliers/custom') {
+    try {
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim().slice(0, 50);
+      const urlTemplate = String(body.urlTemplate || '').trim();
+      const trade = String(body.trade || 'All Trades').trim();
+      if (!name || !urlTemplate) {
+        return sendJson(res, 400, { ok: false, error: 'Enter supplier name and search URL.' });
+      }
+      if (!/^https?:\/\//i.test(urlTemplate)) {
+        return sendJson(res, 400, { ok: false, error: 'URL must start with https:// or http://' });
+      }
+      const supFile = getScopedDirs().customSuppliersFile;
+      const list = loadJsonFile(supFile, []);
+      const entry = {
+        id: `sup-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+        name,
+        urlTemplate,
+        trade,
+        createdAt: new Date().toISOString(),
+      };
+      list.push(entry);
+      saveJsonFile(supFile, list);
+      return sendJson(res, 200, { ok: true, supplier: entry, suppliers: list });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  const delSupMatch = urlPath.match(/^\/api\/suppliers\/custom\/([^/]+)$/);
+  if (req.method === 'DELETE' && delSupMatch) {
+    const id = decodeURIComponent(delSupMatch[1]);
+    const supFile = getScopedDirs().customSuppliersFile;
+    const next = loadJsonFile(supFile, []).filter((s) => s.id !== id);
+    saveJsonFile(supFile, next);
+    return sendJson(res, 200, { ok: true, suppliers: next });
+  }
+
+  // 7C. Direct Branded A4 Invoice PDF Download (zero print dialog!)
+  if (req.method === 'POST' && urlPath === '/api/tools/invoice/pdf') {
+    try {
+      const body = await readJsonBody(req);
+      const { invoice = {}, profile = {} } = body;
+      const pdfBuf = buildInvoicePdfBuffer(invoice, profile);
+      const safeName = String(invoice.invoiceNumber || 'Invoice').replace(/[^a-zA-Z0-9-_]/g, '_');
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="Invoice-${safeName}.pdf"`,
+        'Content-Length': pdfBuf.length,
+        'Cache-Control': 'no-store',
+      });
+      res.end(pdfBuf);
+      return;
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // 7B. AI Professional Description Polisher for Invoice Creator (works on rough notes or live invoice!)
+  if (req.method === 'POST' && urlPath === '/api/tools/invoice/polish') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { description = '', jobTitle = '', lineItems = [], profile = {} } = body;
+      if (!description.trim() && !lineItems.length) {
+        return sendJson(res, 400, { ok: false, error: 'Type a rough description of what you did first.' });
+      }
+      const promptText = `You are a professional Trade Invoice Copywriter for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}).
+Turn the tradie's rough shorthand into clear, confident, client-ready invoice wording that justifies the bill and prevents disputes — never invent work or parts that weren't mentioned, and NEVER change any line item quantities or prices.
+
+Tradie's rough notes / description:
+"${description}"
+Current Job Title: "${jobTitle}"
+Current Line Items: ${JSON.stringify(lineItems)}
+
+Return ONLY valid JSON:
+{
+  "jobTitle": "Crisp professional invoice title (5-10 words)",
+  "workDescription": "2-4 clear, professional sentences summarizing the work carried out, parts fitted, testing performed, and tidy handover.",
+  "lineItemDescriptions": ["Polished description matching lineItems[0]", "..."]
+}`;
+      const polished = await callVisionJson({ ...aiConfig, promptText, images: [] });
+      return sendJson(res, 200, {
+        ok: true,
+        jobTitle: String(polished.jobTitle || jobTitle || '').trim(),
+        workDescription: String(polished.workDescription || description || '').trim(),
+        lineItemDescriptions: Array.isArray(polished.lineItemDescriptions) ? polished.lineItemDescriptions : [],
+      });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // 6. Overdue Invoice Chaser (Polite -> Firm -> Final Notice Copy Pack — Zero Payment Custody)
+  if (req.method === 'POST' && urlPath === '/api/tools/chase') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { clientName = '', invoiceRef = '', amount = '', daysOverdue = '14', jobDesc = '', profile = {} } = body;
+      if (!clientName.trim() || !amount.trim()) {
+        return sendJson(res, 400, { ok: false, error: 'Enter client name and overdue amount first.' });
+      }
+      const promptText = `You are SiteSnap's Trade Accounts Comms AI for "${profile.businessName || 'Trade Business'}" (sign-off: ${profile.techName || 'Accounts'}, phone: ${profile.phone || ''}).
+Client: ${clientName} | Invoice #: ${invoiceRef || 'Recent Invoice'} | Amount: ${amount} | Days Overdue: ${daysOverdue} | Job: ${jobDesc || 'Completed trade work'}
+
+Write a 3-stage overdue payment follow-up pack (each stage has both an SMS and an Email) that gets tradies paid quickly WITHOUT sounding aggressive or burning good relationships (zero legal threats—just clear, confident, respectful business communication):
+- Stage 1: Friendly Nudge (assumes it slipped through the cracks)
+- Stage 2: Firm Reminder (clear due date / asks for remittance date today)
+- Stage 3: Final Polite Notice (pauses future bookings until settled, requests immediate confirmation)
+
+Return ONLY valid JSON:
+{
+  "stages": [
+    { "stage": "Stage 1 — Friendly Nudge", "whenToSend": "3–7 days overdue", "sms": "...", "emailSubject": "...", "emailBody": "..." },
+    { "stage": "Stage 2 — Firm Reminder", "whenToSend": "14–21 days overdue", "sms": "...", "emailSubject": "...", "emailBody": "..." },
+    { "stage": "Stage 3 — Final Notice", "whenToSend": "30+ days overdue", "sms": "...", "emailSubject": "...", "emailBody": "..." }
+  ]
+}`;
+      const chase = await callVisionJson({ ...aiConfig, promptText, images: [] });
+      return sendJson(res, 200, { ok: true, model: aiConfig.model, chase });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // Composio: List live connected accounts (supports both Developer REST v3 ak_ keys & Connect MCP ck_ keys)
+  if (req.method === 'POST' && urlPath === '/api/composio/status') {
+    try {
+      const body = await readJsonBody(req);
+      const apiKey = String(body.composioApiKey || process.env.COMPOSIO_API_KEY || '').trim();
+      const userId = String(body.userId || process.env.COMPOSIO_USER_ID || 'sitesnap-owner').trim();
+      const mcpUrl = String(body.mcpUrl || process.env.COMPOSIO_MCP_URL || DEFAULT_COMPOSIO_MCP_URL).trim();
+      if (!apiKey) {
+        return sendJson(res, 400, { ok: false, error: 'Add your Composio API key first.' });
+      }
+      if (apiKey.startsWith('ck_')) {
+        const init = await composioMcpCall({
+          mcpUrl,
+          consumerKey: apiKey,
+          method: 'initialize',
+          params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'sitesnap', version: '1.0.0' } },
+        });
+        const listed = await composioMcpCall({
+          mcpUrl,
+          consumerKey: apiKey,
+          method: 'tools/list',
+          params: {},
+          sessionId: init.sessionId,
+        });
+        const tools = listed.result?.tools || [];
+        return sendJson(res, 200, { ok: true, mode: 'mcp', mcpUrl, userId, toolCount: tools.length, connections: {} });
+      }
+      const connections = await composioListConnections(apiKey, userId);
+      return sendJson(res, 200, { ok: true, mode: 'rest_v3', userId, connections });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // Composio: Generate 1-click OAuth Connect Link for any supported app
+  if (req.method === 'POST' && urlPath === '/api/composio/connect') {
+    try {
+      const body = await readJsonBody(req);
+      const apiKey = String(body.composioApiKey || process.env.COMPOSIO_API_KEY || '').trim();
+      const userId = String(body.userId || process.env.COMPOSIO_USER_ID || 'sitesnap-owner').trim();
+      const toolkit = String(body.toolkit || '').trim().toLowerCase();
+      const callbackUrl = String(body.callbackUrl || `http://${req.headers.host || `127.0.0.1:${PORT}`}/?composio_connected=${encodeURIComponent(toolkit)}`);
+
+      if (!apiKey) return sendJson(res, 400, { ok: false, error: 'Add your Composio API key first.' });
+      if (!toolkit) return sendJson(res, 400, { ok: false, error: 'Missing toolkit slug.' });
+
+      const authConfigId = await composioEnsureAuthConfig(apiKey, toolkit);
+      const link = await composioFetch(COMPOSIO_API_V3, '/connected_accounts/link', apiKey, {
+        method: 'POST',
+        body: JSON.stringify({
+          auth_config_id: authConfigId,
+          user_id: userId,
+          callback_url: callbackUrl,
+        }),
+      });
+      const redirectUrl = link.redirect_url || link.redirectUrl || link.url;
+      if (!redirectUrl) throw new Error('Composio did not return a redirect_url.');
+      return sendJson(res, 200, { ok: true, toolkit, authConfigId, redirectUrl });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // Composio: Execute real tool actions (Gmail Send, Google Drive Upload, Xero/QuickBooks Draft, Calendar)
+  if (req.method === 'POST' && urlPath === '/api/composio/execute') {
+    try {
+      const body = await readJsonBody(req);
+      const apiKey = String(body.composioApiKey || process.env.COMPOSIO_API_KEY || '').trim();
+      const userId = String(body.userId || process.env.COMPOSIO_USER_ID || 'sitesnap-owner').trim();
+      const action = String(body.action || '').trim();
+      const data = body.data || {};
+
+      if (!apiKey) return sendJson(res, 400, { ok: false, error: 'Add your Composio API key in Connected Apps first.' });
+
+      const connections = await composioListConnections(apiKey, userId);
+
+      let toolSlug = '';
+      let toolkit = '';
+      let payload = { user_id: userId };
+
+      if (action === 'gmail_send') {
+        toolkit = 'gmail';
+        toolSlug = 'GMAIL_SEND_EMAIL';
+        if (!data.to || !data.subject) {
+          return sendJson(res, 400, { ok: false, error: 'Recipient email (To) and Subject are required.' });
+        }
+        payload.arguments = {
+          recipient_email: data.to,
+          subject: data.subject,
+          body: data.body || '',
+        };
+      } else if (action === 'drive_upload') {
+        toolkit = 'googledrive';
+        toolSlug = 'GOOGLEDRIVE_CREATE_FILE_FROM_TEXT';
+        const ref = String(data.workOrderRef || 'SiteSnap-Report').replace(/[^a-zA-Z0-9-_]/g, '_');
+        payload.arguments = {
+          file_name: `${ref}-Report.html`,
+          text_content: data.reportHtml || data.summary || '',
+          mime_type: 'text/html',
+        };
+      } else if (action === 'xero_draft') {
+        toolkit = 'xero';
+        toolSlug = 'XERO_CREATE_INVOICE';
+        const r = data.report || {};
+        const pa = r.profitAudit || {};
+        const lines = [
+          { Description: 'Service Callout & Attendance', Quantity: 1, UnitAmount: Number(pa.calloutFee || 0), AccountCode: '200' },
+          { Description: `Trade Labour (${pa.laborHours || 1.5} hrs)`, Quantity: Number(pa.laborHours || 1.5), UnitAmount: Number(pa.hourlyRate || 0), AccountCode: '200' },
+          ...(r.materialsUsed || []).map((m) => ({
+            Description: `${m.item} (${m.source || 'Job'})`,
+            Quantity: 1,
+            UnitAmount: Number(m.sellPriceNum || m.costNum || 0),
+            AccountCode: '200',
+          })),
+        ];
+        payload.arguments = {
+          Type: 'ACCREC',
+          Status: 'DRAFT',
+          Reference: `${r.workOrderRef || 'JOB'} — ${r.propertyAddress || ''}`.slice(0, 120),
+          Contact: { Name: r.clientName || 'Trade Client' },
+          LineItems: lines,
+        };
+      } else if (action === 'quickbooks_draft') {
+        toolkit = 'quickbooks';
+        toolSlug = 'QUICKBOOKS_CREATE_INVOICE';
+        const r = data.report || {};
+        const pa = r.profitAudit || {};
+        const summary = [
+          `Create a DRAFT invoice for customer "${r.clientName || 'Trade Client'}" referencing "${r.workOrderRef || 'JOB'}" at "${r.propertyAddress || ''}".`,
+          `Line items: Callout $${pa.calloutFee || 0}, Labour ${pa.laborHours || 1.5} hrs @ $${pa.hourlyRate || 0}/hr, and materials: ${(r.materialsUsed || []).map((m) => `${m.item} ${m.sellPrice || m.cost}`).join(', ')}.`,
+        ].join(' ');
+        payload.text = summary;
+      } else if (action === 'calendar_followup') {
+        toolkit = 'googlecalendar';
+        toolSlug = 'GOOGLECALENDAR_CREATE_EVENT';
+        const r = data.report || {};
+        const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+        nextWeek.setHours(9, 0, 0, 0);
+        const startIso = nextWeek.toISOString();
+        payload.arguments = {
+          summary: `Follow-Up: ${r.upsellOpportunity?.title || r.jobTitle || r.workOrderRef}`,
+          location: r.propertyAddress || '',
+          description: `${r.upsellOpportunity?.reason || r.followUpNotes || ''}\nRef: ${r.workOrderRef || ''}\nClient: ${r.clientName || ''}`,
+          start_datetime: startIso,
+          event_duration_hour: 1,
+        };
+      } else {
+        return sendJson(res, 400, { ok: false, error: `Unknown Composio action: ${action}` });
+      }
+
+      const conn = connections[toolkit];
+      if (!conn?.connected) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: `${toolkit.toUpperCase()} is not connected yet. Open Connected Apps and click "Connect ${toolkit.toUpperCase()}" first.`,
+        });
+      }
+      payload.connected_account_id = conn.id;
+
+      const result = await composioFetch(
+        COMPOSIO_API_V31,
+        `/tools/execute/${encodeURIComponent(toolSlug)}`,
+        apiKey,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+
+      if (result.successful === false) {
+        return sendJson(res, 502, { ok: false, error: result.error || `Composio ${toolSlug} failed.` });
+      }
+      return sendJson(res, 200, { ok: true, toolSlug, result: result.data || result });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message || 'Composio action failed.' });
+    }
+  }
+
+  // Universal Webhook Connector (Zapier / Make / n8n -> Gmail, Xero, Drive, Slack, ServiceM8)
+  if (req.method === 'POST' && urlPath === '/api/webhook/send') {
+    try {
+      const body = await readJsonBody(req);
+      const webhookUrl = String(body.webhookUrl || process.env.WEBHOOK_URL || '').trim();
+      if (!webhookUrl || !/^https?:\/\//i.test(webhookUrl)) {
+        return sendJson(res, 400, { ok: false, error: 'Enter a valid http(s) Webhook URL in Connected Apps first.' });
+      }
+      const headers = { 'Content-Type': 'application/json', 'User-Agent': 'SiteSnap-Pro/1.0' };
+      const secret = String(body.secretHeader || process.env.WEBHOOK_SECRET || '').trim();
+      if (secret) headers['X-SiteSnap-Secret'] = secret;
+
+      const payload = body.payload || { event: 'sitesnap.job_completed', sentAt: new Date().toISOString() };
+      const upstream = await fetch(webhookUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      const respText = (await upstream.text()).slice(0, 300);
+      if (!upstream.ok) {
+        return sendJson(res, 502, { ok: false, status: upstream.status, error: `Webhook returned ${upstream.status}: ${respText}` });
+      }
+      return sendJson(res, 200, { ok: true, status: upstream.status, response: respText || 'Accepted' });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message || 'Webhook delivery failed.' });
+    }
+  }
+
+  // Direct 1-Click Email Sender via Resend API (Zero Google CASA Audit)
+  if (req.method === 'POST' && urlPath === '/api/email/send') {
+    try {
+      const body = await readJsonBody(req);
+      const apiKey = String(body.resendApiKey || process.env.RESEND_API_KEY || '').trim();
+      const from = String(body.from || process.env.RESEND_FROM || '').trim();
+      const to = String(body.to || '').trim();
+      const subject = String(body.subject || '').trim();
+      const text = String(body.text || '').trim();
+      const replyTo = String(body.replyTo || '').trim();
+
+      if (!apiKey) return sendJson(res, 400, { ok: false, error: 'Add your Resend API key in Connected Apps first.' });
+      if (!from) return sendJson(res, 400, { ok: false, error: 'Set your verified Resend From address in Connected Apps.' });
+      if (!to || !subject) return sendJson(res, 400, { ok: false, error: 'Recipient email (To) and Subject are required.' });
+
+      const attachments = [];
+      if (body.reportHtml) {
+        attachments.push({
+          filename: `${(body.workOrderRef || 'SiteSnap-Report').replace(/[^a-zA-Z0-9-_]/g, '_')}.html`,
+          content: Buffer.from(body.reportHtml, 'utf8').toString('base64'),
+        });
+      }
+      if (body.billingCsv) {
+        attachments.push({
+          filename: `${(body.workOrderRef || 'SiteSnap').replace(/[^a-zA-Z0-9-_]/g, '_')}-Billing.csv`,
+          content: Buffer.from(body.billingCsv, 'utf8').toString('base64'),
+        });
+      }
+
+      const resResend = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          from,
+          to: [to],
+          ...(replyTo ? { reply_to: replyTo } : {}),
+          subject,
+          text,
+          ...(attachments.length ? { attachments } : {}),
+        }),
+      });
+      const data = await resResend.json().catch(() => ({}));
+      if (!resResend.ok) {
+        return sendJson(res, 502, { ok: false, error: data.message || `Resend error (${resResend.status})` });
+      }
+      return sendJson(res, 200, { ok: true, id: data.id || 'sent' });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message || 'Email send failed.' });
+    }
+  }
+
+  // Auto-Archive Complete Job Folder to PC / Synced Google Drive / OneDrive Folder
+  if (req.method === 'POST' && urlPath === '/api/archive/save') {
+    try {
+      const body = await readJsonBody(req);
+      const { report, reportHtml = '', sitePhotos = [], paperworkImages = [], targetDir = '' } = body;
+      if (!report) return sendJson(res, 400, { ok: false, error: 'Missing report data.' });
+
+      const baseDir = String(targetDir || process.env.ARCHIVE_DIR || ARCHIVE_DIR).trim();
+      const year = String(report.dateCompleted || new Date().toISOString().slice(0, 10)).slice(0, 4);
+      const safeRef = String(report.workOrderRef || 'JOB').replace(/[^a-zA-Z0-9-_]/g, '_');
+      const safeLoc = String(report.suburbOnly || report.propertyAddress || 'Site').replace(/[^a-zA-Z0-9-_ ]/g, '').trim().slice(0, 40).replace(/\s+/g, '_') || 'Site';
+      const jobDir = path.join(baseDir, year, `${safeRef}-${safeLoc}`);
+      fs.mkdirSync(jobDir, { recursive: true });
+
+      const filesWritten = [];
+      if (reportHtml) {
+        fs.writeFileSync(path.join(jobDir, `${safeRef}-Report.html`), reportHtml, 'utf8');
+        filesWritten.push(`${safeRef}-Report.html`);
+      }
+      if (report.profitAudit?.billingCsv) {
+        fs.writeFileSync(path.join(jobDir, `${safeRef}-Billing.csv`), report.profitAudit.billingCsv, 'utf8');
+        filesWritten.push(`${safeRef}-Billing.csv`);
+      }
+      if (report.clientEmail) {
+        const emailTxt = `To: ${report.clientEmail.to || ''}\nSubject: ${report.clientEmail.subject || ''}\n\n${report.clientEmail.body || ''}`;
+        fs.writeFileSync(path.join(jobDir, 'Client-Email.txt'), emailTxt, 'utf8');
+        filesWritten.push('Client-Email.txt');
+      }
+      if (report.reviewSms) {
+        fs.writeFileSync(path.join(jobDir, 'Review-SMS.txt'), report.reviewSms, 'utf8');
+        filesWritten.push('Review-SMS.txt');
+      }
+      fs.writeFileSync(path.join(jobDir, 'Job-Data.json'), JSON.stringify(report, null, 2), 'utf8');
+      filesWritten.push('Job-Data.json');
+
+      sitePhotos.forEach((p, idx) => {
+        const parsed = parseDataUrl(p.dataUrl);
+        if (!parsed) return;
+        const ext = parsed.mimeType.includes('png') ? 'png' : 'jpg';
+        const tag = String(report.photoLabels?.[idx]?.tag || p.tag || 'Site').replace(/[^a-zA-Z0-9-]/g, '');
+        const fname = `photo-${String(idx + 1).padStart(2, '0')}-${tag}.${ext}`;
+        fs.writeFileSync(path.join(jobDir, fname), Buffer.from(parsed.data, 'base64'));
+        filesWritten.push(fname);
+      });
+
+      paperworkImages.forEach((p, idx) => {
+        const parsed = parseDataUrl(p.dataUrl);
+        if (!parsed) return;
+        const ext = parsed.mimeType.includes('png') ? 'png' : 'jpg';
+        const fname = `paperwork-${String(idx + 1).padStart(2, '0')}.${ext}`;
+        fs.writeFileSync(path.join(jobDir, fname), Buffer.from(parsed.data, 'base64'));
+        filesWritten.push(fname);
+      });
+
+      return sendJson(res, 200, { ok: true, folderPath: jobDir, filesWritten });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message || 'Archive failed.' });
+    }
+  }
+
+  // =========================================================================
+  // PERSISTENT SERVER-SIDE JOB VAULT (Jobs, Photos, Sent Links & Custom Folders)
+  // =========================================================================
+  if (req.method === 'GET' && urlPath === '/api/vault') {
+    const items = loadVaultIndex();
+    const folders = loadVaultFolders();
+    return sendJson(res, 200, { ok: true, items, folders });
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/vault/folders') {
+    try {
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim().slice(0, 80);
+      if (!name) return sendJson(res, 400, { ok: false, error: 'Enter a folder name first.' });
+      const folders = loadVaultFolders();
+      const id = `fld-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+      const safeDir = `${name.replace(/[^a-zA-Z0-9-_ ]/g, '').trim().replace(/\s+/g, '_').slice(0, 40) || 'Folder'}-${id.slice(-4)}`;
+      fs.mkdirSync(path.join(getScopedDirs().vaultFoldersDir, safeDir), { recursive: true });
+      const folder = {
+        id,
+        name,
+        dirName: safeDir,
+        createdAt: new Date().toISOString(),
+      };
+      folders.push(folder);
+      saveVaultFolders(folders);
+      return sendJson(res, 200, { ok: true, folder, folders });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  const folderIdMatch = urlPath.match(/^\/api\/vault\/folders\/([^/]+)$/);
+  if (req.method === 'PATCH' && folderIdMatch) {
+    try {
+      const fid = decodeURIComponent(folderIdMatch[1]);
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim().slice(0, 80);
+      if (!name) return sendJson(res, 400, { ok: false, error: 'Folder name cannot be empty.' });
+      const folders = loadVaultFolders();
+      const target = folders.find((f) => f.id === fid);
+      if (!target) return sendJson(res, 404, { ok: false, error: 'Folder not found.' });
+      target.name = name;
+      if (!target.dirName) {
+        const safeDir = `${name.replace(/[^a-zA-Z0-9-_ ]/g, '').trim().replace(/\s+/g, '_').slice(0, 40) || 'Folder'}-${fid.slice(-4)}`;
+        fs.mkdirSync(path.join(getScopedDirs().vaultFoldersDir, safeDir), { recursive: true });
+        target.dirName = safeDir;
+      }
+      saveVaultFolders(folders);
+      return sendJson(res, 200, { ok: true, folder: target, folders });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'DELETE' && folderIdMatch) {
+    const fid = decodeURIComponent(folderIdMatch[1]);
+    const folders = loadVaultFolders().filter((f) => f.id !== fid);
+    saveVaultFolders(folders);
+    // NEVER delete items/files inside — safely move them to Unfiled until the tradie deletes them
+    const items = loadVaultIndex().map((item) => (item.folderId === fid ? { ...item, folderId: '' } : item));
+    saveVaultIndex(items);
+    return sendJson(res, 200, { ok: true, folders });
+  }
+
+  // Upload ANY file type (PDF, plan, receipt, doc, spreadsheet, photo, video, etc.) permanently into a Vault folder
+  if (req.method === 'POST' && urlPath === '/api/vault/upload-file') {
+    try {
+      const body = await readJsonBody(req);
+      const { files = [], folderId = '', title = '', notes = '' } = body;
+      if (!Array.isArray(files) || !files.length) {
+        return sendJson(res, 400, { ok: false, error: 'Select at least one file to upload.' });
+      }
+      const scoped = getScopedDirs();
+      const folders = loadVaultFolders();
+      const folder = folders.find((f) => f.id === folderId) || null;
+      const itemId = `file-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+      const targetDir = folder?.dirName
+        ? path.join(scoped.vaultFoldersDir, folder.dirName)
+        : path.join(scoped.vaultDir, itemId);
+      fs.mkdirSync(targetDir, { recursive: true });
+
+      const savedFiles = [];
+      const savedPhotos = [];
+      files.forEach((f, idx) => {
+        const parsed = parseDataUrl(f.dataUrl || '');
+        if (!parsed) return;
+        const origName = String(f.name || `file-${idx + 1}`).replace(/[^a-zA-Z0-9._ -]/g, '_').trim() || `file-${idx + 1}`;
+        const uniqueName = `${Date.now().toString(36)}-${idx + 1}-${origName.replace(/\s+/g, '_')}`;
+        const buf = Buffer.from(parsed.data, 'base64');
+        fs.writeFileSync(path.join(targetDir, uniqueName), buf);
+        const relPath = folder?.dirName
+          ? `${scoped.filesPrefix}/folders/${encodeURIComponent(folder.dirName)}/${encodeURIComponent(uniqueName)}`
+          : `${scoped.filesPrefix}/${encodeURIComponent(itemId)}/${encodeURIComponent(uniqueName)}`;
+        const rec = {
+          id: `${itemId}-${idx + 1}`,
+          name: origName,
+          mimeType: parsed.mimeType,
+          size: buf.length,
+          url: relPath,
+        };
+        if (parsed.mimeType.startsWith('image/')) {
+          savedPhotos.push({ id: rec.id, name: origName, tag: 'Saved Photo', url: relPath });
+        } else {
+          savedFiles.push(rec);
+        }
+      });
+
+      if (!savedFiles.length && !savedPhotos.length) {
+        return sendJson(res, 400, { ok: false, error: 'Could not read uploaded file(s).' });
+      }
+
+      const isOnlyImages = savedPhotos.length > 0 && savedFiles.length === 0;
+      const defaultTitle =
+        title.trim() ||
+        (files.length === 1 ? String(files[0].name || 'Saved File') : `${files.length} Saved Files`);
+
+      const entry = upsertVaultEntry({
+        id: itemId,
+        kind: isOnlyImages ? 'saved_photos' : 'saved_file',
+        title: defaultTitle,
+        ref: isOnlyImages ? 'PHOTOS' : 'FILE',
+        folderId: folder ? folder.id : '',
+        status: `${savedPhotos.length + savedFiles.length} File${savedPhotos.length + savedFiles.length === 1 ? '' : 's'} Saved`,
+        photos: savedPhotos,
+        files: savedFiles,
+        summary: notes.trim() || (folder ? `Stored in folder "${folder.name}".` : 'Stored permanently in Job Vault.'),
+      });
+
+      return sendJson(res, 200, { ok: true, entry });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // Save a permanent text note (gate codes, paint colours, client specs, serial numbers) into any Vault folder
+  if (req.method === 'POST' && urlPath === '/api/vault/save-note') {
+    try {
+      const body = await readJsonBody(req);
+      const title = String(body.title || '').trim();
+      const note = String(body.note || '').trim();
+      const folderId = String(body.folderId || '').trim();
+      if (!title && !note) {
+        return sendJson(res, 400, { ok: false, error: 'Enter a note title or text first.' });
+      }
+      const entry = upsertVaultEntry({
+        id: `note-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+        kind: 'saved_note',
+        title: title || note.slice(0, 60),
+        ref: 'NOTE',
+        folderId,
+        status: 'Saved Note',
+        summary: note,
+        photos: [],
+        files: [],
+      });
+      return sendJson(res, 200, { ok: true, entry });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  const moveItemMatch = urlPath.match(/^\/api\/vault\/([^/]+)\/folder$/);
+  if (req.method === 'POST' && moveItemMatch) {
+    try {
+      const itemId = decodeURIComponent(moveItemMatch[1]);
+      const body = await readJsonBody(req);
+      const folderId = String(body.folderId || '').trim();
+      const items = loadVaultIndex();
+      const target = items.find((x) => x.id === itemId);
+      if (!target) return sendJson(res, 404, { ok: false, error: 'Vault item not found.' });
+      target.folderId = folderId;
+      target.updatedAt = new Date().toISOString();
+      saveVaultIndex(items);
+      return sendJson(res, 200, { ok: true, item: target });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/vault/save') {
+    try {
+      const body = await readJsonBody(req);
+      const {
+        id = `job-${Date.now().toString(36)}`,
+        kind = 'completed_job',
+        report = null,
+        sitePhotos = [],
+        paperworkImages = [],
+        sentLinks = [],
+        status = 'Saved',
+        upsellPreviewDataUrl = '',
+        socialAdDataUrl = '',
+      } = body;
+
+      const savedSite = persistVaultImages(id, sitePhotos, 'site');
+      const savedPw = persistVaultImages(id, paperworkImages, 'paperwork');
+      const extraImgs = [];
+      if (upsellPreviewDataUrl) {
+        const upObj = upsellPreviewDataUrl.startsWith('data:')
+          ? { name: 'upgrade-preview.jpg', tag: 'Upgrade Preview', dataUrl: upsellPreviewDataUrl }
+          : { name: 'upgrade-preview.jpg', tag: 'Upgrade Preview', url: upsellPreviewDataUrl };
+        extraImgs.push(...persistVaultImages(id, [upObj], 'upgrade'));
+      }
+      if (socialAdDataUrl) {
+        const adObj = socialAdDataUrl.startsWith('data:')
+          ? { name: 'marketing-graphic.jpg', tag: 'Marketing Graphic', dataUrl: socialAdDataUrl }
+          : { name: 'marketing-graphic.jpg', tag: 'Marketing Graphic', url: socialAdDataUrl };
+        extraImgs.push(...persistVaultImages(id, [adObj], 'social'));
+      }
+
+      const existing = loadVaultIndex().find((x) => x.id === id);
+      const mergedLinks = [];
+      const seenUrls = new Set();
+      [...(existing?.sentLinks || []), ...(sentLinks || [])].forEach((lnk) => {
+        if (!lnk?.url || seenUrls.has(lnk.url)) return;
+        seenUrls.add(lnk.url);
+        mergedLinks.push(lnk);
+      });
+
+      const entry = upsertVaultEntry({
+        id,
+        kind,
+        title: report?.jobTitle || body.title || existing?.title || 'Saved Job',
+        ref: report?.workOrderRef || body.ref || existing?.ref || id.toUpperCase(),
+        clientName: report?.clientName || body.clientName || existing?.clientName || '',
+        address: report?.propertyAddress || body.address || existing?.address || '',
+        dateCompleted: report?.dateCompleted || existing?.dateCompleted || new Date().toISOString().slice(0, 10),
+        amount: report?.profitAudit?.subtotalExGst != null ? formatMoney(report.profitAudit.subtotalExGst) : (body.amount || existing?.amount || ''),
+        recoveredDollars: Number(report?.profitAudit?.recoveredDollars ?? existing?.recoveredDollars ?? 0),
+        folderId: body.folderId !== undefined ? String(body.folderId || '') : (existing?.folderId || ''),
+        status: existing?.photos?.length && kind === 'customer_link' ? existing.status : status,
+        sent: Boolean(body.sent || existing?.sent),
+        share: body.share || existing?.share || null,
+        sentLinks: mergedLinks,
+        smsInvite: body.smsInvite || existing?.smsInvite || '',
+        photos: savedSite.length ? savedSite : (existing?.photos || []),
+        paperworkPhotos: savedPw.length ? savedPw : (existing?.paperworkPhotos || []),
+        extraPhotos: extraImgs.length ? extraImgs : (existing?.extraPhotos || []),
+        files: existing?.files || [],
+        summary: report?.executiveSummary || (existing?.photos?.length && kind === 'customer_link' ? existing.summary : (body.summary || existing?.summary || '')),
+        report: report || existing?.report || null,
+      });
+
+      return sendJson(res, 200, { ok: true, entry });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  const vaultDelMatch = urlPath.match(/^\/api\/vault\/([^/]+)$/);
+  if (req.method === 'DELETE' && vaultDelMatch) {
+    const scoped = getScopedDirs();
+    const id = decodeURIComponent(vaultDelMatch[1]);
+    const safeId = id.replace(/[^a-zA-Z0-9-_]/g, '_');
+    const allItems = loadVaultIndex();
+    const doomed = allItems.find((x) => x.id === id);
+    if (doomed) {
+      // Remove any individual files that belonged strictly to this deleted Vault item
+      [...(doomed.files || []), ...(doomed.photos || [])].forEach((f) => {
+        if (f?.url && f.url.startsWith(scoped.filesPrefix + '/')) {
+          const fp = path.resolve(scoped.vaultDir, decodeURIComponent(f.url.slice((scoped.filesPrefix + '/').length)));
+          if (fp.startsWith(scoped.vaultDir) && fs.existsSync(fp) && !fs.statSync(fp).isDirectory()) {
+            try { fs.unlinkSync(fp); } catch { /* ignore */ }
+          }
+        }
+      });
+    }
+    const next = allItems.filter((x) => x.id !== id);
+    saveVaultIndex(next);
+    fs.rmSync(path.join(scoped.vaultDir, safeId), { recursive: true, force: true });
+    // If this Vault entry was a Customer Link, also deactivate/remove it from intake-leads.json
+    const intakeStore = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    if (intakeStore.links && intakeStore.links[id]) {
+      delete intakeStore.links[id];
+      intakeStore.leads = (intakeStore.leads || []).filter((l) => l.linkId !== id);
+      saveJsonFile(INTAKE_FILE, intakeStore);
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Serve ANY saved Vault file securely (supports both root and per-account /vault-files/u_<uid>/...)
+  if (req.method === 'GET' && urlPath.startsWith('/vault-files/')) {
+    const relRaw = decodeURIComponent(urlPath.slice('/vault-files/'.length));
+    let rootDir = VAULT_DIR;
+    let rel = relRaw;
+    const acctMatch = relRaw.match(/^u_([a-zA-Z0-9_-]+)\/(.+)$/);
+    if (acctMatch) {
+      rootDir = path.join(ACCOUNTS_DIR, acctMatch[1], 'vault');
+      rel = acctMatch[2];
+    }
+    const filePath = path.resolve(rootDir, rel);
+    if (!filePath.startsWith(rootDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'public, max-age=86400',
+    });
+    fs.createReadStream(filePath).pipe(res);
+    return;
+  }
+
+  // Serve saved vault images securely (supports both root and per-account /vault-media/u_<uid>/...)
+  const mediaAcctMatch = urlPath.match(/^\/vault-media\/u_([a-zA-Z0-9_-]+)\/([a-zA-Z0-9-_]+)\/([a-zA-Z0-9-_.]+)$/);
+  if (req.method === 'GET' && mediaAcctMatch) {
+    const acctVault = path.join(ACCOUNTS_DIR, mediaAcctMatch[1], 'vault');
+    const filePath = path.join(acctVault, mediaAcctMatch[2], mediaAcctMatch[3]);
+    if (!filePath.startsWith(acctVault) || !fs.existsSync(filePath)) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
+    fs.createReadStream(filePath).pipe(res);
+    return;
+  }
+
+  const mediaMatch = urlPath.match(/^\/vault-media\/([a-zA-Z0-9-_]+)\/([a-zA-Z0-9-_.]+)$/);
+  if (req.method === 'GET' && mediaMatch) {
+    const filePath = path.join(VAULT_DIR, mediaMatch[1], mediaMatch[2]);
+    if (!filePath.startsWith(VAULT_DIR) || !fs.existsSync(filePath)) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
+    fs.createReadStream(filePath).pipe(res);
+    return;
+  }
+
+  // Publish Live Shareable Portal Link
+  if (req.method === 'POST' && urlPath === '/api/share') {
+    try {
+      const body = await readJsonBody(req);
+      const { report, profile, sitePhotos = [] } = body;
+      if (!report) return sendJson(res, 400, { ok: false, error: 'Missing report.' });
+      const slug = `${(report.workOrderRef || 'job').replace(/[^a-zA-Z0-9-]/g, '')}-${crypto.randomBytes(3).toString('hex')}`;
+      const store = loadSharedStore();
+      store[slug] = {
+        shareId: slug,
+        createdAt: new Date().toISOString(),
+        views: 0,
+        lastViewedAt: null,
+        approvedAt: null,
+        approvedBy: null,
+        report,
+        profile,
+        sitePhotos,
+      };
+      saveSharedStore(store);
+      const baseUrl = getPublicBaseUrl(req);
+      const bizSlug = slugifyBusiness(profile?.businessName);
+      const portalUrl = bizSlug ? `${baseUrl}/${bizSlug}/report/${slug}` : `${baseUrl}/r/${slug}`;
+      return sendJson(res, 200, { ok: true, shareId: slug, url: portalUrl, views: 0, approvedAt: null });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  const statusMatch = urlPath.match(/^\/api\/share\/([^/]+)\/status$/);
+  if (req.method === 'GET' && statusMatch) {
+    const shareId = decodeURIComponent(statusMatch[1]);
+    const entry = loadSharedStore()[shareId];
+    if (!entry) return sendJson(res, 404, { ok: false, error: 'Share link not found' });
+    return sendJson(res, 200, {
+      ok: true,
+      shareId,
+      views: entry.views,
+      lastViewedAt: entry.lastViewedAt,
+      approvedAt: entry.approvedAt,
+      approvedBy: entry.approvedBy,
+    });
+  }
+
+  const approveMatch = urlPath.match(/^\/api\/share\/([^/]+)\/approve$/);
+  if (req.method === 'POST' && approveMatch) {
+    const shareId = decodeURIComponent(approveMatch[1]);
+    const body = await readJsonBody(req);
+    const store = loadSharedStore();
+    const entry = store[shareId];
+    if (!entry) return sendJson(res, 404, { ok: false, error: 'Share link not found' });
+    entry.approvedAt = new Date().toISOString();
+    entry.approvedBy = String(body.approvedBy || 'Client').slice(0, 80);
+    saveSharedStore(store);
+    return sendJson(res, 200, { ok: true, approvedAt: entry.approvedAt, approvedBy: entry.approvedBy });
+  }
+
+  const portalMatch = urlPath.match(/^(?:\/[a-z0-9-]+\/report|\/r)\/([^/]+)$/);
+  if (req.method === 'GET' && portalMatch) {
+    const shareId = decodeURIComponent(portalMatch[1]);
+    const store = loadSharedStore();
+    const entry = store[shareId];
+    if (!entry) return sendHtml(res, 404, '<h1>Report link not found or expired.</h1>');
+    entry.views = (entry.views || 0) + 1;
+    entry.lastViewedAt = new Date().toISOString();
+    saveSharedStore(store);
+    return sendHtml(res, 200, renderPublicPortalHtml(shareId, entry));
+  }
+
+  return serveStatic(req, res);
+}
+
+server.listen(PORT, HOST, () => {
+  console.log(`AuraTradie (auratradie.com) running at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
+});

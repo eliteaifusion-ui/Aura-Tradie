@@ -1,0 +1,19 @@
+{
+  "appId": "com.auratradie.app",
+  "appName": "AuraTradie",
+  "webDir": "public",
+  "server": {
+    "url": "https://auratradie.com/?native=1",
+    "cleartext": false,
+    "allowNavigation": ["auratradie.com", "*.auratradie.com"]
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#0b0f14",
+    "appendUserAgent": "AuraTradieNative/1.0"
+  },
+  "android": {
+    "backgroundColor": "#0b0f14",
+    "appendUserAgent": "AuraTradieNative/1.0"
+  }
+}
