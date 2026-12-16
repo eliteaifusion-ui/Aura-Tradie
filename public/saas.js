@@ -109,12 +109,12 @@ export function initSaasPlatform(ctx) {
       if (b.status === 'active') {
         planPill.textContent = `⚡ ${b.plan === 'crew' ? 'Crew' : b.plan === 'pro' ? 'Pro AI' : 'Solo'}`;
         planPill.className = 'plan-pill active-plan web-only-billing';
-      } else if (b.trialExpired) {
-        planPill.textContent = '⚠️ Trial Ended — Upgrade';
-        planPill.className = 'plan-pill warn-plan web-only-billing';
-      } else {
-        planPill.textContent = `⚡ Trial · ${b.trialDaysLeft}d left`;
+      } else if (b.status === 'trialing' && b.hasAccess) {
+        planPill.textContent = `⚡ Trial · ${b.trialDaysLeft || 3}d left`;
         planPill.className = 'plan-pill trial-plan web-only-billing';
+      } else {
+        planPill.textContent = '🔒 Start 3-Day Trial';
+        planPill.className = 'plan-pill warn-plan web-only-billing';
       }
     }
 
@@ -122,17 +122,17 @@ export function initSaasPlatform(ctx) {
       const subText =
         b.status === 'active'
           ? `${b.planName} · Active`
-          : b.trialExpired
-            ? 'Free trial finished — upgrade on web'
-            : `${b.trialDaysLeft} days left in Free Trial`;
+          : b.status === 'trialing' && b.hasAccess
+            ? `${b.trialDaysLeft || 3} day(s) left in 3-Day Free Trial`
+            : 'Add card to start 3-day free trial';
       sidebarPlanBox.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px">
-          <strong style="font-size:12px; color:var(--text)">${b.status === 'active' ? '💎 Active Plan' : '⚡ Free Trial'}</strong>
-          <span style="font-size:10.5px; color:var(--accent); font-weight:800">${b.status === 'active' ? b.plan.toUpperCase() : `${b.trialDaysLeft}d`}</span>
+          <strong style="font-size:12px; color:var(--text)">${b.status === 'active' ? '💎 Active Plan' : '⚡ 3-Day Trial'}</strong>
+          <span style="font-size:10.5px; color:var(--accent); font-weight:800">${b.status === 'active' ? b.plan.toUpperCase() : b.hasAccess ? `${b.trialDaysLeft || 3}d` : 'CARD'}</span>
         </div>
         <div style="font-size:11px; color:var(--text-muted); margin:4px 0 8px">${escapeHtml(subText)}</div>
         <button class="btn btn-primary btn-sm" type="button" id="sidebar-upgrade-btn" style="width:100%; justify-content:center">
-          ${b.status === 'active' ? 'Manage Plan' : '⚡ View Plans ($49–$199)'}
+          ${b.hasAccess ? 'Manage Plan' : '⚡ Start 3-Day Free Trial'}
         </button>
       `;
       $('sidebar-upgrade-btn')?.addEventListener('click', openBillingModal);
@@ -147,6 +147,180 @@ export function initSaasPlatform(ctx) {
           ? 'White-label enabled on your plan — hide "Powered by AuraTradie" on client portals & PDFs.'
           : 'Upgrade to Pro AI ($99/mo) or Crew ($199/mo) on web to remove "Powered by AuraTradie" branding.';
       }
+    }
+
+    renderPaywallGate();
+  }
+
+  // =========================================================================
+  // 3B. FULL-SCREEN CARD-REQUIRED 3-DAY FREE TRIAL PAYWALL GATE
+  // =========================================================================
+  let pwAuthMode = 'signup';
+
+  function setPaywallAuthMode(mode) {
+    pwAuthMode = mode;
+    $('pw-tab-signup')?.classList.toggle('active', mode === 'signup');
+    $('pw-tab-login')?.classList.toggle('active', mode === 'login');
+    const extra = $('pw-signup-extra');
+    if (extra) extra.style.display = mode === 'signup' ? 'grid' : 'none';
+    const subBtn = $('pw-auth-submit');
+    if (subBtn) {
+      subBtn.textContent =
+        mode === 'signup'
+          ? '⚡ Continue to Step 2 — Choose Plan ($0 Today)'
+          : '🔓 Sign In to AuraTradie';
+    }
+    const err = $('pw-auth-error');
+    if (err) err.style.display = 'none';
+  }
+
+  $('pw-tab-signup')?.addEventListener('click', () => setPaywallAuthMode('signup'));
+  $('pw-tab-login')?.addEventListener('click', () => setPaywallAuthMode('login'));
+
+  $('pw-auth-submit')?.addEventListener('click', async () => {
+    const email = $('pw-email')?.value.trim();
+    const password = $('pw-password')?.value || '';
+    const businessName = $('pw-biz')?.value.trim();
+    const tradeType = $('pw-trade')?.value || 'Plumbing & Gas';
+    const errBox = $('pw-auth-error');
+    const btn = $('pw-auth-submit');
+    if (errBox) errBox.style.display = 'none';
+    btn.disabled = true;
+    try {
+      const endpoint = pwAuthMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, businessName, tradeType }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Authentication failed.');
+      currentUser = data.user;
+      currentBilling = data.billing;
+      if (businessName || currentUser?.profile) {
+        applyProfilePatch({
+          ...getProfile(),
+          ...(currentUser.profile || {}),
+          ...(businessName ? { businessName } : {}),
+          ...(tradeType ? { tradeType } : {}),
+          email: currentUser.email,
+        });
+      }
+      renderAccountAndPlanBadges();
+      if (currentBilling?.hasAccess) {
+        await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
+        showToast(`✅ Welcome back, ${currentUser.businessName || currentUser.email}!`);
+      } else {
+        showToast('✅ Account created! Pick your plan to start your 3-day free trial ($0 today).');
+      }
+    } catch (err) {
+      if (errBox) {
+        errBox.textContent = err.message;
+        errBox.style.display = 'block';
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('pw-signout-btn')?.addEventListener('click', async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    currentUser = null;
+    await syncAuthState();
+    showToast('Signed out');
+  });
+
+  async function startStripeCheckout(planId, btnEl) {
+    if (!currentUser) {
+      showToast('Create an account or sign in first.');
+      return;
+    }
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.dataset.origLabel = btnEl.textContent;
+      btnEl.textContent = 'Opening Stripe Checkout...';
+    }
+    try {
+      const r = await fetch('/api/billing/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planId, email: currentUser?.email || getProfile().email || '' }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Could not start Stripe Checkout.');
+      window.location.href = d.url;
+    } catch (err) {
+      showToast(`⚠️ ${err.message}`);
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = btnEl.dataset.origLabel || 'Start 3-Day Free Trial';
+      }
+    }
+  }
+
+  function renderPaywallGate() {
+    const gate = $('trial-paywall-gate');
+    if (!gate) return;
+    const b = currentBilling;
+    const mustLock = Boolean(b?.stripeConfigured && !b?.hasAccess);
+    gate.style.display = mustLock ? 'flex' : 'none';
+    document.body.classList.toggle('paywall-locked', mustLock);
+    if (!mustLock) return;
+
+    const signoutBtn = $('pw-signout-btn');
+    const stepAuth = $('pw-step-auth');
+    const stepPlans = $('pw-step-plans');
+
+    if (!currentUser) {
+      if (signoutBtn) signoutBtn.style.display = 'none';
+      if (stepAuth) stepAuth.style.display = 'grid';
+      if (stepPlans) stepPlans.style.display = 'none';
+      return;
+    }
+
+    if (signoutBtn) signoutBtn.style.display = 'inline-flex';
+    if (stepAuth) stepAuth.style.display = 'none';
+    if (stepPlans) stepPlans.style.display = 'grid';
+    if ($('pw-signedin-email')) $('pw-signedin-email').textContent = currentUser.email;
+
+    const isReturning = Boolean(b?.hadTrial);
+    if ($('pw-step2-kicker')) {
+      $('pw-step2-kicker').textContent = isReturning
+        ? 'SUBSCRIPTION REQUIRED'
+        : 'STEP 2 OF 2 · $0 DUE TODAY FOR 3 DAYS';
+    }
+    if ($('pw-step2-title')) {
+      $('pw-step2-title').textContent = isReturning
+        ? 'Reactivate Your AuraTradie Plan'
+        : 'Add Your Card to Unlock Your 3-Day Free Trial';
+    }
+
+    const grid = $('pw-plans-grid');
+    if (grid && !isNativeApp) {
+      grid.innerHTML = (b.plans || [])
+        .map((plan) => {
+          const isHero = plan.id === 'pro';
+          const cta = isReturning
+            ? `Subscribe to ${plan.name} — $${plan.priceAud}/mo`
+            : `⚡ Start 3-Day Free Trial ($0 Today)`;
+          return `
+            <div class="plan-card ${isHero ? 'hero' : ''}">
+              ${plan.badge ? `<div class="plan-badge">${escapeHtml(plan.badge)}</div>` : ''}
+              <div class="plan-name">${escapeHtml(plan.name)}</div>
+              <div class="plan-price">$${plan.priceAud}<span> AUD/mo after 3 days</span></div>
+              <div class="plan-tagline">${escapeHtml(plan.tagline)}</div>
+              <ul class="plan-features">
+                ${(plan.features || []).map((f) => `<li>✅ ${escapeHtml(f)}</li>`).join('')}
+              </ul>
+              <button class="btn ${isHero ? 'btn-primary' : 'btn-secondary'}" type="button" data-pw-plan="${escapeHtml(plan.id)}" style="width:100%; justify-content:center; margin-top:auto">
+                ${escapeHtml(cta)}
+              </button>
+            </div>`;
+        })
+        .join('');
+      grid.querySelectorAll('[data-pw-plan]').forEach((btn) => {
+        btn.addEventListener('click', () => startStripeCheckout(btn.dataset.pwPlan, btn));
+      });
     }
   }
 
@@ -240,7 +414,7 @@ export function initSaasPlatform(ctx) {
               </div>
               <div class="setup-check ${currentUser ? 'done' : ''}" data-setup-act="auth">
                 <span>${currentUser ? '✅' : '3️⃣'} Create Your Free AuraTradie Cloud Account</span>
-                <small>${currentUser ? escapeHtml(currentUser.email) : '3-day trial, no card →'}</small>
+                <small>${currentUser ? escapeHtml(currentUser.email) : '3-day trial ($0 today) →'}</small>
               </div>
               <div class="setup-check ${hasIntegrations ? 'done' : ''}" data-setup-act="settings">
                 <span>${hasIntegrations ? '✅' : '4️⃣'} Connect Xero &amp; Gmail (Optional)</span>
@@ -366,7 +540,7 @@ export function initSaasPlatform(ctx) {
     const extra = $('auth-signup-fields');
     if (extra) extra.style.display = mode === 'signup' ? 'grid' : 'none';
     const submit = $('auth-submit-btn');
-    if (submit) submit.textContent = mode === 'signup' ? '⚡ Start 3-Day Free Trial (No Card)' : '🔓 Sign In to AuraTradie';
+    if (submit) submit.textContent = mode === 'signup' ? '⚡ Continue to 3-Day Free Trial' : '🔓 Sign In to AuraTradie';
     const err = $('auth-error');
     if (err) err.style.display = 'none';
   }
@@ -426,8 +600,14 @@ export function initSaasPlatform(ctx) {
       renderAccountAndPlanBadges();
       authModal?.classList.remove('open');
       await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
-      showToast(authMode === 'signup' ? '🎉 Welcome to AuraTradie! Your 3-day free trial is live.' : `✅ Signed in as ${currentUser.email}`);
-      if (authMode === 'signup' && !currentUser.onboardingDone) {
+      showToast(
+        authMode === 'signup'
+          ? currentBilling?.hasAccess
+            ? '🎉 Welcome to AuraTradie! Your 3-day free trial is live.'
+            : '✅ Account created! Add your card to start your 3-day free trial ($0 today).'
+          : `✅ Signed in as ${currentUser.email}`
+      );
+      if (authMode === 'signup' && currentBilling?.hasAccess && !currentUser.onboardingDone) {
         openOnboardingModal();
       }
     } catch (err) {
@@ -554,35 +734,14 @@ export function initSaasPlatform(ctx) {
                   ${(plan.features || []).map((f) => `<li>✅ ${escapeHtml(f)}</li>`).join('')}
                 </ul>
                 <button class="btn ${isHero ? 'btn-primary' : 'btn-secondary'}" type="button" data-checkout-plan="${escapeHtml(plan.id)}" ${isCurrent ? 'disabled' : ''} style="width:100%; justify-content:center; margin-top:auto">
-                  ${isCurrent ? '✅ Current Plan' : `Start ${escapeHtml(plan.name)} — $${plan.priceAud}/mo`}
+                  ${isCurrent ? '✅ Current Plan' : !b.hadTrial ? `⚡ Start 3-Day Free Trial ($0 Today)` : `Start ${escapeHtml(plan.name)} — $${plan.priceAud}/mo`}
                 </button>
               </div>`;
           })
           .join('');
 
         grid.querySelectorAll('[data-checkout-plan]').forEach((btn) => {
-          btn.addEventListener('click', async () => {
-            const planId = btn.dataset.checkoutPlan;
-            btn.disabled = true;
-            const orig = btn.textContent;
-            btn.textContent = 'Opening Stripe Checkout...';
-            try {
-              const r = await fetch('/api/billing/checkout', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ planId, email: currentUser?.email || getProfile().email || '' }),
-              });
-              const d = await r.json();
-              if (!r.ok || !d.ok) {
-                throw new Error(d.error || 'Could not start checkout.');
-              }
-              window.location.href = d.url;
-            } catch (err) {
-              showToast(`⚠️ ${err.message}`);
-              btn.disabled = false;
-              btn.textContent = orig;
-            }
-          });
+          btn.addEventListener('click', () => startStripeCheckout(btn.dataset.checkoutPlan, btn));
         });
       }
     } catch (err) {
@@ -599,13 +758,32 @@ export function initSaasPlatform(ctx) {
     else showToast(`⚠️ ${d.error || 'Could not open billing portal.'}`);
   });
 
-  // Handle Stripe checkout return query params
+  // Handle Stripe checkout return query params + instant server verification
   const qs = new URLSearchParams(location.search);
-  if (qs.get('billing') === 'success') {
+  const billingState = qs.get('billing');
+  const checkoutSessionId = qs.get('session_id');
+  if (billingState === 'success' && checkoutSessionId) {
+    history.replaceState({}, '', '/');
+    fetch(`/api/billing/verify?session_id=${encodeURIComponent(checkoutSessionId)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.ok) {
+          if (d.user) currentUser = d.user;
+          if (d.billing) currentBilling = d.billing;
+          renderAccountAndPlanBadges();
+          refreshVault?.();
+          refreshCalendar?.();
+          refreshHomeDashboard();
+          showToast('🎉 3-Day Free Trial unlocked! Welcome to AuraTradie.');
+          if (currentUser && !currentUser.onboardingDone) openOnboardingModal();
+        }
+      })
+      .catch(() => {});
+  } else if (billingState === 'success') {
     showToast('🎉 Subscription activated! Welcome to AuraTradie Pro.');
     history.replaceState({}, '', '/');
-  } else if (qs.get('billing') === 'cancelled') {
-    showToast('Checkout cancelled — your free trial is still active.');
+  } else if (billingState === 'cancelled') {
+    showToast('Checkout cancelled — add your card whenever you are ready to start your 3-day free trial.');
     history.replaceState({}, '', '/');
   }
 

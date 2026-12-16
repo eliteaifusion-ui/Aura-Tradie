@@ -1273,8 +1273,8 @@
           <div class="form-group"><label>Email</label><input id="auth-email" type="email" class="field-input" placeholder="you@yourtrade.com.au" /></div>
           <div class="form-group"><label>Password</label><input id="auth-password" type="password" class="field-input" placeholder="Min 6 characters" /></div>
           <div id="auth-error" style="display:none; color:#fca5a5; background:var(--danger-bg); padding:8px 10px; border-radius:8px; font-size:12.5px"></div>
-          <button class="btn btn-primary btn-lg" type="button" id="auth-submit-btn">⚡ Start 3-Day Free Trial (No Card)</button>
-          <div style="font-size:11.5px; color:var(--text-muted); text-align:center">No credit card required · Full access for 3 days · Isolated Job Vault</div>
+          <button class="btn btn-primary btn-lg" type="button" id="auth-submit-btn">⚡ Continue to 3-Day Free Trial</button>
+          <div style="font-size:11.5px; color:var(--text-muted); text-align:center">$0 due today · Credit card required on next step · Cancel anytime · 🎟️ Promo codes accepted</div>
         </div>
 
         <div id="auth-signedin-view" style="display:none; gap:12px">
@@ -1351,6 +1351,79 @@
       <div style="padding:18px; display:grid; gap:14px; overflow-y:auto; max-height:80vh">
         <div id="billing-status-banner" class="kv-card" style="padding:11px 14px; font-size:12.5px"></div>
         <div class="plans-grid" id="billing-plans-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULL-SCREEN CARD-REQUIRED 3-DAY FREE TRIAL PAYWALL GATE -->
+  <div class="paywall-gate" id="trial-paywall-gate" style="display:none" role="dialog" aria-modal="true" aria-label="Start 3-Day Free Trial">
+    <div class="paywall-card">
+      <div class="paywall-head">
+        <div class="brand" style="padding:0">
+          <div class="brand-mark">⚡</div>
+          <div>
+            <div class="brand-name" style="font-size:19px">AuraTradie</div>
+            <div class="brand-sub">auratradie.com · Australian Trade AI Office</div>
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" id="pw-signout-btn" style="display:none">Sign Out</button>
+      </div>
+
+      <!-- STEP 1: CREATE ACCOUNT OR SIGN IN -->
+      <div id="pw-step-auth" style="display:grid; gap:14px">
+        <div style="text-align:center; max-width:560px; margin:0 auto">
+          <div class="paywall-kicker">⚡ 3-DAY FREE TRIAL · $0 DUE TODAY</div>
+          <h1 style="margin:6px 0 8px; font-size:26px; letter-spacing:-0.02em">Run Your Trade Business in Half the Time</h1>
+          <p style="margin:0; font-size:13.5px; color:var(--text-muted)">AI Trade Assistant, Branded Customer Photo Links, Instant PDF Invoices, Xero &amp; Gmail Sync, Smart Calendar &amp; Permanent Job Vault. Credit card required on Step 2 — cancel in 1 click anytime.</p>
+        </div>
+
+        <div class="pw-auth-box">
+          <div class="subtabs" style="width:100%">
+            <button class="subtab-btn active" type="button" id="pw-tab-signup" style="flex:1">Start 3-Day Free Trial</button>
+            <button class="subtab-btn" type="button" id="pw-tab-login" style="flex:1">Already a Member? Sign In</button>
+          </div>
+          <div id="pw-signup-extra" style="display:grid; gap:10px">
+            <div class="form-group"><label>Business Name</label><input id="pw-biz" class="field-input" placeholder="e.g. Apex Plumbing &amp; Gas" /></div>
+            <div class="form-group">
+              <label>Trade Type</label>
+              <select id="pw-trade" class="field-select">
+                <option>Plumbing &amp; Gas</option>
+                <option>Electrical &amp; Solar</option>
+                <option>Carpentry &amp; Building</option>
+                <option>Roofing &amp; Steel</option>
+                <option>HVAC &amp; Refrigeration</option>
+                <option>Painting &amp; Plastering</option>
+                <option>Tiling &amp; Flooring</option>
+                <option>Landscaping &amp; Fencing</option>
+                <option>Concreting &amp; Civil</option>
+                <option>Welding &amp; Fabrication</option>
+                <option>Mechanical &amp; Automotive</option>
+                <option>General Property Maintenance</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group"><label>Email</label><input id="pw-email" type="email" class="field-input" placeholder="you@yourtrade.com.au" /></div>
+          <div class="form-group"><label>Password</label><input id="pw-password" type="password" class="field-input" placeholder="Min 6 characters" /></div>
+          <div id="pw-auth-error" style="display:none; color:#fca5a5; background:var(--danger-bg); padding:8px 10px; border-radius:8px; font-size:12.5px"></div>
+          <button class="btn btn-primary btn-lg" type="button" id="pw-auth-submit">⚡ Continue to Step 2 — Choose Plan ($0 Today)</button>
+          <div style="font-size:11.5px; color:var(--text-muted); text-align:center">🔒 Secured by Stripe · 🎟️ Promo &amp; coupon codes accepted on Step 2</div>
+        </div>
+      </div>
+
+      <!-- STEP 2: PICK PLAN & ADD CARD FOR 3-DAY FREE TRIAL (WEB ONLY) -->
+      <div id="pw-step-plans" style="display:none; gap:14px">
+        <div style="text-align:center; max-width:640px; margin:0 auto">
+          <div class="paywall-kicker" id="pw-step2-kicker">STEP 2 OF 2 · $0 DUE TODAY FOR 3 DAYS</div>
+          <h2 style="margin:6px 0 6px; font-size:23px; letter-spacing:-0.02em" id="pw-step2-title">Add Your Card to Unlock Your 3-Day Free Trial</h2>
+          <p style="margin:0; font-size:13px; color:var(--text-muted)" id="pw-step2-sub">Signed in as <strong id="pw-signedin-email"></strong>. You won't be charged for 3 full days — cancel anytime with 1 click. Have a coupon code? Enter it on the Stripe Checkout page!</p>
+        </div>
+
+        <div class="plans-grid web-only-billing" id="pw-plans-grid"></div>
+
+        <div class="native-only-notice" style="display:none; text-align:center; padding:22px; background:var(--surface-2); border:1px solid var(--border); border-radius:12px">
+          <strong style="font-size:15px">Active AuraTradie Membership Required</strong>
+          <p style="margin:8px 0 0; font-size:13px; color:var(--text-muted)">Activate or manage your membership on the web at <strong>auratradie.com</strong>, then sign back in here.</p>
+        </div>
       </div>
     </div>
   </div>

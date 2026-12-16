@@ -222,34 +222,66 @@ function sanitizeUser(u) {
 function computeBillingSummary(user) {
   const now = Date.now();
   const stripeConfigured = Boolean((process.env.STRIPE_SECRET_KEY || '').trim());
-  if (!user) {
+  if (!stripeConfigured) {
     return {
       plan: 'trial',
       planName: '3-Day Free Trial (Local)',
       status: 'trialing',
+      hasAccess: true,
+      requiresCard: false,
+      hadTrial: false,
       trialDaysLeft: 3,
       trialExpired: false,
       removeBrandingAllowed: true,
-      stripeConfigured,
+      stripeConfigured: false,
       hasCustomerPortal: false,
       plans: SAAS_PLANS,
     };
   }
-  const trialEnds = user.trialEndsAt ? new Date(user.trialEndsAt).getTime() : now + 3 * 86400000;
-  const trialDaysLeft = Math.max(0, Math.ceil((trialEnds - now) / 86400000));
-  const isPaid = ['solo', 'pro', 'crew'].includes(user.plan) && ['active', 'trialing'].includes(user.subscriptionStatus || 'active');
-  const effectivePlan = isPaid ? user.plan : 'trial';
-  const planObj = SAAS_PLANS.find((p) => p.id === effectivePlan);
+  if (!user) {
+    return {
+      plan: 'none',
+      planName: 'Card Required for 3-Day Trial',
+      status: 'card_required',
+      hasAccess: false,
+      requiresCard: true,
+      hadTrial: false,
+      trialDaysLeft: 3,
+      trialExpired: false,
+      removeBrandingAllowed: false,
+      stripeConfigured: true,
+      hasCustomerPortal: false,
+      plans: SAAS_PLANS,
+    };
+  }
+  const hasPaidOrStripeTrial =
+    ['solo', 'pro', 'crew'].includes(user.plan) &&
+    ['active', 'trialing'].includes(user.subscriptionStatus || '');
+  const trialEnds = user.trialEndsAt ? new Date(user.trialEndsAt).getTime() : 0;
+  const trialDaysLeft =
+    user.subscriptionStatus === 'trialing' && trialEnds > now
+      ? Math.max(1, Math.ceil((trialEnds - now) / 86400000))
+      : 0;
+  const planObj = SAAS_PLANS.find((p) => p.id === user.plan);
+  const statusLabel =
+    user.subscriptionStatus === 'trialing'
+      ? `${planObj?.name || 'Pro'} · 3-Day Free Trial`
+      : hasPaidOrStripeTrial && planObj
+        ? `${planObj.name} ($${planObj.priceAud}/mo AUD)`
+        : 'Card Required — Start 3-Day Free Trial';
   return {
-    plan: effectivePlan,
-    planName: planObj ? `${planObj.name} ($${planObj.priceAud}/mo AUD)` : `3-Day Free Trial`,
-    status: isPaid ? (user.subscriptionStatus || 'active') : (trialDaysLeft > 0 ? 'trialing' : 'trial_expired'),
+    plan: hasPaidOrStripeTrial ? user.plan : 'none',
+    planName: statusLabel,
+    status: hasPaidOrStripeTrial ? user.subscriptionStatus : (user.subscriptionStatus || 'card_required'),
+    hasAccess: hasPaidOrStripeTrial,
+    requiresCard: !hasPaidOrStripeTrial,
+    hadTrial: Boolean(user.hadTrial),
     trialDaysLeft,
     trialEndsAt: user.trialEndsAt || null,
-    trialExpired: !isPaid && trialDaysLeft <= 0,
-    removeBrandingAllowed: effectivePlan === 'pro' || effectivePlan === 'crew' || (effectivePlan === 'trial' && trialDaysLeft > 0),
-    stripeConfigured,
-    hasCustomerPortal: Boolean(user.stripeCustomerId && stripeConfigured),
+    trialExpired: !hasPaidOrStripeTrial && Boolean(user.hadTrial),
+    removeBrandingAllowed: hasPaidOrStripeTrial && (user.plan === 'pro' || user.plan === 'crew'),
+    stripeConfigured: true,
+    hasCustomerPortal: Boolean(user.stripeCustomerId),
     plans: SAAS_PLANS,
   };
 }
@@ -2299,7 +2331,8 @@ async function handleRequest(req, res) {
       }
 
       const id = `trd_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
-      const trialEndsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+      const stripeOn = Boolean((process.env.STRIPE_SECRET_KEY || '').trim());
+      const trialEndsAt = stripeOn ? null : new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
       const newUser = {
         id,
         email,
@@ -2307,8 +2340,9 @@ async function handleRequest(req, res) {
         businessName,
         tradeType,
         phone,
-        plan: 'trial',
-        subscriptionStatus: 'trialing',
+        plan: stripeOn ? 'none' : 'trial',
+        subscriptionStatus: stripeOn ? 'card_required' : 'trialing',
+        hadTrial: false,
         trialEndsAt,
         stripeCustomerId: '',
         stripeSubscriptionId: '',
@@ -2418,21 +2452,33 @@ async function handleRequest(req, res) {
       }
 
       const active = getActiveUser();
+      if (!active) {
+        return sendJson(res, 401, {
+          ok: false,
+          code: 'AUTH_REQUIRED',
+          error: 'Create your AuraTradie account (or sign in) first before starting your 3-day free trial.',
+        });
+      }
       const baseUrl = getPublicBaseUrl(req);
       const params = new URLSearchParams({
         mode: 'subscription',
-        success_url: `${baseUrl}/?billing=success&plan=${plan.id}`,
+        payment_method_collection: 'always',
+        success_url: `${baseUrl}/?billing=success&plan=${plan.id}&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${baseUrl}/?billing=cancelled`,
         'metadata[planId]': plan.id,
-        'metadata[userId]': active?.id || 'local',
+        'metadata[userId]': active.id,
         'subscription_data[metadata][planId]': plan.id,
-        'subscription_data[metadata][userId]': active?.id || 'local',
+        'subscription_data[metadata][userId]': active.id,
         allow_promotion_codes: 'true',
       });
-      if (active?.stripeCustomerId) {
+      // Give 3-day free trial (card required upfront) on first subscription
+      if (!active.hadTrial) {
+        params.set('subscription_data[trial_period_days]', '3');
+      }
+      if (active.stripeCustomerId) {
         params.set('customer', active.stripeCustomerId);
-      } else if (active?.email || body.email) {
-        params.set('customer_email', active?.email || String(body.email).trim());
+      } else if (active.email || body.email) {
+        params.set('customer_email', active.email || String(body.email).trim());
       }
 
       const configuredPriceId = (process.env[plan.stripePriceEnv] || '').trim();
@@ -2496,6 +2542,51 @@ async function handleRequest(req, res) {
     }
   }
 
+  // Instant Checkout Return Verification (unlocks immediately on redirect from Stripe)
+  if (req.method === 'GET' && urlPath === '/api/billing/verify') {
+    try {
+      const parsed = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+      const sessionId = (parsed.searchParams.get('session_id') || '').trim();
+      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+      if (!sessionId || !stripeKey) {
+        return sendJson(res, 400, { ok: false, error: 'Missing session_id or Stripe key.' });
+      }
+      const sRes = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=subscription`, {
+        headers: { Authorization: `Bearer ${stripeKey}` },
+      });
+      const sess = await sRes.json();
+      if (!sRes.ok) {
+        return sendJson(res, 502, { ok: false, error: sess.error?.message || 'Could not verify Stripe session.' });
+      }
+      if (sess.status !== 'complete') {
+        return sendJson(res, 400, { ok: false, error: 'Checkout session is not complete yet.' });
+      }
+      const active = getActiveUser();
+      const uid = sess.metadata?.userId || active?.id;
+      const planId = sess.metadata?.planId || 'pro';
+      const subObj = typeof sess.subscription === 'object' && sess.subscription ? sess.subscription : null;
+      const users = loadUsers();
+      const target = users.find((u) => u.id === uid || (sess.customer_email && u.email === sess.customer_email.toLowerCase()));
+      if (target) {
+        target.plan = planId;
+        target.subscriptionStatus = subObj?.status || 'trialing';
+        target.hadTrial = true;
+        if (subObj?.trial_end) {
+          target.trialEndsAt = new Date(Number(subObj.trial_end) * 1000).toISOString();
+        } else if (target.subscriptionStatus === 'trialing') {
+          target.trialEndsAt = new Date(Date.now() + 3 * 86400000).toISOString();
+        }
+        if (sess.customer) target.stripeCustomerId = typeof sess.customer === 'string' ? sess.customer : sess.customer.id;
+        if (sess.subscription) target.stripeSubscriptionId = typeof sess.subscription === 'string' ? sess.subscription : sess.subscription.id;
+        saveUsers(users);
+        return sendJson(res, 200, { ok: true, user: sanitizeUser(target), billing: computeBillingSummary(target) });
+      }
+      return sendJson(res, 404, { ok: false, error: 'Matching account not found.' });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
   if (req.method === 'POST' && urlPath === '/api/billing/webhook') {
     try {
       const rawBuf = await new Promise((resolve, reject) => {
@@ -2527,7 +2618,11 @@ async function handleRequest(req, res) {
         const target = users.find((u) => u.id === uid || (obj.customer_email && u.email === obj.customer_email.toLowerCase()));
         if (target) {
           target.plan = planId;
-          target.subscriptionStatus = 'active';
+          target.subscriptionStatus = obj.payment_status === 'no_payment_required' ? 'trialing' : 'active';
+          target.hadTrial = true;
+          if (!target.trialEndsAt && target.subscriptionStatus === 'trialing') {
+            target.trialEndsAt = new Date(Date.now() + 3 * 86400000).toISOString();
+          }
           if (obj.customer) target.stripeCustomerId = obj.customer;
           if (obj.subscription) target.stripeSubscriptionId = obj.subscription;
           changed = true;
@@ -2537,7 +2632,8 @@ async function handleRequest(req, res) {
         if (target) {
           target.subscriptionStatus = event.type === 'customer.subscription.deleted' ? 'canceled' : (obj.status || 'active');
           if (obj.metadata?.planId) target.plan = obj.metadata.planId;
-          if (event.type === 'customer.subscription.deleted') target.plan = 'trial';
+          if (obj.trial_end) target.trialEndsAt = new Date(Number(obj.trial_end) * 1000).toISOString();
+          if (event.type === 'customer.subscription.deleted') target.plan = 'none';
           changed = true;
         }
       }
@@ -2590,6 +2686,31 @@ async function handleRequest(req, res) {
       },
       billing: computeBillingSummary(u),
     });
+  }
+
+  // =========================================================================
+  // BACKEND PAYWALL GUARD (Card Required for 3-Day Free Trial when Stripe Live)
+  // =========================================================================
+  if (
+    Boolean((process.env.STRIPE_SECRET_KEY || '').trim()) &&
+    urlPath.startsWith('/api/') &&
+    !urlPath.startsWith('/api/health') &&
+    !urlPath.startsWith('/api/auth/') &&
+    !urlPath.startsWith('/api/billing/') &&
+    !urlPath.startsWith('/api/connect/status') &&
+    !urlPath.startsWith('/api/oauth/') &&
+    !urlPath.startsWith('/api/intake/submit/') &&
+    !/^\/api\/share\/[^/]+\/(approve|status)$/.test(urlPath) &&
+    !/^\/api\/variation\/[^/]+\/respond$/.test(urlPath)
+  ) {
+    const activeBilling = computeBillingSummary(getActiveUser());
+    if (!activeBilling.hasAccess) {
+      return sendJson(res, 402, {
+        ok: false,
+        code: 'TRIAL_CARD_REQUIRED',
+        error: 'Add a credit card to start your 3-day free trial ($0 due today, cancel anytime).',
+      });
+    }
   }
 
   // Live Connection Tester
