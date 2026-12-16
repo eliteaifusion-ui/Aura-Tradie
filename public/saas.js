@@ -1,0 +1,648 @@
+// AuraTradie SaaS Engine: Command Home, Multi-Tradie Auth, 60-Sec Onboarding,
+// Web-Only Stripe Billing (with Native Companion Guard), Mobile Drawer & PWA Install.
+
+export function initSaasPlatform(ctx) {
+  const {
+    $,
+    getProfile,
+    applyProfilePatch,
+    switchTab,
+    showToast,
+    escapeHtml,
+    refreshVault,
+    refreshCalendar,
+    refreshConnectionStatus,
+    openInvoiceFromJob,
+  } = ctx;
+
+  const isNativeApp = Boolean(
+    window.Capacitor?.isNativePlatform?.() ||
+      /[?&]native=1/.test(location.search) ||
+      /AuraTradieNative/i.test(navigator.userAgent || '')
+  );
+
+  if (isNativeApp) {
+    document.body.classList.add('native-app-mode');
+  }
+
+  let currentUser = null;
+  let currentBilling = null;
+  let deferredInstallPrompt = null;
+
+  // =========================================================================
+  // 1. PWA SERVICE WORKER + INSTALL PROMPT
+  // =========================================================================
+  if ('serviceWorker' in navigator && !isNativeApp) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const btn = $('btn-install-pwa');
+    if (btn) btn.style.display = 'inline-flex';
+  });
+
+  $('btn-install-pwa')?.addEventListener('click', async () => {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      if (choice?.outcome === 'accepted') {
+        showToast('📲 AuraTradie installed on your device!');
+        const btn = $('btn-install-pwa');
+        if (btn) btn.style.display = 'none';
+      }
+    } else {
+      showToast('📲 On iPhone: tap Share → "Add to Home Screen". On Android: browser menu → "Install App".');
+    }
+  });
+
+  // =========================================================================
+  // 2. MOBILE SLIDE-OUT DRAWER & BOTTOM NAV SYNC
+  // =========================================================================
+  const sidebar = document.querySelector('.sidebar');
+  const drawerBackdrop = $('mobile-drawer-backdrop');
+
+  function closeMobileDrawer() {
+    sidebar?.classList.remove('mobile-open');
+    drawerBackdrop?.classList.remove('show');
+  }
+
+  function toggleMobileDrawer() {
+    const open = !sidebar?.classList.contains('mobile-open');
+    sidebar?.classList.toggle('mobile-open', open);
+    drawerBackdrop?.classList.toggle('show', open);
+  }
+
+  $('btn-mobile-menu')?.addEventListener('click', toggleMobileDrawer);
+  $('mobile-nav-more')?.addEventListener('click', toggleMobileDrawer);
+  drawerBackdrop?.addEventListener('click', closeMobileDrawer);
+
+  document.querySelectorAll('.sidebar .nav-btn[data-tab], .mobile-bottom-nav [data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => closeMobileDrawer());
+  });
+
+  // =========================================================================
+  // 3. AUTH & BILLING STATE RENDERING
+  // =========================================================================
+  function renderAccountAndPlanBadges() {
+    const acctBtn = $('btn-account-pill');
+    const planPill = $('btn-plan-pill');
+    const sidebarPlanBox = $('sidebar-plan-box');
+    const brandingToggle = $('set-remove-branding');
+    const brandingHint = $('branding-plan-hint');
+
+    if (acctBtn) {
+      if (currentUser) {
+        const label = currentUser.businessName || currentUser.email.split('@')[0];
+        acctBtn.textContent = `👤 ${label}`;
+        acctBtn.title = `Signed in as ${currentUser.email}`;
+      } else {
+        acctBtn.textContent = '👤 Sign Up / Login';
+        acctBtn.title = 'Create your AuraTradie account or sign in';
+      }
+    }
+
+    const b = currentBilling;
+    if (planPill && !isNativeApp && b) {
+      if (b.status === 'active') {
+        planPill.textContent = `⚡ ${b.plan === 'crew' ? 'Crew' : b.plan === 'pro' ? 'Pro AI' : 'Solo'}`;
+        planPill.className = 'plan-pill active-plan web-only-billing';
+      } else if (b.trialExpired) {
+        planPill.textContent = '⚠️ Trial Ended — Upgrade';
+        planPill.className = 'plan-pill warn-plan web-only-billing';
+      } else {
+        planPill.textContent = `⚡ Trial · ${b.trialDaysLeft}d left`;
+        planPill.className = 'plan-pill trial-plan web-only-billing';
+      }
+    }
+
+    if (sidebarPlanBox && !isNativeApp && b) {
+      const subText =
+        b.status === 'active'
+          ? `${b.planName} · Active`
+          : b.trialExpired
+            ? 'Free trial finished — upgrade on web'
+            : `${b.trialDaysLeft} days left in Free Trial`;
+      sidebarPlanBox.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px">
+          <strong style="font-size:12px; color:var(--text)">${b.status === 'active' ? '💎 Active Plan' : '⚡ Free Trial'}</strong>
+          <span style="font-size:10.5px; color:var(--accent); font-weight:800">${b.status === 'active' ? b.plan.toUpperCase() : `${b.trialDaysLeft}d`}</span>
+        </div>
+        <div style="font-size:11px; color:var(--text-muted); margin:4px 0 8px">${escapeHtml(subText)}</div>
+        <button class="btn btn-primary btn-sm" type="button" id="sidebar-upgrade-btn" style="width:100%; justify-content:center">
+          ${b.status === 'active' ? 'Manage Plan' : '⚡ View Plans ($49–$199)'}
+        </button>
+      `;
+      $('sidebar-upgrade-btn')?.addEventListener('click', openBillingModal);
+    }
+
+    if (brandingToggle) {
+      const allowed = Boolean(b?.removeBrandingAllowed);
+      brandingToggle.disabled = !allowed;
+      if (!allowed) brandingToggle.checked = false;
+      if (brandingHint) {
+        brandingHint.textContent = allowed
+          ? 'White-label enabled on your plan — hide "Powered by AuraTradie" on client portals & PDFs.'
+          : 'Upgrade to Pro AI ($99/mo) or Crew ($199/mo) on web to remove "Powered by AuraTradie" branding.';
+      }
+    }
+  }
+
+  async function syncAuthState() {
+    try {
+      const res = await fetch('/api/auth/me');
+      const data = await res.json();
+      if (!res.ok || !data.ok) return;
+      currentUser = data.user || null;
+      currentBilling = data.billing || null;
+      if (currentUser?.profile) {
+        const cur = getProfile();
+        const merged = { ...cur };
+        Object.entries(currentUser.profile).forEach(([k, v]) => {
+          if (v !== undefined && v !== '' && (!cur[k] || k === 'removeBranding')) merged[k] = v;
+        });
+        applyProfilePatch(merged);
+      }
+      renderAccountAndPlanBadges();
+    } catch { /* ignore */ }
+  }
+
+  // =========================================================================
+  // 4. COMMAND CENTER HOME / TODAY DASHBOARD
+  // =========================================================================
+  function getGreeting() {
+    const h = new Date().getHours();
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  async function refreshHomeDashboard() {
+    const profile = getProfile();
+    const biz = profile.businessName || currentUser?.businessName || 'AuraTradie Office';
+    const greetEl = $('home-greeting');
+    if (greetEl) {
+      greetEl.textContent = `${getGreeting()}, ${biz}`;
+    }
+    const subEl = $('home-date-sub');
+    if (subEl) {
+      subEl.textContent = new Date().toLocaleDateString('en-AU', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      });
+    }
+
+    // 60-Second Setup Progress Checklist
+    const setupCard = $('home-setup-card');
+    const hasBiz = Boolean(profile.businessName?.trim());
+    const hasPay = Boolean((profile.bankBsb && profile.bankAccountNumber) || profile.payId);
+
+    try {
+      const res = await fetch('/api/dashboard/today');
+      const data = await res.json();
+      if (!res.ok || !data.ok) return;
+
+      if (data.billing) {
+        currentBilling = data.billing;
+        renderAccountAndPlanBadges();
+      }
+
+      const st = data.stats || {};
+      if ($('kpi-home-today')) $('kpi-home-today').textContent = String(st.todayCount || 0);
+      if ($('kpi-home-leads')) $('kpi-home-leads').textContent = String(st.openLeadsCount || 0);
+      if ($('kpi-home-vault')) $('kpi-home-vault').textContent = `${st.vaultItemsCount || 0} (${st.vaultFoldersCount || 0} folders)`;
+      if ($('kpi-home-saved')) {
+        const rec = Number(st.recoveredDollars || 0);
+        $('kpi-home-saved').textContent = rec > 0 ? `$${rec.toFixed(0)} caught` : `${st.hoursSaved || 0} hrs saved`;
+      }
+
+      if (setupCard) {
+        const hasIntegrations = Boolean(data.integrations?.gmailConnected || data.integrations?.xeroConnected);
+        const stepsDone = [hasBiz, hasPay, Boolean(currentUser), hasIntegrations].filter(Boolean).length;
+        if (stepsDone >= 4) {
+          setupCard.style.display = 'none';
+        } else {
+          setupCard.style.display = 'block';
+          const listEl = $('home-setup-list');
+          if (listEl) {
+            listEl.innerHTML = `
+              <div class="setup-check ${hasBiz ? 'done' : ''}" data-setup-act="onboard">
+                <span>${hasBiz ? '✅' : '1️⃣'} Add Business Name, Trade &amp; Hourly Rate</span>
+                <small>${hasBiz ? escapeHtml(profile.businessName) : '30 seconds →'}</small>
+              </div>
+              <div class="setup-check ${hasPay ? 'done' : ''}" data-setup-act="onboard">
+                <span>${hasPay ? '✅' : '2️⃣'} Set Invoice Bank BSB / Account or PayID</span>
+                <small>${hasPay ? 'Ready for instant PDFs' : 'Get paid faster →'}</small>
+              </div>
+              <div class="setup-check ${currentUser ? 'done' : ''}" data-setup-act="auth">
+                <span>${currentUser ? '✅' : '3️⃣'} Create Your Free AuraTradie Cloud Account</span>
+                <small>${currentUser ? escapeHtml(currentUser.email) : '14-day trial, no card →'}</small>
+              </div>
+              <div class="setup-check ${hasIntegrations ? 'done' : ''}" data-setup-act="settings">
+                <span>${hasIntegrations ? '✅' : '4️⃣'} Connect Xero &amp; Gmail (Optional)</span>
+                <small>${hasIntegrations ? 'Connected' : '1-click sync →'}</small>
+              </div>
+            `;
+            listEl.querySelectorAll('[data-setup-act]').forEach((row) => {
+              row.addEventListener('click', () => {
+                const act = row.dataset.setupAct;
+                if (act === 'onboard') openOnboardingModal();
+                else if (act === 'auth') openAuthModal('signup');
+                else switchTab('settings');
+              });
+            });
+          }
+        }
+      }
+
+      // Today's Jobs list
+      const todayBox = $('home-today-jobs');
+      if (todayBox) {
+        const jobs = data.todayJobs || [];
+        const upcoming = data.upcomingJobs || [];
+        if (!jobs.length && !upcoming.length) {
+          todayBox.innerHTML = `
+            <div style="text-align:center; padding:22px 10px; color:var(--text-muted); font-size:13px">
+              No jobs scheduled for today yet.<br/>
+              <button class="btn btn-primary btn-sm" type="button" id="home-empty-cal-btn" style="margin-top:10px">📅 Schedule a Job with AI</button>
+            </div>`;
+          $('home-empty-cal-btn')?.addEventListener('click', () => switchTab('calendar'));
+        } else {
+          const listToShow = jobs.length ? jobs : upcoming;
+          const label = jobs.length ? "Today's Run" : 'Next Upcoming Jobs';
+          todayBox.innerHTML =
+            `<div style="font-size:11px; font-weight:800; text-transform:uppercase; color:var(--text-dim); margin-bottom:8px">${label}</div>` +
+            listToShow
+              .map(
+                (ev) => `
+              <div class="home-job-row">
+                <div>
+                  <div style="font-weight:800; font-size:13.5px">${escapeHtml(ev.startTime || '08:00')} · ${escapeHtml(ev.title || 'Scheduled Job')}</div>
+                  <div style="font-size:12px; color:var(--text-muted)">${escapeHtml([ev.clientName, ev.address, ev.suburb, ev.crew].filter(Boolean).join(' • '))}</div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap">
+                  <button class="btn btn-secondary btn-sm" type="button" data-home-cal="${escapeHtml(ev.date || '')}">📅 View</button>
+                  <button class="btn btn-primary btn-sm" type="button" data-home-inv="${escapeHtml(ev.id || '')}">🧾 Invoice</button>
+                </div>
+              </div>`
+              )
+              .join('');
+          todayBox.querySelectorAll('[data-home-cal]').forEach((b) => {
+            b.addEventListener('click', () => {
+              switchTab('calendar');
+              window.__sitesnapCalendar?.openOnDate?.(b.dataset.homeCal);
+            });
+          });
+          todayBox.querySelectorAll('[data-home-inv]').forEach((b) => {
+            const ev = listToShow.find((x) => x.id === b.dataset.homeInv);
+            b.addEventListener('click', () => {
+              if (ev && openInvoiceFromJob) openInvoiceFromJob(ev);
+              else switchTab('invoices');
+            });
+          });
+        }
+      }
+
+      // Recent Vault / Customer Leads feed
+      const recentBox = $('home-recent-activity');
+      if (recentBox) {
+        const items = (data.recentVault || []).slice(0, 4);
+        if (!items.length) {
+          recentBox.innerHTML = `<div style="text-align:center; padding:20px 10px; color:var(--text-muted); font-size:13px">Your saved invoices, customer links, job reports, and cleaned paperwork will appear here.</div>`;
+        } else {
+          recentBox.innerHTML = items
+            .map(
+              (item) => `
+            <div class="home-job-row">
+              <div>
+                <div style="font-weight:700; font-size:13px">${escapeHtml(item.title || 'Saved Item')}</div>
+                <div style="font-size:11.5px; color:var(--text-muted)">${escapeHtml(item.status || item.kind || 'Saved')} ${item.clientName ? '• ' + escapeHtml(item.clientName) : ''} ${item.amount ? '• ' + escapeHtml(item.amount) : ''}</div>
+              </div>
+              <button class="btn btn-ghost btn-sm" type="button" data-open-vault-home="1">🔐 Open</button>
+            </div>`
+            )
+            .join('');
+          recentBox.querySelectorAll('[data-open-vault-home]').forEach((b) => {
+            b.addEventListener('click', () => switchTab('vault'));
+          });
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
+  // Home Quick AI Command Bar → hands straight to AI Assistant and runs!
+  function runHomeQuickAi() {
+    const q = $('home-ai-input')?.value.trim();
+    switchTab('agent');
+    if (q && $('agent-input')) {
+      $('agent-input').value = q;
+      $('home-ai-input').value = '';
+      $('btn-agent-send')?.click();
+    }
+  }
+  $('btn-home-ai-go')?.addEventListener('click', runHomeQuickAi);
+  $('home-ai-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runHomeQuickAi();
+    }
+  });
+  $('btn-home-60sec')?.addEventListener('click', openOnboardingModal);
+
+  // =========================================================================
+  // 5. AUTH MODAL (SIGN UP / LOGIN / ACCOUNT)
+  // =========================================================================
+  const authModal = $('auth-modal');
+  let authMode = 'signup';
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    $('auth-tab-signup')?.classList.toggle('active', mode === 'signup');
+    $('auth-tab-login')?.classList.toggle('active', mode === 'login');
+    const extra = $('auth-signup-fields');
+    if (extra) extra.style.display = mode === 'signup' ? 'grid' : 'none';
+    const submit = $('auth-submit-btn');
+    if (submit) submit.textContent = mode === 'signup' ? '⚡ Start 14-Day Free Trial (No Card)' : '🔓 Sign In to AuraTradie';
+    const err = $('auth-error');
+    if (err) err.style.display = 'none';
+  }
+
+  function openAuthModal(mode = 'signup') {
+    if (currentUser) {
+      // Show logged-in view inside modal
+      $('auth-guest-view').style.display = 'none';
+      $('auth-signedin-view').style.display = 'grid';
+      $('auth-user-email').textContent = currentUser.email;
+      $('auth-user-biz').textContent = currentUser.businessName || 'Not set yet';
+      $('auth-user-plan').textContent = currentBilling?.planName || '14-Day Free Trial';
+    } else {
+      $('auth-guest-view').style.display = 'grid';
+      $('auth-signedin-view').style.display = 'none';
+      setAuthMode(mode);
+    }
+    authModal?.classList.add('open');
+  }
+
+  $('btn-account-pill')?.addEventListener('click', () => openAuthModal(currentUser ? 'account' : 'signup'));
+  $('auth-close')?.addEventListener('click', () => authModal?.classList.remove('open'));
+  $('auth-tab-signup')?.addEventListener('click', () => setAuthMode('signup'));
+  $('auth-tab-login')?.addEventListener('click', () => setAuthMode('login'));
+
+  $('auth-submit-btn')?.addEventListener('click', async () => {
+    const email = $('auth-email')?.value.trim();
+    const password = $('auth-password')?.value || '';
+    const businessName = $('auth-biz-name')?.value.trim();
+    const tradeType = $('auth-trade')?.value || 'Plumbing & Gas';
+    const errBox = $('auth-error');
+    const btn = $('auth-submit-btn');
+
+    if (errBox) errBox.style.display = 'none';
+    btn.disabled = true;
+    try {
+      const endpoint = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, businessName, tradeType }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Authentication failed.');
+
+      currentUser = data.user;
+      currentBilling = data.billing;
+      if (businessName || currentUser?.profile) {
+        applyProfilePatch({
+          ...getProfile(),
+          ...(currentUser.profile || {}),
+          ...(businessName ? { businessName } : {}),
+          ...(tradeType ? { tradeType } : {}),
+          email: currentUser.email,
+        });
+      }
+      renderAccountAndPlanBadges();
+      authModal?.classList.remove('open');
+      await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
+      showToast(authMode === 'signup' ? '🎉 Welcome to AuraTradie! Your 14-day free trial is live.' : `✅ Signed in as ${currentUser.email}`);
+      if (authMode === 'signup' && !currentUser.onboardingDone) {
+        openOnboardingModal();
+      }
+    } catch (err) {
+      if (errBox) {
+        errBox.textContent = err.message;
+        errBox.style.display = 'block';
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('auth-logout-btn')?.addEventListener('click', async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    currentUser = null;
+    await syncAuthState();
+    authModal?.classList.remove('open');
+    await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
+    showToast('Signed out');
+  });
+
+  $('auth-open-onboard-btn')?.addEventListener('click', () => {
+    authModal?.classList.remove('open');
+    openOnboardingModal();
+  });
+
+  $('auth-open-billing-btn')?.addEventListener('click', () => {
+    authModal?.classList.remove('open');
+    openBillingModal();
+  });
+
+  // =========================================================================
+  // 6. 60-SECOND ONBOARDING WIZARD
+  // =========================================================================
+  const onboardModal = $('onboarding-modal');
+
+  function openOnboardingModal() {
+    const p = getProfile();
+    if ($('ob-biz')) $('ob-biz').value = p.businessName || currentUser?.businessName || '';
+    if ($('ob-trade')) $('ob-trade').value = p.tradeType || currentUser?.tradeType || 'Plumbing & Gas';
+    if ($('ob-phone')) $('ob-phone').value = p.phone || currentUser?.phone || '';
+    if ($('ob-bsb')) $('ob-bsb').value = p.bankBsb || '';
+    if ($('ob-acc')) $('ob-acc').value = p.bankAccountNumber || '';
+    if ($('ob-payid')) $('ob-payid').value = p.payId || '';
+    if ($('ob-hourly')) $('ob-hourly').value = p.hourlyRate ?? 125;
+    if ($('ob-callout')) $('ob-callout').value = p.calloutFee ?? 95;
+    onboardModal?.classList.add('open');
+  }
+
+  $('ob-close')?.addEventListener('click', () => onboardModal?.classList.remove('open'));
+  $('ob-save-btn')?.addEventListener('click', async () => {
+    const biz = $('ob-biz')?.value.trim();
+    if (!biz) {
+      showToast('Enter your Business Name first.');
+      $('ob-biz')?.focus();
+      return;
+    }
+    const patch = {
+      businessName: biz,
+      tradeType: $('ob-trade')?.value || 'Plumbing & Gas',
+      phone: $('ob-phone')?.value.trim() || '',
+      bankBsb: $('ob-bsb')?.value.trim() || '',
+      bankAccountNumber: $('ob-acc')?.value.trim() || '',
+      payId: $('ob-payid')?.value.trim() || '',
+      hourlyRate: Number($('ob-hourly')?.value) || 125,
+      calloutFee: Number($('ob-callout')?.value) || 95,
+    };
+    applyProfilePatch(patch);
+    try {
+      const res = await fetch('/api/auth/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile: patch }),
+      });
+      const data = await res.json();
+      if (data.user) currentUser = data.user;
+      if (data.billing) currentBilling = data.billing;
+    } catch { /* local fallback already saved */ }
+    onboardModal?.classList.remove('open');
+    renderAccountAndPlanBadges();
+    await refreshHomeDashboard();
+    showToast(`🚀 ${biz} is live! Your branded links, invoices & AI assistant are ready.`);
+  });
+
+  // =========================================================================
+  // 7. WEB-ONLY STRIPE PRICING & BILLING MODAL (HIDDEN IN NATIVE APPS)
+  // =========================================================================
+  const billingModal = $('billing-modal');
+
+  async function openBillingModal() {
+    if (isNativeApp) return; // Strictly web-only checkout (0% Apple/Google fee)
+    billingModal?.classList.add('open');
+    const grid = $('billing-plans-grid');
+    const statusBanner = $('billing-status-banner');
+    const portalBtn = $('btn-open-stripe-portal');
+    if (grid) grid.innerHTML = '<div style="color:var(--text-muted); font-size:13px">Loading plans...</div>';
+
+    try {
+      const res = await fetch('/api/billing/status');
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not load plans');
+      currentBilling = data.billing;
+      const b = data.billing;
+
+      if (statusBanner) {
+        statusBanner.innerHTML = b.stripeConfigured
+          ? `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · Web checkout secured by Stripe (AUD, cancel anytime).`
+          : `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · <span style="color:#fde68a">Live Stripe checkout ready once you add <code>STRIPE_SECRET_KEY</code> to <code>.env</code> (zero fake/mock payments).</span>`;
+      }
+      if (portalBtn) portalBtn.style.display = b.hasCustomerPortal ? 'inline-flex' : 'none';
+
+      if (grid) {
+        grid.innerHTML = (b.plans || [])
+          .map((plan) => {
+            const isCurrent = b.plan === plan.id && b.status === 'active';
+            const isHero = plan.id === 'pro';
+            return `
+              <div class="plan-card ${isHero ? 'hero' : ''}">
+                ${plan.badge ? `<div class="plan-badge">${escapeHtml(plan.badge)}</div>` : ''}
+                <div class="plan-name">${escapeHtml(plan.name)}</div>
+                <div class="plan-price">$${plan.priceAud}<span> AUD/mo</span></div>
+                <div class="plan-tagline">${escapeHtml(plan.tagline)}</div>
+                <ul class="plan-features">
+                  ${(plan.features || []).map((f) => `<li>✅ ${escapeHtml(f)}</li>`).join('')}
+                </ul>
+                <button class="btn ${isHero ? 'btn-primary' : 'btn-secondary'}" type="button" data-checkout-plan="${escapeHtml(plan.id)}" ${isCurrent ? 'disabled' : ''} style="width:100%; justify-content:center; margin-top:auto">
+                  ${isCurrent ? '✅ Current Plan' : `Start ${escapeHtml(plan.name)} — $${plan.priceAud}/mo`}
+                </button>
+              </div>`;
+          })
+          .join('');
+
+        grid.querySelectorAll('[data-checkout-plan]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const planId = btn.dataset.checkoutPlan;
+            btn.disabled = true;
+            const orig = btn.textContent;
+            btn.textContent = 'Opening Stripe Checkout...';
+            try {
+              const r = await fetch('/api/billing/checkout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ planId, email: currentUser?.email || getProfile().email || '' }),
+              });
+              const d = await r.json();
+              if (!r.ok || !d.ok) {
+                throw new Error(d.error || 'Could not start checkout.');
+              }
+              window.location.href = d.url;
+            } catch (err) {
+              showToast(`⚠️ ${err.message}`);
+              btn.disabled = false;
+              btn.textContent = orig;
+            }
+          });
+        });
+      }
+    } catch (err) {
+      if (grid) grid.innerHTML = `<div style="color:var(--danger)">${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  $('btn-plan-pill')?.addEventListener('click', openBillingModal);
+  $('billing-close')?.addEventListener('click', () => billingModal?.classList.remove('open'));
+  $('btn-open-stripe-portal')?.addEventListener('click', async () => {
+    const r = await fetch('/api/billing/portal', { method: 'POST' });
+    const d = await r.json();
+    if (r.ok && d.url) window.location.href = d.url;
+    else showToast(`⚠️ ${d.error || 'Could not open billing portal.'}`);
+  });
+
+  // Handle Stripe checkout return query params
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('billing') === 'success') {
+    showToast('🎉 Subscription activated! Welcome to AuraTradie Pro.');
+    history.replaceState({}, '', '/');
+  } else if (qs.get('billing') === 'cancelled') {
+    showToast('Checkout cancelled — your free trial is still active.');
+    history.replaceState({}, '', '/');
+  }
+
+  // =========================================================================
+  // 8. DIRECT REAR CAMERA CAPTURE BUTTONS (iOS / ANDROID)
+  // =========================================================================
+  function wireCameraRelay(camBtnId, camInputId, targetFileInputId) {
+    const btn = $(camBtnId);
+    const camInput = $(camInputId);
+    const targetInput = $(targetFileInputId);
+    if (!btn || !camInput || !targetInput) return;
+    btn.addEventListener('click', () => camInput.click());
+    camInput.addEventListener('change', () => {
+      if (!camInput.files?.length) return;
+      const dt = new DataTransfer();
+      Array.from(camInput.files).forEach((f) => dt.items.add(f));
+      targetInput.files = dt.files;
+      targetInput.dispatchEvent(new Event('change', { bubbles: true }));
+      camInput.value = '';
+    });
+  }
+
+  wireCameraRelay('btn-cam-paperwork', 'input-cam-paperwork', 'input-paperwork-file');
+  wireCameraRelay('btn-cam-photos', 'input-cam-photos', 'input-photo-file');
+  wireCameraRelay('btn-cam-cleaner', 'input-cam-cleaner', 'clean-file-input');
+  wireCameraRelay('btn-cam-agent', 'input-cam-agent', 'agent-file-input');
+  wireCameraRelay('btn-cam-suppliers', 'input-cam-suppliers', 'sup-file-input');
+
+  // Initial load
+  syncAuthState().then(() => refreshHomeDashboard());
+
+  return {
+    refreshHomeDashboard,
+    syncAuthState,
+    openAuthModal,
+    openOnboardingModal,
+    openBillingModal,
+    isNativeApp,
+  };
+}

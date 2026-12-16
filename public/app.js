@@ -1,0 +1,2311 @@
+import { createPhotoAnnotator } from './annotator.js';
+import { renderMarketingGraphic } from './marketing.js';
+import { initTradeTools } from './tools.js';
+import { renderSupplierBuyChipsHtml } from './suppliers.js';
+import { attachLiveVoiceButton } from './voice.js';
+import { initSmartCalendar } from './calendar.js';
+import { initSaasPlatform } from './saas.js';
+
+const STORAGE_KEYS = {
+  PROFILE: 'sitesnap_profile_v2',
+};
+
+const DEFAULT_PROFILE = {
+  businessName: '',
+  tradeType: 'Plumbing & Gas',
+  techName: '',
+  phone: '',
+  email: '',
+  license: '',
+  paymentMethod: 'both',
+  bankAccountName: '',
+  bankBsb: '',
+  bankAccountNumber: '',
+  payId: '',
+  googleReviewUrl: '',
+  accentColor: '#d97706',
+  materialMarkupPct: 35,
+  hourlyRate: 125,
+  calloutFee: 95,
+  logoDataUrl: '',
+  removeBranding: false,
+};
+
+const state = {
+  mode: 'all_in_one',
+  audience: 'property_manager',
+  paperworkImages: [],
+  sitePhotos: [],
+  voiceNote: '',
+  profile: loadJson(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE),
+  vaultItems: [],
+  vaultFolders: [],
+  vaultFolderId: 'all',
+  vaultFilter: 'all',
+  currentJob: null,
+  batchQueue: [],
+  batchResults: [],
+  annotatingTarget: null,
+  recognition: null,
+  isRecording: false,
+};
+
+function photoSrc(p) {
+  return p?.dataUrl || p?.url || '';
+}
+
+async function ensureDataUrl(p) {
+  if (!p) return '';
+  if (p.dataUrl && p.dataUrl.startsWith('data:')) return p.dataUrl;
+  const src = p.url || p.dataUrl;
+  if (!src) return '';
+  const res = await fetch(src);
+  const blob = await res.blob();
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
+function loadJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...fallback, ...JSON.parse(raw) } : structuredClone(fallback);
+  } catch {
+    return structuredClone(fallback);
+  }
+}
+
+function loadArray(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+function uid(prefix = 'id') {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtMoney(n) {
+  return `$${Number(n || 0).toFixed(2)}`;
+}
+
+function compressImageFile(file, maxDim = 1500, quality = 0.86) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+let annotator;
+
+const TAB_TITLES = {
+  home: 'Command Home',
+  agent: 'AI Trade Assistant — Tell It Anything to Do',
+  calendar: 'Smart Job Calendar & AI Dispatch',
+  workspace: 'Job Reports & Paperwork',
+  cleaner: 'AI Messy Paperwork Cleaner',
+  intake: 'Send Customer Photo Link',
+  quotes: '3-Tier Quote Builder',
+  invoices: 'Branded Invoice Creator',
+  runsheets: 'Morning Crew Run Sheets',
+  takeoff: 'Material Takeoff & Wastage',
+  suppliers: 'Parts & Trade Suppliers Hub',
+  variations: 'On-Site Variation Sign-Off',
+  chaser: 'Overdue Invoice Chaser',
+  vault: 'Job Vault — Past Jobs, Sent Links & Saved Photos',
+  batch: '5 PM Batch Dump',
+  settings: 'Business Profile & Rates',
+};
+
+const SIDEBAR_PARENT_MAP = {
+  cleaner: 'vault',
+  workspace: 'vault',
+  quotes: 'invoices',
+  variations: 'invoices',
+  chaser: 'invoices',
+};
+
+function switchTab(tabName) {
+  document.querySelectorAll('.tab-panel').forEach((el) => {
+    el.classList.toggle('active', el.id === `tab-${tabName}`);
+  });
+  const activeNavTab = SIDEBAR_PARENT_MAP[tabName] || tabName;
+  document.querySelectorAll('.nav-btn[data-tab], .mnav-btn[data-tab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === activeNavTab);
+  });
+  $('topbar-title').textContent = TAB_TITLES[tabName] || 'AuraTradie';
+  if (tabName === 'home') window.__tradieSnapSaas?.refreshHomeDashboard?.();
+  if (tabName === 'vault') fetchVault();
+  if (tabName === 'calendar') window.__sitesnapCalendar?.refreshCalendar?.();
+}
+
+function switchSubtab(subName) {
+  if (!subName) return;
+  document.querySelectorAll('.subtab-btn[data-subtab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.subtab === subName);
+  });
+  document.querySelectorAll('.subpanel').forEach((p) => {
+    p.classList.toggle('active', p.id === `subpanel-${subName}`);
+  });
+  if (subName === 'social' && state.currentJob && !state.currentJob.socialAdDataUrl) {
+    refreshMarketingCanvas();
+  }
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  document.querySelectorAll('.mode-pill').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === mode);
+  });
+  $('card-paperwork').style.display = mode === 'job_report' ? 'none' : 'block';
+  $('card-photos').style.display = mode === 'paperwork_only' ? 'none' : 'block';
+}
+
+function setAudience(aud) {
+  state.audience = aud;
+  document.querySelectorAll('.audience-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.audience === aud);
+  });
+}
+
+function updateSidebarStats() {
+  const totalCount = state.vaultItems.length;
+  const completedJobs = state.vaultItems.filter((j) => j.kind === 'completed_job');
+  const recovered = completedJobs.reduce((sum, j) => sum + Number(j.recoveredDollars || j.report?.profitAudit?.recoveredDollars || 0), 0);
+  $('stat-jobs').textContent = String(completedJobs.length);
+  $('stat-hours').textContent = `${(completedJobs.length * 0.85).toFixed(1)} hrs`;
+  $('stat-recovered').textContent = fmtMoney(recovered);
+
+  const badge = $('vault-badge');
+  if (badge) {
+    badge.textContent = String(totalCount);
+    badge.style.display = totalCount ? 'inline-block' : 'none';
+  }
+
+  const bBadge = $('batch-badge');
+  const bLen = state.batchQueue.length || state.batchResults.length;
+  if (bBadge) {
+    bBadge.textContent = String(bLen);
+    bBadge.style.display = bLen ? 'inline-block' : 'none';
+  }
+}
+
+function renderPaperworkThumbs() {
+  const box = $('paperwork-thumbs');
+  box.innerHTML = '';
+  state.paperworkImages.forEach((img) => {
+    const card = document.createElement('div');
+    card.className = 'thumb-card';
+    card.innerHTML = `
+      <img src="${photoSrc(img)}" alt="${escapeHtml(img.name)}" />
+      <button class="thumb-remove" type="button" title="Remove">×</button>
+      <div class="thumb-footer"><span class="thumb-label">🧾 ${escapeHtml(img.name)}</span></div>
+    `;
+    card.querySelector('.thumb-remove').addEventListener('click', () => {
+      state.paperworkImages = state.paperworkImages.filter((x) => x.id !== img.id);
+      renderPaperworkThumbs();
+    });
+    box.appendChild(card);
+  });
+}
+
+function renderPhotoThumbs() {
+  const box = $('photo-thumbs');
+  box.innerHTML = '';
+  state.sitePhotos.forEach((img, idx) => {
+    const card = document.createElement('div');
+    card.className = 'thumb-card';
+    card.innerHTML = `
+      <img src="${photoSrc(img)}" alt="${escapeHtml(img.name)}" />
+      <button class="thumb-annotate" type="button" title="Draw red arrows or privacy blur">🎯 Markup</button>
+      <button class="thumb-remove" type="button" title="Remove">×</button>
+      <div class="thumb-footer">
+        <select aria-label="Photo Tag">
+          <option value="Auto" ${img.tag === 'Auto' ? 'selected' : ''}>✨ Auto Tag</option>
+          <option value="Before" ${img.tag === 'Before' ? 'selected' : ''}>🔴 Before</option>
+          <option value="Issue Found" ${img.tag === 'Issue Found' ? 'selected' : ''}>🟠 Issue</option>
+          <option value="During" ${img.tag === 'During' ? 'selected' : ''}>🔵 During</option>
+          <option value="After" ${img.tag === 'After' ? 'selected' : ''}>🟢 After</option>
+        </select>
+      </div>
+    `;
+    card.querySelector('.thumb-annotate').addEventListener('click', () => {
+      state.annotatingTarget = { source: 'input', index: idx };
+      annotator.open({ dataUrl: photoSrc(img), callout: null });
+    });
+    card.querySelector('.thumb-remove').addEventListener('click', () => {
+      state.sitePhotos = state.sitePhotos.filter((x) => x.id !== img.id);
+      renderPhotoThumbs();
+    });
+    card.querySelector('select').addEventListener('change', (e) => { img.tag = e.target.value; });
+    box.appendChild(card);
+  });
+}
+
+async function handleImageFiles(files, target) {
+  if (!files || !files.length) return;
+  let added = 0;
+  for (const file of Array.from(files)) {
+    if (!file.type.startsWith('image/')) continue;
+    try {
+      const dataUrl = await compressImageFile(file);
+      if (target === 'paperwork') {
+        state.paperworkImages.push({ id: uid('pw'), name: file.name || `paperwork-${Date.now()}.jpg`, dataUrl });
+      } else {
+        state.sitePhotos.push({ id: uid('sp'), name: file.name || `site-photo-${Date.now()}.jpg`, tag: 'Auto', dataUrl });
+      }
+      added++;
+    } catch {
+      showToast(`Could not read ${file.name || 'image'}`);
+    }
+  }
+  if (added) {
+    renderPaperworkThumbs();
+    renderPhotoThumbs();
+    showToast(`Added ${added} ${target === 'paperwork' ? 'paperwork' : 'site'} image(s)`);
+  }
+}
+
+function setupDropzone(el, onFiles) {
+  ['dragenter', 'dragover'].forEach((ev) => {
+    el.addEventListener(ev, (e) => { e.preventDefault(); el.classList.add('dragover'); });
+  });
+  ['dragleave', 'drop'].forEach((ev) => {
+    el.addEventListener(ev, (e) => { e.preventDefault(); el.classList.remove('dragover'); });
+  });
+  el.addEventListener('drop', (e) => onFiles(e.dataTransfer?.files));
+}
+
+function handleGlobalPaste(e) {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  const imageFiles = [];
+  for (const item of items) {
+    if (item.type.startsWith('image/')) {
+      const file = item.getAsFile();
+      if (file) imageFiles.push(file);
+    }
+  }
+  if (imageFiles.length > 0) {
+    e.preventDefault();
+    const target = state.mode === 'job_report' ? 'photos' : 'paperwork';
+    switchTab('workspace');
+    handleImageFiles(imageFiles, target);
+  }
+}
+
+let noteMediaRec = null;
+let noteStream = null;
+let noteChunks = [];
+
+async function toggleVoiceRecording() {
+  const micBtn = $('btn-mic');
+  if (state.isRecording && noteMediaRec) {
+    state.isRecording = false;
+    micBtn.disabled = true;
+    micBtn.classList.remove('recording');
+    micBtn.textContent = '⏳ Transcribing...';
+    $('mic-status').textContent = 'Transcribing your voice note...';
+    try { noteMediaRec.stop(); } catch { micBtn.disabled = false; micBtn.textContent = '🎤 Dictate'; }
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    showToast('Microphone recording is not supported here — type your note below instead.');
+    $('voice-note').focus();
+    return;
+  }
+  try {
+    noteStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : '';
+    noteChunks = [];
+    noteMediaRec = mimeType ? new MediaRecorder(noteStream, { mimeType }) : new MediaRecorder(noteStream);
+    noteMediaRec.ondataavailable = (ev) => { if (ev.data?.size > 0) noteChunks.push(ev.data); };
+    noteMediaRec.onstop = async () => {
+      if (noteStream) { noteStream.getTracks().forEach((t) => t.stop()); noteStream = null; }
+      try {
+        const blob = new Blob(noteChunks, { type: noteMediaRec.mimeType || 'audio/webm' });
+        const audioDataUrl = await new Promise((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(fr.result);
+          fr.onerror = reject;
+          fr.readAsDataURL(blob);
+        });
+        const res = await fetch('/api/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audioDataUrl }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Transcription failed');
+        if (data.text) {
+          const baseText = $('voice-note').value.trim();
+          const combined = baseText ? `${baseText} ${data.text}` : data.text;
+          $('voice-note').value = combined;
+          state.voiceNote = combined;
+          $('mic-status').textContent = 'Voice note captured';
+          showToast('🎤 Voice note transcribed!');
+        }
+      } catch (err) {
+        $('mic-status').textContent = 'Could not transcribe';
+        showToast(`Mic error: ${err.message}`);
+      } finally {
+        micBtn.disabled = false;
+        micBtn.textContent = '🎤 Dictate';
+      }
+    };
+    noteMediaRec.start();
+    state.isRecording = true;
+    micBtn.classList.add('recording');
+    micBtn.textContent = '⏹️ Stop';
+    $('mic-status').textContent = 'Recording... click Stop when finished';
+  } catch (err) {
+    state.isRecording = false;
+    micBtn.classList.remove('recording');
+    micBtn.textContent = '🎤 Dictate';
+    showToast(err?.name === 'NotAllowedError' ? 'Allow microphone access in your browser bar to dictate.' : `Mic error: ${err?.message || 'Unavailable'}`);
+  }
+}
+
+async function animateProgress(runPromise) {
+  const box = $('progress-box');
+  const ids = ['ps-1', 'ps-2', 'ps-3', 'ps-4'];
+  const labels = [
+    'Reading work orders, handwritten notes & supplier receipts',
+    'Labeling site photos & pinpointing fault areas',
+    'Checking unbilled parts, markup % & spending cap',
+    'Writing branded PDF, client email, care guide & social post',
+  ];
+  box.classList.add('visible');
+  ids.forEach((id, i) => {
+    $(id).className = 'progress-step';
+    $(id).textContent = `○ ${labels[i]}`;
+  });
+
+  let step = 0;
+  const tick = () => {
+    if (step > 0 && step <= ids.length) {
+      $(ids[step - 1]).className = 'progress-step done';
+      $(ids[step - 1]).textContent = `✓ ${labels[step - 1]}`;
+    }
+    if (step < ids.length) {
+      $(ids[step]).className = 'progress-step active';
+      $(ids[step]).textContent = `⏳ ${labels[step]}...`;
+      step++;
+    }
+  };
+  tick();
+  const interval = setInterval(tick, 1800);
+
+  try {
+    const result = await runPromise;
+    clearInterval(interval);
+    ids.forEach((id, i) => {
+      $(id).className = 'progress-step done';
+      $(id).textContent = `✓ ${labels[i]}`;
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    box.classList.remove('visible');
+    return result;
+  } catch (err) {
+    clearInterval(interval);
+    box.classList.remove('visible');
+    throw err;
+  }
+}
+
+async function generateReport() {
+  const voiceNote = $('voice-note').value.trim();
+  state.voiceNote = voiceNote;
+
+  if (!state.paperworkImages.length && !state.sitePhotos.length && !voiceNote) {
+    showToast('Drop paperwork, add site photos, paste a screenshot (Ctrl+V), or enter a note first.');
+    return;
+  }
+
+  const btn = $('btn-generate');
+  btn.disabled = true;
+
+  try {
+    const reqPromise = fetch('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: state.mode,
+        audience: state.audience,
+        paperworkImages: state.paperworkImages,
+        sitePhotos: state.sitePhotos,
+        voiceNote,
+        profile: state.profile,
+      }),
+    }).then(async (res) => {
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not process job');
+      return data;
+    });
+
+    const data = await animateProgress(reqPromise);
+
+    const jobRecord = {
+      id: uid('job'),
+      createdAt: new Date().toISOString(),
+      sent: false,
+      share: null,
+      report: data.report,
+      sitePhotos: structuredClone(state.sitePhotos),
+      paperworkImages: structuredClone(state.paperworkImages),
+    };
+
+    state.currentJob = jobRecord;
+    await saveJobToVault(jobRecord);
+    renderReportView(jobRecord);
+    switchSubtab('pdf');
+    showToast('✨ Report ready & saved to Job Vault!');
+  } catch (err) {
+    showToast(`Error: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function runCopilotRefine(instruction) {
+  if (!state.currentJob || !instruction.trim()) return;
+  const btn = $('btn-copilot-run');
+  btn.disabled = true;
+  btn.textContent = '✨ Updating...';
+  try {
+    const res = await fetch('/api/refine', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        report: state.currentJob.report,
+        instruction,
+        profile: state.profile,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Update failed');
+    state.currentJob.report = data.report;
+    await saveJobToVault(state.currentJob);
+    renderReportView(state.currentJob);
+    $('copilot-input').value = '';
+    showToast('✨ Updated report & saved to Vault!');
+  } catch (err) {
+    showToast(`Error: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '✨ Apply Edit';
+  }
+}
+
+async function publishLivePortal() {
+  if (!state.currentJob) return;
+  const btn = $('btn-publish-portal');
+  btn.disabled = true;
+  btn.textContent = 'Publishing...';
+  try {
+    const res = await fetch('/api/share', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        report: state.currentJob.report,
+        profile: state.profile,
+        sitePhotos: state.currentJob.sitePhotos,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not publish link');
+    state.currentJob.share = {
+      shareId: data.shareId,
+      url: data.url,
+      views: 0,
+      lastViewedAt: null,
+      approvedAt: null,
+      approvedBy: null,
+    };
+    if (!$('email-body').value.includes(data.url)) {
+      $('email-body').value += `\n\nView interactive Before/After report & approve online:\n${data.url}`;
+      state.currentJob.report.clientEmail.body = $('email-body').value;
+      updateMailtoLink();
+    }
+    await saveJobToVault(state.currentJob);
+    renderShareStrip(state.currentJob);
+    showToast('🔗 Client Portal published & saved to Vault!');
+  } catch (err) {
+    showToast(`Error: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🚀 Republish';
+  }
+}
+
+async function refreshPortalReceipt() {
+  const share = state.currentJob?.share;
+  if (!share?.shareId) return;
+  try {
+    const res = await fetch(`/api/share/${encodeURIComponent(share.shareId)}/status`);
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      state.currentJob.share = { ...share, ...data };
+      await saveJobToVault(state.currentJob);
+      renderShareStrip(state.currentJob);
+      showToast(data.approvedAt ? `✅ Approved by ${data.approvedBy}!` : `👁️ Viewed ${data.views} time(s)`);
+    }
+  } catch {
+    showToast('Could not check read receipt');
+  }
+}
+
+function renderShareStrip(job) {
+  const share = job.share;
+  const pill = $('receipt-pill');
+  const copyBtn = $('btn-copy-portal');
+  const openBtn = $('btn-open-portal');
+  const refBtn = $('btn-refresh-receipt');
+  const pubBtn = $('btn-publish-portal');
+
+  if (!share) {
+    $('share-link-display').textContent = 'Publish a live Before/After link with read receipts & 1-click PM approval';
+    pill.style.display = 'none';
+    copyBtn.style.display = 'none';
+    openBtn.style.display = 'none';
+    refBtn.style.display = 'none';
+    pubBtn.textContent = '🚀 Publish Live Link';
+    return;
+  }
+
+  $('share-link-display').innerHTML = `<a href="${escapeHtml(share.url)}" target="_blank" style="color:#7dd3fc; font-weight:700">${escapeHtml(share.url)}</a>`;
+  copyBtn.style.display = 'inline-flex';
+  openBtn.style.display = 'inline-flex';
+  openBtn.href = share.url;
+  refBtn.style.display = 'inline-flex';
+  pubBtn.textContent = '🚀 Republish';
+
+  pill.style.display = 'inline-flex';
+  if (share.approvedAt) {
+    pill.className = 'receipt-pill approved';
+    pill.textContent = `✅ Approved by ${share.approvedBy || 'Client'} (${share.views} view${share.views === 1 ? '' : 's'})`;
+  } else if (share.views > 0) {
+    pill.className = 'receipt-pill viewed';
+    const time = share.lastViewedAt ? new Date(share.lastViewedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    pill.textContent = `👁️ Viewed ${share.views}× ${time ? `(${time})` : ''}`;
+  } else {
+    pill.className = 'receipt-pill';
+    pill.textContent = '👁️ 0 views (Awaiting open)';
+  }
+}
+
+async function fetchVault() {
+  try {
+    const res = await fetch('/api/vault');
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      state.vaultItems = Array.isArray(data.items) ? data.items : [];
+      state.vaultFolders = Array.isArray(data.folders) ? data.folders : [];
+      if (state.vaultFolderId !== 'all' && state.vaultFolderId !== 'unfiled' && !state.vaultFolders.some((f) => f.id === state.vaultFolderId)) {
+        state.vaultFolderId = 'all';
+      }
+      renderVault();
+      updateSidebarStats();
+    }
+  } catch { /* ignore */ }
+}
+
+async function createVaultFolder() {
+  const input = $('vault-new-folder-name');
+  const name = (input?.value || '').trim();
+  if (!name) {
+    showToast('Type a folder name first');
+    input?.focus();
+    return;
+  }
+  const res = await fetch('/api/vault/folders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    showToast(data.error || 'Could not create folder');
+    return;
+  }
+  state.vaultFolders = data.folders || [];
+  state.vaultFolderId = data.folder.id;
+  if (input) input.value = '';
+  renderVault();
+  showToast(`📁 Created folder "${data.folder.name}"`);
+}
+
+function fmtBytes(n) {
+  const b = Number(n || 0);
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+async function renameVaultFolder(folder) {
+  if (!folder) return;
+  const nextName = prompt('Rename folder:', folder.name);
+  if (!nextName || !nextName.trim() || nextName.trim() === folder.name) return;
+  const r = await fetch(`/api/vault/folders/${encodeURIComponent(folder.id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: nextName.trim() }),
+  });
+  const d = await r.json();
+  if (r.ok && d.ok) {
+    state.vaultFolders = d.folders || [];
+    renderVault();
+    showToast(`Renamed folder to "${nextName.trim()}"`);
+  }
+}
+
+async function deleteVaultFolder(folder) {
+  if (!folder) return;
+  if (!confirm(`Delete folder "${folder.name}"?\n\nNothing inside will be deleted — all jobs, files, links & photos stay safe in your Vault until you delete them yourself.`)) return;
+  const r = await fetch(`/api/vault/folders/${encodeURIComponent(folder.id)}`, { method: 'DELETE' });
+  const d = await r.json();
+  if (r.ok && d.ok) {
+    state.vaultFolders = d.folders || [];
+    state.vaultItems = state.vaultItems.map((it) => (it.folderId === folder.id ? { ...it, folderId: '' } : it));
+    if (state.vaultFolderId === folder.id) state.vaultFolderId = 'all';
+    renderVault();
+    showToast(`Deleted folder "${folder.name}" (all files kept safe)`);
+  }
+}
+
+function renderVaultFoldersBar() {
+  const grid = $('vault-folders-grid');
+  const wrap = $('vault-folders-section-wrap');
+  const crumb = $('vault-folder-breadcrumb');
+  const dropLbl = $('vault-drop-target-label');
+
+  const activeFolder = state.vaultFolders.find((f) => f.id === state.vaultFolderId) || null;
+
+  // Update Breadcrumb & Dropzone Target
+  if (crumb) {
+    if (activeFolder) {
+      crumb.style.display = 'flex';
+      if ($('vault-active-folder-title')) $('vault-active-folder-title').textContent = `📁 ${activeFolder.name}`;
+      if (dropLbl) dropLbl.textContent = `(saves straight into 📁 ${activeFolder.name})`;
+    } else if (state.vaultFolderId === 'unfiled') {
+      crumb.style.display = 'flex';
+      if ($('vault-active-folder-title')) $('vault-active-folder-title').textContent = '📥 Unfiled Items';
+      if (dropLbl) dropLbl.textContent = '(saves to Job Vault)';
+    } else {
+      crumb.style.display = 'none';
+      if (dropLbl) dropLbl.textContent = '(saves to Job Vault)';
+    }
+  }
+  if ($('btn-vault-rename-active')) $('btn-vault-rename-active').style.display = activeFolder ? 'inline-flex' : 'none';
+  if ($('btn-vault-delete-active')) $('btn-vault-delete-active').style.display = activeFolder ? 'inline-flex' : 'none';
+
+  // Render Actual Visual Folder Cards when at root
+  if (wrap && grid) {
+    if (state.vaultFolderId === 'all') {
+      wrap.style.display = 'block';
+      grid.innerHTML = '';
+      const q = ($('vault-search')?.value || '').trim().toLowerCase();
+      const matchingFolders = state.vaultFolders.filter((f) => !q || f.name.toLowerCase().includes(q));
+
+      if (!matchingFolders.length && !q) {
+        grid.innerHTML = `<div class="card" style="grid-column:1/-1; padding:14px 16px; color:var(--text-muted); font-size:13px">No folders yet. Type any folder name above (e.g. a client, address, or job name) and click <strong>📁+ Create Folder</strong>.</div>`;
+      } else {
+        matchingFolders.forEach((f) => {
+          const itemsInFolder = state.vaultItems.filter((i) => i.folderId === f.id);
+          const fileCnt = itemsInFolder.reduce((s, i) => s + (i.photos?.length || 0) + (i.files?.length || 0) + (i.paperworkPhotos?.length || 0), 0);
+          const card = document.createElement('div');
+          card.className = 'vault-folder-card';
+          card.innerHTML = `
+            <div class="vault-folder-top">
+              <span class="vault-folder-icon">📁</span>
+              <div style="display:flex; gap:4px">
+                <button type="button" class="folder-pill-action ren" title="Rename folder">✏️</button>
+                <button type="button" class="folder-pill-action del" title="Delete folder (keeps files safe)">🗑️</button>
+              </div>
+            </div>
+            <div class="vault-folder-name" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
+            <div class="vault-folder-meta">${itemsInFolder.length} item${itemsInFolder.length === 1 ? '' : 's'}${fileCnt ? ` • ${fileCnt} file${fileCnt === 1 ? '' : 's'}` : ''}</div>
+          `;
+          card.addEventListener('click', (e) => {
+            if (e.target.closest('.folder-pill-action')) return;
+            state.vaultFolderId = f.id;
+            renderVault();
+          });
+          card.querySelector('.ren').addEventListener('click', () => renameVaultFolder(f));
+          card.querySelector('.del').addEventListener('click', () => deleteVaultFolder(f));
+          grid.appendChild(card);
+        });
+      }
+    } else {
+      wrap.style.display = 'none';
+    }
+  }
+
+  // Sync Customer Link "Save to Folder" dropdown
+  const inFolderSel = $('in-vault-folder');
+  if (inFolderSel) {
+    const prev = inFolderSel.value;
+    inFolderSel.innerHTML = `<option value="">📥 Vault (Unfiled)</option>` +
+      state.vaultFolders.map((f) => `<option value="${escapeHtml(f.id)}">📁 ${escapeHtml(f.name)}</option>`).join('');
+    if (prev && state.vaultFolders.some((f) => f.id === prev)) inFolderSel.value = prev;
+  }
+}
+
+async function uploadAnyFilesToVault(fileList) {
+  if (!fileList?.length) return;
+  const activeFolderId = state.vaultFolderId !== 'all' && state.vaultFolderId !== 'unfiled' ? state.vaultFolderId : '';
+  const folderName = state.vaultFolders.find((f) => f.id === activeFolderId)?.name;
+  showToast(`Uploading ${fileList.length} file(s)...`);
+  const payloadFiles = [];
+  for (const f of Array.from(fileList)) {
+    try {
+      const dataUrl = f.type.startsWith('image/') && f.size > 2.5 * 1024 * 1024
+        ? await compressImageFile(f, 1800, 0.88)
+        : await readFileAsDataUrl(f);
+      payloadFiles.push({ name: f.name || 'file', dataUrl });
+    } catch {
+      showToast(`Could not read ${f.name}`);
+    }
+  }
+  if (!payloadFiles.length) return;
+
+  const res = await fetch('/api/vault/upload-file', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ files: payloadFiles, folderId: activeFolderId }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    showToast(data.error || 'Upload failed');
+    return;
+  }
+  await fetchVault();
+  showToast(`✅ Saved ${payloadFiles.length} file(s) permanently into ${folderName ? `"${folderName}"` : 'Job Vault'}!`);
+}
+
+async function saveDirectNoteToVault() {
+  const title = ($('vault-note-title')?.value || '').trim();
+  const note = ($('vault-note-body')?.value || '').trim();
+  if (!title && !note) {
+    showToast('Write a note title or text first');
+    $('vault-note-title')?.focus();
+    return;
+  }
+  const activeFolderId = state.vaultFolderId !== 'all' && state.vaultFolderId !== 'unfiled' ? state.vaultFolderId : '';
+  const folderName = state.vaultFolders.find((f) => f.id === activeFolderId)?.name;
+  const res = await fetch('/api/vault/save-note', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, note, folderId: activeFolderId }),
+  });
+  if (res.ok) {
+    if ($('vault-note-title')) $('vault-note-title').value = '';
+    if ($('vault-note-body')) $('vault-note-body').value = '';
+    if ($('vault-add-note-bar')) $('vault-add-note-bar').style.display = 'none';
+    await fetchVault();
+    showToast(`📝 Note saved into ${folderName ? `"${folderName}"` : 'Job Vault'}!`);
+  }
+}
+
+async function saveDirectLinkToVault() {
+  const title = ($('vault-link-title')?.value || '').trim();
+  const url = ($('vault-link-url')?.value || '').trim();
+  if (!url) {
+    showToast('Paste a link URL first');
+    $('vault-link-url')?.focus();
+    return;
+  }
+  const activeFolderId = state.vaultFolderId !== 'all' && state.vaultFolderId !== 'unfiled' ? state.vaultFolderId : '';
+  const folderName = state.vaultFolders.find((f) => f.id === activeFolderId)?.name;
+  const res = await fetch('/api/vault/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: uid('link'),
+      kind: 'saved_link',
+      title: title || url,
+      ref: 'LINK',
+      folderId: activeFolderId,
+      status: 'Saved Link',
+      sentLinks: [{ label: title || 'Saved Link', url }],
+      summary: folderName ? `Saved in folder "${folderName}".` : 'Saved in Job Vault.',
+    }),
+  });
+  if (res.ok) {
+    if ($('vault-link-title')) $('vault-link-title').value = '';
+    if ($('vault-link-url')) $('vault-link-url').value = '';
+    if ($('vault-add-link-bar')) $('vault-add-link-bar').style.display = 'none';
+    await fetchVault();
+    showToast(`🔗 Link saved to ${folderName ? `"${folderName}"` : 'Job Vault'}!`);
+  }
+}
+
+async function saveJobToVault(jobRecord, folderIdOverride = undefined) {
+  if (!jobRecord) return;
+  const sentLinks = [];
+  if (jobRecord.share?.url) {
+    sentLinks.push({
+      label: 'Client Report Portal',
+      url: jobRecord.share.url,
+      createdAt: jobRecord.createdAt || new Date().toISOString(),
+    });
+  }
+  const status = jobRecord.share?.approvedAt
+    ? 'PM Approved'
+    : jobRecord.sent
+      ? 'Sent'
+      : 'Completed';
+
+  try {
+    const payload = {
+      id: jobRecord.id,
+      kind: 'completed_job',
+      report: jobRecord.report,
+      sitePhotos: jobRecord.sitePhotos || [],
+      paperworkImages: jobRecord.paperworkImages || [],
+      sentLinks,
+      sent: Boolean(jobRecord.sent),
+      share: jobRecord.share || null,
+      status,
+      upsellPreviewDataUrl: jobRecord.upsellPreviewDataUrl || '',
+      socialAdDataUrl: jobRecord.socialAdDataUrl || '',
+    };
+    if (folderIdOverride !== undefined) payload.folderId = folderIdOverride;
+
+    const res = await fetch('/api/vault/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok && data.entry) {
+      const idx = state.vaultItems.findIndex((x) => x.id === data.entry.id);
+      if (idx >= 0) state.vaultItems[idx] = data.entry;
+      else state.vaultItems.unshift(data.entry);
+      renderVault();
+      updateSidebarStats();
+    }
+  } catch { /* ignore */ }
+}
+
+// Universal Folder Picker Modal — returns Promise<{ folderId, folderName } | null>
+function chooseVaultFolder({ title = '🔐 Save to Vault — Choose Folder', currentFolderId = '' } = {}) {
+  return new Promise(async (resolve) => {
+    const modal = $('vault-picker-modal');
+    const listEl = $('vpick-folder-list');
+    const titleEl = $('vpick-title');
+    const newInput = $('vpick-new-name');
+    const createBtn = $('vpick-create-btn');
+    const closeBtn = $('vpick-close');
+    if (!modal || !listEl) return resolve({ folderId: '', folderName: 'Job Vault' });
+
+    if (!state.vaultFolders.length) await fetchVault();
+    if (titleEl) titleEl.textContent = title;
+    if (newInput) newInput.value = '';
+
+    const finish = (val) => {
+      modal.classList.remove('open');
+      closeBtn.onclick = null;
+      createBtn.onclick = null;
+      newInput.onkeydown = null;
+      modal.onclick = null;
+      resolve(val);
+    };
+
+    const renderPickerOptions = () => {
+      listEl.innerHTML = '';
+      // Option 1: Save directly in Vault (no folder / unfiled)
+      const rootCard = document.createElement('div');
+      rootCard.className = `vault-folder-card ${currentFolderId === '' ? 'active' : ''}`;
+      rootCard.style.padding = '12px';
+      rootCard.innerHTML = `
+        <div class="vault-folder-icon" style="font-size:24px">📥</div>
+        <div class="vault-folder-name" style="font-size:13.5px">Vault (No Folder)</div>
+        <div class="vault-folder-meta">Put in a folder later</div>
+      `;
+      rootCard.addEventListener('click', () => finish({ folderId: '', folderName: 'Job Vault' }));
+      listEl.appendChild(rootCard);
+
+      // Existing custom folders
+      state.vaultFolders.forEach((f) => {
+        const cnt = state.vaultItems.filter((i) => i.folderId === f.id).length;
+        const card = document.createElement('div');
+        card.className = `vault-folder-card ${currentFolderId === f.id ? 'active' : ''}`;
+        card.style.padding = '12px';
+        card.innerHTML = `
+          <div class="vault-folder-icon" style="font-size:24px">📁</div>
+          <div class="vault-folder-name" style="font-size:13.5px" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
+          <div class="vault-folder-meta">${cnt} item${cnt === 1 ? '' : 's'}</div>
+        `;
+        card.addEventListener('click', () => finish({ folderId: f.id, folderName: f.name }));
+        listEl.appendChild(card);
+      });
+    };
+
+    const handleCreateAndPick = async () => {
+      const name = (newInput?.value || '').trim();
+      if (!name) {
+        showToast('Type a folder name first');
+        newInput?.focus();
+        return;
+      }
+      createBtn.disabled = true;
+      try {
+        const res = await fetch('/api/vault/folders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not create folder');
+        state.vaultFolders = data.folders || [];
+        renderVault();
+        finish({ folderId: data.folder.id, folderName: data.folder.name });
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        createBtn.disabled = false;
+      }
+    };
+
+    renderPickerOptions();
+    closeBtn.onclick = () => finish(null);
+    createBtn.onclick = handleCreateAndPick;
+    newInput.onkeydown = (e) => { if (e.key === 'Enter') handleCreateAndPick(); };
+    modal.onclick = (e) => { if (e.target === modal) finish(null); };
+    modal.classList.add('open');
+  });
+}
+
+function badgeClass(tag) {
+  const t = (tag || '').toLowerCase();
+  if (t.includes('before')) return 'before';
+  if (t.includes('after')) return 'after';
+  if (t.includes('issue')) return 'issue';
+  if (t.includes('during')) return 'during';
+  return '';
+}
+
+async function refreshMarketingCanvas() {
+  if (!state.currentJob) return;
+  const job = state.currentJob;
+  const photos = job.sitePhotos || [];
+  const labels = job.report?.photoLabels || [];
+  const beforePhoto = photos.find((p, i) => (labels[i]?.tag || p.tag || '').toLowerCase().includes('before')) || photos[0];
+  const afterPhoto = photos.find((p, i) => (labels[i]?.tag || p.tag || '').toLowerCase().includes('after')) || photos[1];
+
+  await renderMarketingGraphic({
+    canvasEl: $('marketing-canvas'),
+    beforeSrc: photoSrc(beforePhoto),
+    afterSrc: photoSrc(afterPhoto),
+    headline: $('social-headline').value || job.report?.socialPost?.headline || job.report?.jobTitle,
+    suburb: job.report?.suburbOnly || 'Local Service Area',
+    profile: state.profile,
+  });
+}
+
+async function generateVisualAsset(kind, btnEl) {
+  const orig = btnEl?.textContent;
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '✨ Generating...'; }
+  try {
+    let images = [];
+    if (kind === 'upsell_preview' && state.currentJob?.sitePhotos?.length) {
+      const p0 = state.currentJob.sitePhotos[0];
+      images = [{ ...p0, dataUrl: await ensureDataUrl(p0) }];
+    } else if (kind === 'social_ad' && state.currentJob?.sitePhotos?.length) {
+      images = await Promise.all(
+        state.currentJob.sitePhotos.slice(0, 2).map(async (p) => ({ ...p, dataUrl: await ensureDataUrl(p) }))
+      );
+    }
+
+    const res = await fetch('/api/image/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind,
+        profile: state.profile,
+        report: state.currentJob?.report || {},
+        images,
+        customPrompt: kind === 'social_ad' ? $('social-headline').value.trim() : '',
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not generate graphic');
+
+    if (kind === 'logo') {
+      state.profile.logoDataUrl = data.dataUrl;
+      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+      if (state.currentJob) renderReportView(state.currentJob);
+      showToast('✨ Branded trade logo created!');
+    } else if (kind === 'upsell_preview' && state.currentJob) {
+      state.currentJob.upsellPreviewDataUrl = data.dataUrl;
+      await saveJobToVault(state.currentJob);
+      renderReportView(state.currentJob);
+      showToast('✨ Upgrade preview added to PDF & saved to Vault!');
+    } else if (kind === 'social_ad' && state.currentJob) {
+      state.currentJob.socialAdDataUrl = data.dataUrl;
+      await saveJobToVault(state.currentJob);
+      $('marketing-canvas').style.display = 'none';
+      $('marketing-nb3-img').src = data.dataUrl;
+      $('marketing-nb3-img').style.display = 'block';
+      showToast('✨ Studio marketing ad ready & saved to Vault!');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`);
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+  }
+}
+
+function renderReportView(job) {
+  $('report-empty').style.display = 'none';
+  $('report-ready').style.display = 'block';
+
+  const r = job.report;
+  const p = state.profile;
+  document.documentElement.style.setProperty('--brand-pdf', p.accentColor || '#d97706');
+
+  const traceGrid = $('agent-trace-grid');
+  traceGrid.innerHTML = '';
+  (r.agentTrace || []).forEach((t) => {
+    const div = document.createElement('div');
+    div.className = 'agent-chip';
+    div.innerHTML = `<strong>${escapeHtml(t.agent)}</strong>${escapeHtml(t.finding)}`;
+    traceGrid.appendChild(div);
+  });
+
+  renderShareStrip(job);
+
+  $('pdf-biz-name').textContent = p.businessName || 'Set Business Name in Profile';
+  $('pdf-biz-meta').textContent = [p.tradeType, p.license, p.phone, p.email].filter(Boolean).join(' • ');
+  const logoEl = $('pdf-logo');
+  if (p.logoDataUrl) { logoEl.src = p.logoDataUrl; logoEl.style.display = 'block'; }
+  else { logoEl.style.display = 'none'; }
+
+  $('pdf-ref').textContent = r.workOrderRef || 'JOB-REPORT';
+  $('pdf-status').textContent = r.status || 'Completed';
+  $('pdf-title').textContent = r.jobTitle || 'Job Completion Report';
+  $('pdf-address').textContent = r.propertyAddress || '—';
+  $('pdf-client').textContent = r.clientName || '—';
+  $('pdf-date').textContent = r.dateCompleted || new Date().toISOString().slice(0, 10);
+  $('pdf-tech').textContent = p.techName || 'Technician';
+  $('pdf-summary').textContent = r.executiveSummary || '';
+  $('pdf-issue').textContent = r.issueFound || '';
+
+  const workUl = $('pdf-work-list');
+  workUl.innerHTML = '';
+  (r.workCompleted || []).forEach((item) => {
+    const li = document.createElement('li');
+    li.className = 'editable';
+    li.contentEditable = 'true';
+    li.textContent = item;
+    workUl.appendChild(li);
+  });
+
+  const matBody = $('pdf-materials-body');
+  matBody.innerHTML = '';
+  const mats = r.materialsUsed || [];
+  $('pdf-materials-section').style.display = mats.length ? 'block' : 'none';
+  mats.forEach((m) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="editable" contenteditable="true">${escapeHtml(m.item)}</td>
+      <td class="editable" contenteditable="true">${escapeHtml(m.qty || '1')}</td>
+      <td class="editable" contenteditable="true">${escapeHtml(m.source || '')}</td>
+      <td class="editable" contenteditable="true">${escapeHtml(m.sellPrice || m.cost || '—')}</td>
+    `;
+    matBody.appendChild(tr);
+  });
+
+  const testUl = $('pdf-testing-list');
+  testUl.innerHTML = '';
+  (r.testingAndHandover || []).forEach((item) => {
+    const li = document.createElement('li');
+    li.className = 'editable';
+    li.contentEditable = 'true';
+    li.textContent = item;
+    testUl.appendChild(li);
+  });
+
+  const careGuide = r.careAndOperationGuide || [];
+  const careUl = $('pdf-care-list');
+  careUl.innerHTML = '';
+  $('pdf-care-section').style.display = careGuide.length ? 'block' : 'none';
+  careGuide.forEach((item) => {
+    const li = document.createElement('li');
+    li.className = 'editable';
+    li.contentEditable = 'true';
+    li.textContent = item;
+    careUl.appendChild(li);
+  });
+
+  const upsell = r.upsellOpportunity;
+  if (upsell?.detected) {
+    $('pdf-upsell-section').style.display = 'block';
+    $('pdf-upsell-title').textContent = upsell.title || 'Recommended Preventive Work';
+    $('pdf-upsell-price').textContent = upsell.ballparkPrice || '';
+    $('pdf-upsell-reason').textContent = upsell.reason || '';
+    $('pdf-upsell-reply').textContent = upsell.quickApproveReply || '';
+    if (job.upsellPreviewDataUrl) {
+      $('pdf-upsell-preview-img').src = job.upsellPreviewDataUrl;
+      $('pdf-upsell-preview-wrap').style.display = 'block';
+    } else {
+      $('pdf-upsell-preview-wrap').style.display = 'none';
+    }
+  } else {
+    $('pdf-upsell-section').style.display = 'none';
+  }
+
+  const photosGrid = $('pdf-photos-grid');
+  photosGrid.innerHTML = '';
+  const photos = job.sitePhotos || [];
+  $('pdf-photos-section').style.display = photos.length ? 'block' : 'none';
+  photos.forEach((photo, idx) => {
+    const labelInfo = (r.photoLabels || []).find((l) => l.index === idx) || {
+      tag: photo.tag && photo.tag !== 'Auto' ? photo.tag : idx === 0 ? 'Before' : 'After',
+      caption: `Job site photo #${idx + 1}`,
+      autoCallout: null,
+    };
+    const card = document.createElement('div');
+    card.className = 'report-photo-card';
+    card.innerHTML = `
+      <div class="report-photo-wrap">
+        <img src="${photoSrc(photo)}" alt="${escapeHtml(labelInfo.caption)}" />
+        <span class="photo-badge ${badgeClass(labelInfo.tag)}">${escapeHtml(labelInfo.tag)}</span>
+        <button class="photo-markup-btn no-print" type="button">🎯 Annotate / Blur</button>
+      </div>
+      <div class="report-photo-caption editable" contenteditable="true">${escapeHtml(labelInfo.caption)}</div>
+    `;
+    card.querySelector('.photo-markup-btn').addEventListener('click', () => {
+      state.annotatingTarget = { source: 'report', index: idx };
+      annotator.open({ dataUrl: photoSrc(photo), callout: labelInfo.autoCallout || null });
+    });
+    photosGrid.appendChild(card);
+  });
+
+  $('pdf-footer-tech').textContent = p.techName || 'Technician';
+  $('pdf-footer-biz').textContent = p.businessName || '';
+  $('pdf-footer-contact').textContent = [p.phone, p.email].filter(Boolean).join(' • ');
+
+  const pa = r.profitAudit || {};
+  $('profit-cap-banner').innerHTML = pa.approvedCap > 0
+    ? `<div class="alert-box ${pa.withinCap ? 'ok' : ''}"><strong>Spending Cap Audit:</strong> ${escapeHtml(pa.capStatus)}</div>`
+    : '';
+  $('profit-alerts').innerHTML = (pa.unbilledAlerts || [])
+    .map((a) => `<div class="alert-box">⚠️ <strong>Profit Catch:</strong> ${escapeHtml(a)}</div>`)
+    .join('');
+
+  $('profit-kpis').innerHTML = `
+    <div class="kpi-card amber"><small>Est. Invoice (Ex GST)</small><strong>${fmtMoney(pa.subtotalExGst)}</strong></div>
+    <div class="kpi-card"><small>Parts Cost → Sell (+${pa.markupPct || 35}%)</small><strong>${fmtMoney(pa.materialsCostTotal)} → ${fmtMoney(pa.materialsSellTotal)}</strong></div>
+    <div class="kpi-card good"><small>Gross Profit (${pa.grossMarginPct || 0}%)</small><strong>${fmtMoney(pa.grossProfit)}</strong></div>
+    <div class="kpi-card good"><small>Unbilled Parts Caught</small><strong>${fmtMoney(pa.recoveredDollars)}</strong></div>
+  `;
+
+  const pBody = $('profit-table-body');
+  pBody.innerHTML = '';
+  pBody.innerHTML += `<tr><td>Service Callout &amp; Attendance</td><td>1</td><td>Standard Rate</td><td>—</td><td><strong>${fmtMoney(pa.calloutFee)}</strong></td></tr>`;
+  pBody.innerHTML += `<tr><td>Trade Labour (${pa.laborHours || 1.5} hrs @ ${fmtMoney(pa.hourlyRate)}/hr)</td><td>${pa.laborHours || 1.5}</td><td>Standard Rate</td><td>—</td><td><strong>${fmtMoney(pa.laborTotal)}</strong></td></tr>`;
+  mats.forEach((m) => {
+    const buyBtns = renderSupplierBuyChipsHtml(m.item, {
+      tradeType: state.profile.tradeType,
+      max: 2,
+    });
+    pBody.innerHTML += `<tr>
+      <td>${escapeHtml(m.item)} ${m.unbilledRisk ? '<span class="unbilled-pill">CAUGHT UNBILLED</span>' : ''}<div class="supplier-chip-bar" style="margin-top:4px">${buyBtns}</div></td>
+      <td>${escapeHtml(m.qty)}</td>
+      <td>${escapeHtml(m.source)}</td>
+      <td>${escapeHtml(m.cost)}</td>
+      <td><strong>${escapeHtml(m.sellPrice)}</strong></td>
+    </tr>`;
+  });
+  $('profit-csv-box').value = pa.billingCsv || '';
+
+  $('email-to').value = r.clientEmail?.to || r.clientContact || '';
+  $('email-subject').value = r.clientEmail?.subject || `Job Completed — ${r.workOrderRef}`;
+  $('email-body').value = r.clientEmail?.body || '';
+  updateMailtoLink();
+  $('sms-body').value = r.reviewSms || '';
+
+  if ($('social-headline')) {
+    $('social-headline').value = r.socialPost?.headline || r.jobTitle || '';
+    if ($('social-caption')) $('social-caption').value = [r.socialPost?.caption || '', r.socialPost?.hashtags || ''].filter(Boolean).join('\n\n');
+    if (job.socialAdDataUrl && $('marketing-canvas') && $('marketing-nb3-img')) {
+      $('marketing-canvas').style.display = 'none';
+      $('marketing-nb3-img').src = job.socialAdDataUrl;
+      $('marketing-nb3-img').style.display = 'block';
+    } else if ($('marketing-canvas') && $('marketing-nb3-img')) {
+      $('marketing-nb3-img').style.display = 'none';
+      $('marketing-canvas').style.display = 'block';
+      refreshMarketingCanvas();
+    }
+  }
+
+  $('pw-raw-summary').textContent = r.paperworkExtracted?.rawSummary || 'Paperwork extracted.';
+  const kvGrid = $('pw-kv-grid');
+  kvGrid.innerHTML = '';
+  (r.paperworkExtracted?.keyFields || []).forEach((kv) => {
+    const div = document.createElement('div');
+    div.className = 'kv-card';
+    div.innerHTML = `<small>${escapeHtml(kv.label)}</small><strong>${escapeHtml(kv.value)}</strong>`;
+    kvGrid.appendChild(div);
+  });
+  const pwThumbs = $('pw-source-thumbs');
+  pwThumbs.innerHTML = '';
+  (job.paperworkImages || []).forEach((img) => {
+    const c = document.createElement('div');
+    c.className = 'thumb-card';
+    c.innerHTML = `<img src="${photoSrc(img)}" alt="${escapeHtml(img.name)}" /><div class="thumb-footer"><span class="thumb-label">🧾 ${escapeHtml(img.name)}</span></div>`;
+    pwThumbs.appendChild(c);
+  });
+
+  const checklist = $('zbf-checklist');
+  checklist.innerHTML = '';
+  (r.zeroBackAndForthChecks || []).forEach((item) => {
+    const row = document.createElement('div');
+    row.className = `check-item ${item.ok ? 'ok' : 'warn'}`;
+    row.innerHTML = `<span class="check-icon">${item.ok ? '✓' : '!'}</span><span>${escapeHtml(item.label)}</span>`;
+    checklist.appendChild(row);
+  });
+
+  $('btn-mark-sent').textContent = job.sent ? '✅ Marked Sent' : '✓ Mark Sent';
+}
+
+function updateMailtoLink() {
+  const to = encodeURIComponent($('email-to').value.trim());
+  const sub = encodeURIComponent($('email-subject').value.trim());
+  const body = encodeURIComponent($('email-body').value.trim());
+  $('btn-mailto').href = `mailto:${to}?subject=${sub}&body=${body}`;
+}
+
+function buildStandaloneReportHtml() {
+  if (!state.currentJob) return '';
+  const clone = $('report-sheet').cloneNode(true);
+  clone.querySelectorAll('.no-print').forEach((el) => el.remove());
+  const ref = ($('pdf-ref').textContent || 'report').replace(/[^a-zA-Z0-9-_]/g, '_');
+  const brandColor = state.profile.accentColor || '#d97706';
+
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><title>Job Report — ${escapeHtml(ref)}</title>
+<style>
+:root{--brand-pdf:${brandColor}}body{margin:24px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#111827}
+.report-sheet{max-width:820px;margin:0 auto;background:#fff;border-radius:10px;overflow:hidden;border:1px solid #e5e7eb}
+.report-banner{background:#111827;color:#fff;padding:22px 26px;display:flex;align-items:center;justify-content:space-between;border-bottom:5px solid var(--brand-pdf)}
+.report-biz-wrap{display:flex;align-items:center;gap:14px}.report-logo{width:48px;height:48px;object-fit:contain}.report-biz-name{font-size:19px;font-weight:800}.report-biz-meta{font-size:12px;color:#cbd5e1}
+.report-doc-tag{text-align:right}.doc-type{font-size:10.5px;font-weight:800;text-transform:uppercase;color:#fbbf24}.doc-ref{font-size:17px;font-weight:800;font-family:monospace}
+.doc-status{display:inline-block;margin-top:4px;background:#065f46;color:#d1fae5;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px}
+.report-body{padding:24px 26px}.report-job-title{margin:0 0 14px;font-size:20px;font-weight:800}
+.meta-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:18px}
+.meta-item label{display:block;font-size:10px;font-weight:800;text-transform:uppercase;color:#64748b}
+.report-section{margin-bottom:18px}.report-section h3{margin:0 0 8px;font-size:12px;font-weight:800;text-transform:uppercase;color:#475569;border-bottom:1.5px solid #e2e8f0;padding-bottom:4px}
+.report-section p,.report-list{font-size:13.5px;color:#1e293b;line-height:1.5}.materials-table{width:100%;border-collapse:collapse;font-size:13px}
+.materials-table th{text-align:left;background:#f1f5f9;padding:7px 10px;border:1px solid #e2e8f0;font-size:11px;text-transform:uppercase}.materials-table td{padding:7px 10px;border:1px solid #e2e8f0}
+.upsell-pdf-box{background:#fffbeb;border:1.5px solid #f59e0b;border-radius:9px;padding:13px 15px}
+.report-photos-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.report-photo-card{border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background:#f8fafc}
+.report-photo-wrap{position:relative}.report-photo-card img{width:100%;height:190px;object-fit:cover;display:block}
+.photo-badge{position:absolute;top:8px;left:8px;padding:3px 9px;border-radius:5px;font-size:10.5px;font-weight:800;color:#fff;background:#0f172a;text-transform:uppercase}
+.photo-badge.before{background:#dc2626}.photo-badge.after{background:#059669}.report-photo-caption{padding:8px 10px;font-size:12.5px}
+.report-footer{margin-top:20px;padding-top:12px;border-top:1.5px solid #e2e8f0;display:flex;justify-content:space-between;font-size:12px;color:#475569}
+</style></head><body>${clone.outerHTML.replace(/\scontenteditable="true"/g, '')}</body></html>`;
+}
+
+function downloadStandaloneReport() {
+  if (!state.currentJob) return;
+  const fullDoc = buildStandaloneReportHtml();
+  const ref = ($('pdf-ref').textContent || 'report').replace(/[^a-zA-Z0-9-_]/g, '_');
+  const blob = new Blob([fullDoc], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `AuraTradie-Report-${ref}.html`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Downloaded standalone branded HTML report!');
+}
+
+function renderBatchQueue() {
+  const list = $('batch-list');
+  const kpis = $('batch-summary-kpis');
+  $('btn-run-batch').disabled = state.batchQueue.length === 0;
+  updateSidebarStats();
+
+  if (state.batchResults.length > 0) {
+    const totalRev = state.batchResults.reduce((s, r) => s + Number(r.report?.profitAudit?.subtotalExGst || 0), 0);
+    const totalCaught = state.batchResults.reduce((s, r) => s + Number(r.report?.profitAudit?.recoveredDollars || 0), 0);
+    kpis.style.display = 'grid';
+    kpis.innerHTML = `
+      <div class="kpi-card good"><small>Jobs Cleared in Batch</small><strong>${state.batchResults.length} Jobs</strong></div>
+      <div class="kpi-card amber"><small>Total Billable Value</small><strong>${fmtMoney(totalRev)}</strong></div>
+      <div class="kpi-card good"><small>Unbilled Parts Caught</small><strong>${fmtMoney(totalCaught)}</strong></div>
+      <div class="kpi-card"><small>Evening Admin Saved</small><strong>${(state.batchResults.length * 0.85).toFixed(1)} hrs</strong></div>
+    `;
+
+    list.innerHTML = '';
+    state.batchResults.forEach((res) => {
+      const r = res.report;
+      const card = document.createElement('div');
+      card.className = 'history-card';
+      card.innerHTML = `
+        <div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+            <strong style="font-size:14.5px">${escapeHtml(r.jobTitle)}</strong>
+            <span class="step-tag">${escapeHtml(r.workOrderRef)}</span>
+            <span style="color:#6ee7b7; font-size:12px; font-weight:700">${fmtMoney(r.profitAudit?.subtotalExGst)} billable</span>
+            ${r.profitAudit?.recoveredDollars > 0 ? `<span class="unbilled-pill">+$${r.profitAudit.recoveredDollars.toFixed(2)} caught</span>` : ''}
+          </div>
+          <div class="history-meta">📍 ${escapeHtml(r.propertyAddress)} • 👤 ${escapeHtml(r.clientName)}</div>
+        </div>
+        <div style="display:flex; gap:8px">
+          <button class="btn btn-primary btn-sm open-batch-btn" type="button">Open Full Report</button>
+          <button class="btn btn-secondary btn-sm copy-batch-email" type="button">📋 Copy Email</button>
+        </div>
+      `;
+      card.querySelector('.open-batch-btn').addEventListener('click', () => {
+        state.currentJob = res;
+        renderReportView(res);
+        switchTab('workspace');
+        switchSubtab('pdf');
+      });
+      card.querySelector('.copy-batch-email').addEventListener('click', async () => {
+        await navigator.clipboard.writeText(`Subject: ${r.clientEmail?.subject}\n\n${r.clientEmail?.body}`);
+        showToast(`Copied email for ${r.workOrderRef}!`);
+      });
+      list.appendChild(card);
+    });
+    return;
+  }
+
+  kpis.style.display = 'none';
+  if (!state.batchQueue.length) {
+    list.innerHTML = `<div class="card empty-state">Queue is empty. Drag &amp; drop work orders, job cards, or receipts above to clear your entire day's paperwork in one pass.</div>`;
+    return;
+  }
+
+  list.innerHTML = '';
+  state.batchQueue.forEach((q, i) => {
+    const card = document.createElement('div');
+    card.className = 'history-card';
+    card.innerHTML = `
+      <div>
+        <strong>#${i + 1} — ${escapeHtml(q.label || 'Queued Job')}</strong>
+        <div class="history-meta">🧾 ${(q.paperworkImages || []).length} paperwork image(s)</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button">Remove</button>
+    `;
+    card.querySelector('button').addEventListener('click', () => {
+      state.batchQueue.splice(i, 1);
+      renderBatchQueue();
+    });
+    list.appendChild(card);
+  });
+}
+
+async function runBatchProcessor() {
+  if (!state.batchQueue.length) return;
+  const btn = $('btn-run-batch');
+  btn.disabled = true;
+  btn.textContent = '⏳ Clearing Batch...';
+  try {
+    const res = await fetch('/api/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jobs: state.batchQueue,
+        profile: state.profile,
+        audience: state.audience,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Batch processing failed');
+    state.batchResults = [];
+    for (const item of data.results) {
+      const record = {
+        id: uid('job'),
+        createdAt: new Date().toISOString(),
+        sent: false,
+        share: null,
+        report: item.report,
+        sitePhotos: item.sitePhotos || [],
+        paperworkImages: item.paperworkImages || [],
+      };
+      await saveJobToVault(record);
+      state.batchResults.push(record);
+    }
+    state.batchQueue = [];
+    renderBatchQueue();
+    showToast(`🚀 Cleared ${state.batchResults.length} jobs & saved to Vault!`);
+  } catch (err) {
+    showToast(`Batch error: ${err.message}`);
+  } finally {
+    btn.disabled = state.batchQueue.length === 0;
+    btn.textContent = '🚀 Process Entire Batch';
+  }
+}
+
+function vaultKindMeta(kind) {
+  if (kind === 'customer_link') return { icon: '🔗', label: 'Customer Link', color: '#7dd3fc' };
+  if (kind === 'saved_link') return { icon: '🔗', label: 'Saved Link', color: '#7dd3fc' };
+  if (kind === 'saved_parts_list') return { icon: '🛒', label: 'Parts & Buy Links', color: '#38bdf8' };
+  if (kind === 'saved_photos') return { icon: '📸', label: 'Saved Photos', color: '#38bdf8' };
+  if (kind === 'saved_file') return { icon: '📎', label: 'Saved File', color: '#a78bfa' };
+  if (kind === 'saved_note') return { icon: '📝', label: 'Saved Note', color: '#fde68a' };
+  if (kind === 'cleaned_doc') return { icon: '✨', label: 'Cleaned Paperwork', color: '#a78bfa' };
+  if (kind === 'quote') return { icon: '💰', label: '3-Tier Quote', color: '#fbbf24' };
+  if (kind === 'runsheet') return { icon: '🚐', label: 'Run Sheet', color: '#7dd3fc' };
+  if (kind === 'takeoff') return { icon: '📐', label: 'Material Takeoff', color: '#6ee7b7' };
+  if (kind === 'customer_submission') return { icon: '📥', label: 'Customer Photos', color: '#fbbf24' };
+  if (kind === 'variation_link') return { icon: '✍️', label: 'Variation Link', color: '#c4b5fd' };
+  if (kind === 'invoice') return { icon: '🧾', label: 'Invoice', color: '#fbbf24' };
+  return { icon: '📄', label: 'Completed Job', color: '#6ee7b7' };
+}
+
+function openVaultJobInWorkspace(entry) {
+  if (!entry?.report) return;
+  const upsellImg = (entry.extraPhotos || []).find((p) => (p.tag || '').toLowerCase().includes('upgrade'));
+  const socialImg = (entry.extraPhotos || []).find((p) => (p.tag || '').toLowerCase().includes('marketing'));
+  const job = {
+    id: entry.id,
+    createdAt: entry.createdAt,
+    sent: Boolean(entry.sent || entry.status === 'Sent'),
+    share: entry.share || null,
+    report: entry.report,
+    sitePhotos: (entry.photos || []).map((p) => ({ ...p, dataUrl: p.url || p.dataUrl })),
+    paperworkImages: (entry.paperworkPhotos || []).map((p) => ({ ...p, dataUrl: p.url || p.dataUrl })),
+    upsellPreviewDataUrl: upsellImg?.url || '',
+    socialAdDataUrl: socialImg?.url || '',
+  };
+  state.currentJob = job;
+  renderReportView(job);
+  switchTab('workspace');
+  switchSubtab('pdf');
+  showToast(`Opened ${entry.ref || entry.title} from Vault`);
+}
+
+function renderVault() {
+  const container = $('vault-content');
+  if (!container) return;
+  const q = ($('vault-search')?.value || '').trim().toLowerCase();
+  const filter = state.vaultFilter || 'all';
+  renderVaultFoldersBar();
+  updateSidebarStats();
+
+  const matchesFolder = (item) => {
+    // Inside a specific folder: ONLY show items inside that folder
+    if (state.vaultFolderId !== 'all' && state.vaultFolderId !== 'unfiled') {
+      return item.folderId === state.vaultFolderId;
+    }
+    // At Vault root: if actively searching, search across all folders; otherwise ONLY show Unfiled items
+    // (anything put inside a folder stays hidden inside that folder until you open it!)
+    if (q) return true;
+    return !item.folderId;
+  };
+
+  const matchesSearch = (item) => {
+    if (!q) return true;
+    const hay = [
+      item.title,
+      item.ref,
+      item.clientName,
+      item.address,
+      item.summary,
+      item.status,
+      ...(item.sentLinks || []).map((l) => `${l.label} ${l.url}`),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(q);
+  };
+
+  const searched = state.vaultItems.filter((item) => matchesFolder(item) && matchesSearch(item));
+
+  // PHOTO VAULT VIEW: flat visual gallery of every saved photo across all past jobs & links
+  if (filter === 'photos') {
+    const allPhotos = [];
+    searched.forEach((item) => {
+      const group = [
+        ...(item.photos || []).map((p) => ({ ...p, category: p.tag || 'Site Photo' })),
+        ...(item.paperworkPhotos || []).map((p) => ({ ...p, category: 'Paperwork' })),
+        ...(item.extraPhotos || []).map((p) => ({ ...p, category: p.tag || 'Visual' })),
+      ];
+      group.forEach((p) => {
+        const src = photoSrc(p);
+        if (!src) return;
+        allPhotos.push({
+          src,
+          name: p.name || 'photo.jpg',
+          category: p.category,
+          jobTitle: item.title || 'Saved Job',
+          ref: item.ref || '',
+          date: item.dateCompleted || (item.createdAt || '').slice(0, 10),
+        });
+      });
+    });
+
+    if (!allPhotos.length) {
+      container.innerHTML = `<div class="card empty-state">No saved photos in your Vault yet. Photos from completed jobs, paperwork scans, customer links, and variations are automatically stored here.</div>`;
+      return;
+    }
+
+    container.innerHTML = `
+      <div class="vault-photo-gallery">
+        ${allPhotos
+          .map(
+            (p) => `
+          <div class="vault-photo-tile">
+            <a href="${escapeHtml(p.src)}" target="_blank" title="Open full size">
+              <img src="${escapeHtml(p.src)}" alt="${escapeHtml(p.name)}" loading="lazy" />
+            </a>
+            <div class="vault-photo-meta">
+              <div style="font-weight:700; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap" title="${escapeHtml(p.jobTitle)}">${escapeHtml(p.jobTitle)}</div>
+              <div style="margin-top:2px; display:flex; justify-content:space-between; align-items:center; gap:6px">
+                <span>${escapeHtml(p.category)} • ${escapeHtml(p.date)}</span>
+                <a href="${escapeHtml(p.src)}" download="${escapeHtml(p.name)}" style="color:#7dd3fc; font-weight:700; text-decoration:none">⬇️ Save</a>
+              </div>
+            </div>
+          </div>`
+          )
+          .join('')}
+      </div>
+    `;
+    return;
+  }
+
+  // LIST VIEWS: All / Completed Jobs / Invoices / Links / Files & Notes
+  const filtered = searched.filter((item) => {
+    if (filter === 'jobs') return item.kind === 'completed_job';
+    if (filter === 'invoices') return item.kind === 'invoice';
+    if (filter === 'links') return (item.sentLinks || []).length > 0 || item.kind === 'customer_link' || item.kind === 'saved_link' || item.kind === 'variation_link';
+    if (filter === 'files') return item.kind === 'saved_file' || item.kind === 'saved_note' || item.kind === 'cleaned_doc' || (item.files || []).length > 0;
+    return true;
+  });
+
+  if (!filtered.length) {
+    const activeFolderObj = state.vaultFolders.find((f) => f.id === state.vaultFolderId);
+    if (!activeFolderObj && !q && state.vaultFolders.length > 0 && state.vaultItems.length > 0) {
+      // Everything is neatly filed inside folders — don't clutter root with an empty-state box!
+      container.innerHTML = '';
+      return;
+    }
+    const emptyMsg = activeFolderObj
+      ? `Folder "${escapeHtml(activeFolderObj.name)}" is ready — drag & drop any file above, click 📤 Upload Any File, 📝 Add Note, or 🔗 Add Link to put items in here.`
+      : q
+        ? `No matching items found for "${escapeHtml(q)}".`
+        : 'No unfiled items. Click any folder above to open it, or create a folder and save jobs, invoices, files, and links into it.';
+    container.innerHTML = `<div class="card empty-state">${emptyMsg}</div>`;
+    return;
+  }
+
+  const listWrap = document.createElement('div');
+  listWrap.className = 'history-list';
+  if (state.vaultFolderId === 'all' && !q) {
+    const heading = document.createElement('div');
+    heading.style.cssText = 'font-size:11.5px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:2px; letter-spacing:0.06em';
+    heading.textContent = '📥 Unfiled Items (Not in a Folder Yet)';
+    listWrap.appendChild(heading);
+  }
+
+  filtered.forEach((item) => {
+    const km = vaultKindMeta(item.kind);
+    const allItemPhotos = [
+      ...(item.photos || []),
+      ...(item.paperworkPhotos || []),
+      ...(item.extraPhotos || []),
+    ].filter((p) => photoSrc(p));
+
+    const linksHtml = (item.sentLinks || []).length
+      ? `<div style="margin-top:10px; display:grid; gap:6px">
+          ${item.sentLinks
+            .map(
+              (lnk, li) => `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.28); border-radius:8px; padding:7px 10px; font-size:12px">
+              <div style="min-width:0; word-break:break-all">
+                <strong style="color:#7dd3fc">${escapeHtml(lnk.label || 'Sent Link')}:</strong>
+                <a href="${escapeHtml(lnk.url)}" target="_blank" style="color:#e2e8f0; margin-left:4px">${escapeHtml(lnk.url)}</a>
+              </div>
+              <div style="display:flex; gap:6px; flex-shrink:0">
+                <button class="btn btn-secondary btn-sm vault-copy-link" type="button" data-url="${escapeHtml(lnk.url)}">📋 Copy</button>
+                <a class="btn btn-ghost btn-sm" href="${escapeHtml(lnk.url)}" target="_blank">↗️ Open</a>
+              </div>
+            </div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+    const filesHtml = (item.files || []).length
+      ? `<div style="margin-top:10px; display:grid; gap:6px">
+          ${item.files
+            .map(
+              (f) => `
+            <div class="vault-file-pill">
+              <div style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">
+                <strong>📎 ${escapeHtml(f.name)}</strong>
+                ${f.size ? `<span style="color:var(--text-muted); margin-left:6px">(${fmtBytes(f.size)})</span>` : ''}
+              </div>
+              <div style="display:flex; gap:6px; flex-shrink:0">
+                <a class="btn btn-secondary btn-sm" href="${escapeHtml(f.url)}" target="_blank">↗️ Open</a>
+                <a class="btn btn-primary btn-sm" href="${escapeHtml(f.url)}" download="${escapeHtml(f.name)}">⬇️ Download</a>
+              </div>
+            </div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+    const photosHtml = allItemPhotos.length
+      ? `<div class="thumb-grid" style="margin-top:10px; grid-template-columns:repeat(auto-fill, minmax(90px, 1fr))">
+          ${allItemPhotos
+            .slice(0, 8)
+            .map(
+              (p) => `
+            <div class="thumb-card">
+              <a href="${escapeHtml(photoSrc(p))}" target="_blank" title="Open full photo">
+                <img src="${escapeHtml(photoSrc(p))}" alt="${escapeHtml(p.name || 'Photo')}" style="height:76px" loading="lazy" />
+              </a>
+              <div class="thumb-footer">
+                <span class="thumb-label">${escapeHtml(p.tag || p.name || 'Photo')}</span>
+                <a href="${escapeHtml(photoSrc(p))}" download="${escapeHtml(p.name || 'photo.jpg')}" style="color:#7dd3fc; font-size:11px; text-decoration:none" title="Download">⬇️</a>
+              </div>
+            </div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+    const currentFolderObj = state.vaultFolders.find((f) => f.id === item.folderId);
+    const folderBtnHtml = currentFolderObj
+      ? `<button class="btn btn-secondary btn-sm vault-move-folder-btn" type="button" title="Move to another folder">📁 ${escapeHtml(currentFolderObj.name)}</button>`
+      : `<button class="btn btn-purple btn-sm vault-move-folder-btn" type="button" title="Put this item into a folder">📁 Put in Folder</button>`;
+
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.padding = '15px 16px';
+    card.innerHTML = `
+      <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap">
+        <div style="min-width:0; flex:1">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+            <span class="step-tag" style="color:${km.color}">${km.icon} ${km.label}</span>
+            <strong style="font-size:15px">${escapeHtml(item.title || 'Saved Item')}</strong>
+            ${item.ref ? `<span class="step-tag">${escapeHtml(item.ref)}</span>` : ''}
+            ${item.status ? `<span style="font-size:11.5px; font-weight:700; color:#6ee7b7">● ${escapeHtml(item.status)}</span>` : ''}
+          </div>
+          <div class="history-meta" style="margin-top:5px">
+            ${item.clientName ? `👤 ${escapeHtml(item.clientName)} • ` : ''}${item.address ? `📍 ${escapeHtml(item.address)} • ` : ''}${item.amount ? `💰 ${escapeHtml(item.amount)} • ` : ''}📅 ${escapeHtml(item.dateCompleted || (item.createdAt || '').slice(0, 10))}${allItemPhotos.length ? ` • 📸 ${allItemPhotos.length} photo(s)` : ''}
+          </div>
+          ${item.summary ? `<div style="font-size:12.5px; color:var(--text-muted); margin-top:6px; line-height:1.45; white-space:pre-wrap">${escapeHtml(item.summary)}</div>` : ''}
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; flex-shrink:0">
+          ${folderBtnHtml}
+          ${item.kind === 'completed_job' && item.report ? '<button class="btn btn-primary btn-sm vault-open-btn" type="button">📄 Open Report</button>' : ''}
+          ${item.kind === 'cleaned_doc' && item.report ? '<button class="btn btn-primary btn-sm vault-open-clean-btn" type="button">✨ Open Cleaned Doc</button>' : ''}
+          ${item.kind === 'invoice' && item.report ? '<button class="btn btn-primary btn-sm vault-open-inv-btn" type="button">🧾 Open Invoice</button>' : ''}
+          ${item.kind === 'quote' && item.report ? '<button class="btn btn-primary btn-sm vault-open-quote-btn" type="button">💰 Open Quote</button>' : ''}
+          ${item.kind === 'takeoff' && item.report ? '<button class="btn btn-primary btn-sm vault-open-takeoff-btn" type="button">📐 Open Takeoff</button>' : ''}
+          ${item.kind === 'runsheet' && item.report ? '<button class="btn btn-primary btn-sm vault-open-runsheet-btn" type="button">🚐 Open Run Sheet</button>' : ''}
+          ${(item.kind === 'customer_submission' || item.kind === 'customer_link') && (allItemPhotos.length || (item.summary && !item.summary.startsWith('Waiting for customer'))) ? '<button class="btn btn-primary btn-sm vault-load-btn" type="button">🖥️ Load Into Report</button>' : ''}
+          ${allItemPhotos.length ? '<button class="btn btn-secondary btn-sm vault-dl-photos" type="button">💾 Save Photos</button>' : ''}
+          ${item.smsInvite ? '<button class="btn btn-secondary btn-sm vault-copy-sms" type="button">💬 Copy SMS</button>' : ''}
+          <button class="btn btn-danger btn-sm vault-del-btn" type="button">🗑️ Delete</button>
+        </div>
+      </div>
+      ${filesHtml}
+      ${linksHtml}
+      ${photosHtml}
+    `;
+
+    card.querySelector('.vault-move-folder-btn')?.addEventListener('click', async () => {
+      const picked = await chooseVaultFolder({
+        title: `📁 Put "${item.title || 'Item'}" in Folder`,
+        currentFolderId: item.folderId || '',
+      });
+      if (!picked) return;
+      const r = await fetch(`/api/vault/${encodeURIComponent(item.id)}/folder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folderId: picked.folderId }),
+      });
+      if (r.ok) {
+        item.folderId = picked.folderId;
+        renderVault();
+        showToast(`📁 Moved into "${picked.folderName}"!`);
+      }
+    });
+
+    card.querySelector('.vault-open-btn')?.addEventListener('click', () => openVaultJobInWorkspace(item));
+    card.querySelector('.vault-open-clean-btn')?.addEventListener('click', () => {
+      window.__sitesnapTools?.openSavedCleanDoc?.(item.report);
+    });
+    card.querySelector('.vault-open-inv-btn')?.addEventListener('click', () => {
+      window.__sitesnapTools?.openSavedInvoice?.(item.report);
+    });
+    card.querySelector('.vault-open-quote-btn')?.addEventListener('click', () => {
+      window.__sitesnapTools?.openSavedQuote?.(item.report);
+    });
+    card.querySelector('.vault-open-takeoff-btn')?.addEventListener('click', () => {
+      window.__sitesnapTools?.openSavedTakeoff?.(item.report);
+    });
+    card.querySelector('.vault-open-runsheet-btn')?.addEventListener('click', () => {
+      window.__sitesnapTools?.openSavedRunsheet?.(item.report);
+    });
+    card.querySelector('.vault-load-btn')?.addEventListener('click', () => {
+      state.sitePhotos = (item.photos || []).map((p) => ({ id: uid('sp'), name: p.name || 'customer.jpg', tag: 'Before', url: p.url, dataUrl: p.url }));
+      state.voiceNote = `Client: ${item.clientName || ''} at ${item.address || ''}. ${item.summary || ''}`.trim();
+      $('voice-note').value = state.voiceNote;
+      renderPhotoThumbs();
+      switchTab('workspace');
+      showToast('Loaded vaulted customer photos into Job Report!');
+    });
+    card.querySelector('.vault-dl-photos')?.addEventListener('click', () => {
+      allItemPhotos.forEach((p, idx) => {
+        setTimeout(() => {
+          const a = document.createElement('a');
+          a.href = photoSrc(p);
+          a.download = p.name || `vault-photo-${idx + 1}.jpg`;
+          a.click();
+        }, idx * 180);
+      });
+      showToast(`💾 Saving ${allItemPhotos.length} photo(s)...`);
+    });
+    card.querySelector('.vault-copy-sms')?.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(item.smsInvite);
+      showToast('Copied SMS invite!');
+    });
+    card.querySelectorAll('.vault-copy-link').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(b.dataset.url || '');
+        showToast('Link copied!');
+      });
+    });
+    card.querySelector('.vault-del-btn')?.addEventListener('click', async () => {
+      if (!confirm(`Permanently delete "${item.title || 'this item'}" from your Vault?`)) return;
+      const r = await fetch(`/api/vault/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+      if (r.ok) {
+        state.vaultItems = state.vaultItems.filter((x) => x.id !== item.id);
+        renderVault();
+        updateSidebarStats();
+        window.__sitesnapTools?.refreshCustomerLinks?.();
+        showToast('Deleted from Vault');
+      }
+    });
+
+    listWrap.appendChild(card);
+  });
+
+  container.innerHTML = '';
+  container.appendChild(listWrap);
+}
+
+function hydrateSettingsForm() {
+  const p = state.profile;
+  $('set-biz-name').value = p.businessName || '';
+  $('set-trade').value = p.tradeType || 'Plumbing & Gas';
+  $('set-tech-name').value = p.techName || '';
+  $('set-phone').value = p.phone || '';
+  $('set-email').value = p.email || '';
+  $('set-license').value = p.license || '';
+  if ($('set-payment-method')) $('set-payment-method').value = p.paymentMethod || 'both';
+  if ($('set-bank-acc-name')) $('set-bank-acc-name').value = p.bankAccountName || '';
+  if ($('set-bank-bsb')) $('set-bank-bsb').value = p.bankBsb || '';
+  if ($('set-bank-acc-num')) $('set-bank-acc-num').value = p.bankAccountNumber || '';
+  if ($('set-payid')) $('set-payid').value = p.payId || '';
+  $('set-review-url').value = p.googleReviewUrl || '';
+  $('set-markup').value = p.materialMarkupPct ?? 35;
+  $('set-hourly').value = p.hourlyRate ?? 125;
+  $('set-callout').value = p.calloutFee ?? 95;
+  $('set-color').value = p.accentColor || '#d97706';
+  if ($('set-remove-branding')) $('set-remove-branding').checked = Boolean(p.removeBranding);
+}
+
+async function init() {
+  annotator = createPhotoAnnotator({
+    modalEl: $('annotator-modal'),
+    canvasEl: $('annotator-canvas'),
+    onSave(bakedDataUrl) {
+      if (!state.annotatingTarget) return;
+      const { source, index } = state.annotatingTarget;
+      if (source === 'input' && state.sitePhotos[index]) {
+        state.sitePhotos[index].dataUrl = bakedDataUrl;
+        renderPhotoThumbs();
+      } else if (source === 'report' && state.currentJob?.sitePhotos?.[index]) {
+        state.currentJob.sitePhotos[index].dataUrl = bakedDataUrl;
+        saveJobToVault(state.currentJob);
+        renderReportView(state.currentJob);
+      }
+      showToast('🎯 Annotated photo saved into report & PDF!');
+    },
+  });
+
+  document.querySelectorAll('.tool-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('.tool-btn').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      annotator.setTool(b.dataset.tool);
+    });
+  });
+  $('ann-ai-auto').addEventListener('click', () => { annotator.applyAiCallout(); showToast('✨ Auto-callout placed!'); });
+  $('ann-undo').addEventListener('click', () => annotator.undo());
+  $('ann-reset').addEventListener('click', () => annotator.reset());
+  $('ann-save').addEventListener('click', () => annotator.save());
+  $('ann-close').addEventListener('click', () => annotator.close());
+
+  document.querySelectorAll('[data-tab]').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+  document.querySelectorAll('.subtab-btn[data-subtab]').forEach((btn) => btn.addEventListener('click', () => switchSubtab(btn.dataset.subtab)));
+  document.querySelectorAll('.mode-pill').forEach((btn) => btn.addEventListener('click', () => setMode(btn.dataset.mode)));
+  document.querySelectorAll('.audience-btn').forEach((btn) => btn.addEventListener('click', () => setAudience(btn.dataset.audience)));
+
+  $('clear-form-btn')?.addEventListener('click', () => {
+    state.paperworkImages = [];
+    state.sitePhotos = [];
+    state.voiceNote = '';
+    $('voice-note').value = '';
+    renderPaperworkThumbs();
+    renderPhotoThumbs();
+    switchTab('workspace');
+    showToast('Started new blank job');
+  });
+
+  $('btn-upload-paperwork').addEventListener('click', () => $('input-paperwork-file').click());
+  $('btn-upload-photo').addEventListener('click', () => $('input-photo-file').click());
+  $('input-paperwork-file').addEventListener('change', (e) => { handleImageFiles(e.target.files, 'paperwork'); e.target.value = ''; });
+  $('input-photo-file').addEventListener('change', (e) => { handleImageFiles(e.target.files, 'photos'); e.target.value = ''; });
+  setupDropzone($('paperwork-dropzone'), (f) => handleImageFiles(f, 'paperwork'));
+  setupDropzone($('photos-dropzone'), (f) => handleImageFiles(f, 'photos'));
+  window.addEventListener('paste', handleGlobalPaste);
+
+  attachLiveVoiceButton({
+    buttonEl: $('btn-mic'),
+    inputEl: $('voice-note'),
+    statusEl: $('mic-status'),
+    idleLabel: '🎤 Dictate',
+    showToast,
+    onTextChange: (txt) => { state.voiceNote = txt; },
+  });
+  $('voice-note').addEventListener('input', (e) => { state.voiceNote = e.target.value; });
+  $('btn-generate').addEventListener('click', generateReport);
+
+  $('btn-copilot-run').addEventListener('click', () => runCopilotRefine($('copilot-input').value));
+  $('copilot-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') runCopilotRefine($('copilot-input').value); });
+  document.querySelectorAll('.copilot-chip').forEach((c) => c.addEventListener('click', () => runCopilotRefine(c.dataset.refine)));
+
+  $('btn-publish-portal').addEventListener('click', publishLivePortal);
+  $('btn-refresh-receipt').addEventListener('click', refreshPortalReceipt);
+  $('btn-copy-portal').addEventListener('click', async () => {
+    if (!state.currentJob?.share?.url) return;
+    await navigator.clipboard.writeText(state.currentJob.share.url);
+    showToast('Live Portal URL copied!');
+  });
+
+  $('btn-save-job-folder')?.addEventListener('click', async () => {
+    if (!state.currentJob) return;
+    const existing = state.vaultItems.find((x) => x.id === state.currentJob.id);
+    const picked = await chooseVaultFolder({
+      title: '🔐 Save Job Report to Vault Folder',
+      currentFolderId: existing?.folderId || '',
+    });
+    if (!picked) return;
+    await saveJobToVault(state.currentJob, picked.folderId);
+    showToast(`🔐 Job Report saved into "${picked.folderName}"!`);
+  });
+  $('btn-print-pdf').addEventListener('click', () => { switchSubtab('pdf'); setTimeout(() => window.print(), 80); });
+  $('btn-download-html').addEventListener('click', downloadStandaloneReport);
+  $('btn-mark-sent').addEventListener('click', async () => {
+    if (!state.currentJob) return;
+    state.currentJob.sent = !state.currentJob.sent;
+    await saveJobToVault(state.currentJob);
+    $('btn-mark-sent').textContent = state.currentJob.sent ? '✅ Sent' : '✓ Sent';
+    showToast(state.currentJob.sent ? 'Marked Sent & updated Vault!' : 'Marked Draft');
+  });
+
+  $('btn-copy-csv').addEventListener('click', async () => {
+    await navigator.clipboard.writeText($('profit-csv-box').value);
+    showToast('Copied billing CSV lines!');
+  });
+  $('btn-download-csv').addEventListener('click', () => {
+    const ref = ($('pdf-ref').textContent || 'job').replace(/[^a-zA-Z0-9-_]/g, '_');
+    const blob = new Blob([$('profit-csv-box').value], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `AuraTradie-Billing-${ref}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Downloaded billing CSV!');
+  });
+
+  $('btn-send-report-gmail')?.addEventListener('click', async (e) => {
+    const to = $('email-to').value.trim();
+    const subject = $('email-subject').value.trim();
+    const text = $('email-body').value.trim();
+    if (!to) { showToast('Enter the client email address in the "To" box first.'); $('email-to').focus(); return; }
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = '📧 Sending...';
+    try {
+      const res = await fetch('/api/gmail/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to, subject, text }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
+      if (state.currentJob) {
+        state.currentJob.sent = true;
+        await saveJobToVault(state.currentJob);
+        $('btn-mark-sent').textContent = '✅ Sent';
+      }
+      showToast(`📧 Sent via Gmail (${data.from || 'connected account'})!`);
+    } catch (err) {
+      showToast(err.message);
+      if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '📧 Send via Gmail';
+    }
+  });
+  $('btn-copy-email').addEventListener('click', async () => {
+    await navigator.clipboard.writeText(`Subject: ${$('email-subject').value}\n\n${$('email-body').value}`);
+    showToast('Email copied!');
+  });
+  $('btn-copy-sms').addEventListener('click', async () => {
+    await navigator.clipboard.writeText($('sms-body').value);
+    showToast('Review message copied!');
+  });
+  ['email-to', 'email-subject', 'email-body'].forEach((id) => $(id).addEventListener('input', updateMailtoLink));
+
+  $('btn-nb3-upsell')?.addEventListener('click', (e) => generateVisualAsset('upsell_preview', e.currentTarget));
+  $('btn-nb3-logo')?.addEventListener('click', (e) => generateVisualAsset('logo', e.currentTarget));
+
+  $('vault-search')?.addEventListener('input', renderVault);
+  $('btn-create-folder')?.addEventListener('click', createVaultFolder);
+  $('vault-new-folder-name')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') createVaultFolder();
+  });
+  $('btn-vault-back-root')?.addEventListener('click', () => {
+    state.vaultFolderId = 'all';
+    renderVault();
+  });
+  $('btn-vault-rename-active')?.addEventListener('click', () => {
+    const f = state.vaultFolders.find((x) => x.id === state.vaultFolderId);
+    renameVaultFolder(f);
+  });
+  $('btn-vault-delete-active')?.addEventListener('click', () => {
+    const f = state.vaultFolders.find((x) => x.id === state.vaultFolderId);
+    deleteVaultFolder(f);
+  });
+  $('btn-vault-upload-any')?.addEventListener('click', () => $('vault-any-file-input')?.click());
+  $('vault-any-file-input')?.addEventListener('change', (e) => {
+    uploadAnyFilesToVault(e.target.files);
+    e.target.value = '';
+  });
+  if ($('vault-dropzone')) setupDropzone($('vault-dropzone'), uploadAnyFilesToVault);
+  $('btn-vault-toggle-note')?.addEventListener('click', () => {
+    const bar = $('vault-add-note-bar');
+    if (!bar) return;
+    const open = bar.style.display === 'none';
+    bar.style.display = open ? 'block' : 'none';
+    if ($('vault-add-link-bar')) $('vault-add-link-bar').style.display = 'none';
+    if (open) $('vault-note-title')?.focus();
+  });
+  $('btn-vault-save-note')?.addEventListener('click', saveDirectNoteToVault);
+  $('btn-vault-toggle-link')?.addEventListener('click', () => {
+    const bar = $('vault-add-link-bar');
+    if (!bar) return;
+    const open = bar.style.display === 'none';
+    bar.style.display = open ? 'block' : 'none';
+    if ($('vault-add-note-bar')) $('vault-add-note-bar').style.display = 'none';
+    if (open) $('vault-link-title')?.focus();
+  });
+  $('btn-vault-save-link')?.addEventListener('click', saveDirectLinkToVault);
+  $('vault-link-url')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') saveDirectLinkToVault();
+  });
+  $('btn-refresh-vault')?.addEventListener('click', async () => {
+    await fetchVault();
+    showToast('Job Vault refreshed');
+  });
+  document.querySelectorAll('#vault-filters [data-vfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.vaultFilter = btn.dataset.vfilter;
+      document.querySelectorAll('#vault-filters [data-vfilter]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderVault();
+    });
+  });
+
+  $('btn-save-settings').addEventListener('click', () => {
+    state.profile = {
+      ...state.profile,
+      businessName: $('set-biz-name').value.trim(),
+      tradeType: $('set-trade').value,
+      techName: $('set-tech-name').value.trim(),
+      phone: $('set-phone').value.trim(),
+      email: $('set-email').value.trim(),
+      license: $('set-license').value.trim(),
+      paymentMethod: $('set-payment-method')?.value || 'both',
+      bankAccountName: $('set-bank-acc-name')?.value.trim() || '',
+      bankBsb: $('set-bank-bsb')?.value.trim() || '',
+      bankAccountNumber: $('set-bank-acc-num')?.value.trim() || '',
+      payId: $('set-payid')?.value.trim() || '',
+      googleReviewUrl: $('set-review-url').value.trim(),
+      materialMarkupPct: Number($('set-markup').value || 35),
+      hourlyRate: Number($('set-hourly').value || 125),
+      calloutFee: Number($('set-callout').value || 95),
+      accentColor: $('set-color').value || '#d97706',
+      removeBranding: Boolean($('set-remove-branding')?.checked),
+    };
+    localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+    fetch('/api/auth/onboarding', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile: state.profile }),
+    }).catch(() => {});
+    if ($('in-business-name')) $('in-business-name').value = state.profile.businessName;
+    window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
+    window.__sitesnapTools?.refreshSupplierChips?.();
+    window.__tradieSnapSaas?.refreshHomeDashboard?.();
+    if (state.currentJob) renderReportView(state.currentJob);
+    showToast('Business profile & rates saved!');
+  });
+
+  $('btn-upload-logo').addEventListener('click', () => $('input-logo').click());
+  $('input-logo').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    state.profile.logoDataUrl = await compressImageFile(f, 320, 0.9);
+    localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+    if (state.currentJob) renderReportView(state.currentJob);
+    showToast('Logo uploaded!');
+    e.target.value = '';
+  });
+  $('btn-clear-logo').addEventListener('click', () => {
+    state.profile.logoDataUrl = '';
+    localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+    if (state.currentJob) renderReportView(state.currentJob);
+    showToast('Logo removed');
+  });
+
+  async function refreshConnectionStatus() {
+    try {
+      const res = await fetch('/api/connect/status');
+      const data = await res.json();
+      if (!res.ok || !data.ok) return;
+      const g = data.gmail || {};
+      const x = data.xero || {};
+      if ($('oauth-gmail-redir') && g.redirectUri) $('oauth-gmail-redir').textContent = g.redirectUri;
+      if ($('oauth-xero-redir') && x.redirectUri) $('oauth-xero-redir').textContent = x.redirectUri;
+
+      const gPill = $('conn-gmail-pill');
+      if (gPill) {
+        gPill.className = g.connected ? 'receipt-pill approved' : 'receipt-pill';
+        gPill.textContent = g.connected ? `✅ Connected` : g.configured ? 'Ready to Connect' : 'Needs OAuth Keys';
+      }
+      if ($('conn-gmail-meta')) {
+        $('conn-gmail-meta').textContent = g.connected
+          ? `Connected as ${g.email} — emails send straight from your Gmail.`
+          : 'Send branded PDF invoices, job reports & quotes directly from your Gmail account.';
+      }
+      if ($('btn-disconnect-gmail')) $('btn-disconnect-gmail').style.display = g.connected ? 'inline-flex' : 'none';
+      if ($('btn-connect-gmail')) $('btn-connect-gmail').textContent = g.connected ? '🔄 Reconnect Gmail' : '🔗 Connect Gmail';
+
+      const xPill = $('conn-xero-pill');
+      if (xPill) {
+        xPill.className = x.connected ? 'receipt-pill approved' : 'receipt-pill';
+        xPill.textContent = x.connected ? `✅ Connected` : x.configured ? 'Ready to Connect' : 'Needs OAuth Keys';
+      }
+      if ($('conn-xero-meta')) {
+        $('conn-xero-meta').textContent = x.connected
+          ? `Connected to ${x.orgName} — invoices push directly as Xero Draft Invoices.`
+          : 'Push invoices with exact line items & 10% AU GST straight into Xero as Draft Invoices.';
+      }
+      if ($('btn-disconnect-xero')) $('btn-disconnect-xero').style.display = x.connected ? 'inline-flex' : 'none';
+      if ($('btn-connect-xero')) $('btn-connect-xero').textContent = x.connected ? '🔄 Reconnect Xero' : '🔗 Connect Xero';
+    } catch { /* ignore */ }
+  }
+
+  $('btn-toggle-oauth-creds')?.addEventListener('click', () => {
+    const p = $('oauth-creds-panel');
+    if (p) p.style.display = p.style.display === 'none' ? 'block' : 'none';
+  });
+  $('btn-save-oauth-creds')?.addEventListener('click', async () => {
+    const res = await fetch('/api/connect/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        googleClientId: $('oauth-g-id')?.value.trim(),
+        googleClientSecret: $('oauth-g-sec')?.value.trim(),
+        xeroClientId: $('oauth-x-id')?.value.trim(),
+        xeroClientSecret: $('oauth-x-sec')?.value.trim(),
+      }),
+    });
+    if (res.ok) {
+      await refreshConnectionStatus();
+      showToast('🔑 OAuth credentials saved! Click Connect Gmail or Connect Xero now.');
+    }
+  });
+  $('btn-disconnect-gmail')?.addEventListener('click', async () => {
+    await fetch('/api/oauth/gmail/disconnect', { method: 'POST' });
+    await refreshConnectionStatus();
+    showToast('Disconnected Gmail');
+  });
+  $('btn-disconnect-xero')?.addEventListener('click', async () => {
+    await fetch('/api/oauth/xero/disconnect', { method: 'POST' });
+    await refreshConnectionStatus();
+    showToast('Disconnected Xero');
+  });
+
+  hydrateSettingsForm();
+  await refreshConnectionStatus();
+  const urlParams = new URLSearchParams(location.search);
+  const justConnected = urlParams.get('connected');
+  if (justConnected === 'gmail' || justConnected === 'xero') {
+    switchTab('settings');
+    showToast(`✅ Connected to ${justConnected === 'gmail' ? 'Gmail' : 'Xero'} successfully!`);
+    history.replaceState({}, '', '/');
+  }
+  await fetchVault();
+  if ($('batch-list')) renderBatchQueue();
+  window.__sitesnapTools = initTradeTools({
+    getAiConfig: () => ({}),
+    getProfile: () => state.profile,
+    getCurrentJob: () => state.currentJob,
+    setBusinessName(name) {
+      state.profile.businessName = name;
+      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+      if ($('set-biz-name')) $('set-biz-name').value = name;
+    },
+    compressImageFile,
+    showToast,
+    escapeHtml,
+    switchTab,
+    refreshVault: fetchVault,
+    chooseVaultFolder,
+    openVaultFolder(folderId) {
+      state.vaultFolderId = folderId || 'all';
+      state.vaultFilter = 'all';
+      document.querySelectorAll('#vault-filters [data-vfilter]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.vfilter === 'all');
+      });
+      switchTab('vault');
+      fetchVault();
+    },
+    openCalendarDate(isoDate) {
+      window.__sitesnapCalendar?.openOnDate?.(isoDate);
+    },
+    refreshCalendar() {
+      window.__sitesnapCalendar?.refreshCalendar?.();
+    },
+    loadIntoJobReport({ photos = [], note = '' }) {
+      state.sitePhotos = photos.map((p) => ({ id: uid('sp'), name: p.name, tag: p.tag || 'Before', dataUrl: p.dataUrl || p.url }));
+      state.voiceNote = note;
+      $('voice-note').value = note;
+      renderPhotoThumbs();
+    },
+  });
+
+  window.__sitesnapCalendar = initSmartCalendar({
+    getProfile: () => state.profile,
+    compressImageFile,
+    showToast,
+    escapeHtml,
+    switchTab,
+    chooseVaultFolder,
+    refreshVault: fetchVault,
+    loadIntoJobReport({ photos = [], note = '' }) {
+      state.sitePhotos = photos;
+      state.voiceNote = note;
+      $('voice-note').value = note;
+      renderPhotoThumbs();
+    },
+    openInvoiceFromJob(ev) {
+      window.__sitesnapTools?.openInvoiceFromCalendar?.(ev);
+    },
+  });
+
+  window.__tradieSnapSaas = initSaasPlatform({
+    $,
+    getProfile: () => state.profile,
+    applyProfilePatch(patch) {
+      state.profile = { ...state.profile, ...patch };
+      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+      hydrateSettingsForm();
+      if ($('in-business-name') && state.profile.businessName) {
+        $('in-business-name').value = state.profile.businessName;
+      }
+      window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
+      window.__sitesnapTools?.refreshSupplierChips?.();
+    },
+    switchTab,
+    showToast,
+    escapeHtml,
+    refreshVault: fetchVault,
+    refreshCalendar: () => window.__sitesnapCalendar?.refreshCalendar?.(),
+    refreshConnectionStatus,
+    openInvoiceFromJob(ev) {
+      window.__sitesnapTools?.openInvoiceFromCalendar?.(ev);
+    },
+  });
+}
+
+init();

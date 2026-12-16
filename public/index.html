@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f59e0b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AuraTradie" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <title>AuraTradie — Australian Trade Office Suite</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="mobile-drawer-backdrop" id="mobile-drawer-backdrop"></div>
+  <div class="desktop-shell">
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">⚡</div>
+        <div>
+          <div class="brand-name">AuraTradie</div>
+          <div class="brand-sub">auratradie.com</div>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Workspace Navigation">
+        <div class="nav-group-label">Daily</div>
+        <button class="nav-btn active" type="button" data-tab="home"><span>🏠 Today</span></button>
+        <button class="nav-btn" type="button" data-tab="agent"><span>🤖 AI Assistant</span></button>
+        <button class="nav-btn" type="button" data-tab="calendar">
+          <span>📅 Calendar</span>
+          <span class="nav-badge" id="cal-today-badge" style="display:none">0</span>
+        </button>
+        <button class="nav-btn" type="button" data-tab="intake">
+          <span>🔗 Customer Links</span>
+          <span class="nav-badge" id="leads-badge" style="display:none">0</span>
+        </button>
+        <button class="nav-btn" type="button" data-tab="invoices"><span>💰 Quotes &amp; Invoices</span></button>
+
+        <div class="nav-group-label">Vault &amp; Office</div>
+        <button class="nav-btn" type="button" data-tab="vault">
+          <span>🔐 Job Vault</span>
+          <span class="nav-badge" id="vault-badge" style="display:none">0</span>
+        </button>
+        <button class="nav-btn" type="button" data-tab="settings"><span>⚙️ Business Profile</span></button>
+      </nav>
+
+      <div class="sidebar-plan-box web-only-billing" id="sidebar-plan-box"></div>
+
+      <div class="sidebar-stats">
+        <div class="stat-row"><span>Vaulted Jobs</span><strong id="stat-jobs">0</strong></div>
+        <div class="stat-row"><span>Time Saved</span><strong id="stat-hours">0.0 hrs</strong></div>
+        <div class="stat-row"><span>Parts Caught</span><strong class="money" id="stat-recovered">$0.00</strong></div>
+      </div>
+    </aside>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="main-area">
+      <header class="topbar">
+        <div style="display:flex; align-items:center; gap:10px; min-width:0">
+          <button class="mobile-menu-btn" type="button" id="btn-mobile-menu" aria-label="Open menu">☰</button>
+          <div class="topbar-title" id="topbar-title">Command Home</div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-secondary btn-sm" type="button" id="btn-install-pwa" style="display:none">📲 Install App</button>
+          <button class="plan-pill trial-plan web-only-billing" type="button" id="btn-plan-pill">⚡ Trial · 14d left</button>
+          <button class="btn btn-secondary btn-sm" type="button" id="btn-account-pill">👤 Sign Up / Login</button>
+          <button class="btn btn-primary btn-sm hide-mobile" type="button" data-tab="agent">🤖 AI Assistant</button>
+          <button class="btn btn-purple btn-sm hide-mobile" type="button" data-tab="intake">🔗 Customer Link</button>
+          <button class="btn btn-secondary btn-sm hide-mobile" type="button" data-tab="cleaner">📷 Snap Paperwork</button>
+        </div>
+      </header>
+
+      <main class="content-wrap">
+        <!-- TAB HOME: 9-FIGURE COMMAND CENTER DASHBOARD -->
+        <section id="tab-home" class="tab-panel active">
+          <div class="home-hero">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap">
+              <div>
+                <div id="home-date-sub" style="font-size:12px; font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:0.06em">Today</div>
+                <h1 id="home-greeting" style="margin:4px 0 6px; font-size:24px; letter-spacing:-0.02em">Welcome to AuraTradie</h1>
+                <p style="margin:0; font-size:13px; color:var(--text-muted)">Run your whole trade business from your phone or desk — speak commands, snap messy paperwork, send branded links, and invoice in 15 seconds.</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" type="button" id="btn-home-60sec">⚡ 60-Sec Setup</button>
+            </div>
+
+            <div class="home-ai-bar">
+              <input id="home-ai-input" class="field-input" style="flex:1; min-width:220px" placeholder='Tell AI to do anything... e.g. "Create an invoice for Sarah for 2 hrs + $110 mixer tap and save to Sarah folder"' />
+              <button class="btn btn-primary" type="button" id="btn-home-ai-go">⚡ Run with AI</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" style="margin-top:14px">
+            <div class="kpi-card" style="cursor:pointer" data-tab="calendar">
+              <div class="kpi-label">📅 Today's Jobs</div>
+              <div class="kpi-val" id="kpi-home-today">0</div>
+            </div>
+            <div class="kpi-card" style="cursor:pointer" data-tab="intake">
+              <div class="kpi-label">🔗 Open Photo Leads</div>
+              <div class="kpi-val" id="kpi-home-leads">0</div>
+            </div>
+            <div class="kpi-card" style="cursor:pointer" data-tab="vault">
+              <div class="kpi-label">🔐 Permanent Job Vault</div>
+              <div class="kpi-val" id="kpi-home-vault">0</div>
+            </div>
+            <div class="kpi-card" style="cursor:pointer" data-tab="workspace">
+              <div class="kpi-label">💰 Time &amp; Profit Saved</div>
+              <div class="kpi-val money" id="kpi-home-saved">0 hrs</div>
+            </div>
+          </div>
+
+          <!-- QUICK ACTION LAUNCHPAD (THUMB-FRIENDLY ON MOBILE & DESKTOP) -->
+          <div class="quick-launch-grid" style="margin-top:14px">
+            <button class="launch-tile" type="button" data-tab="agent">
+              <span class="launch-ico">🤖</span>
+              <strong>AI Assistant</strong>
+              <small>Speak &amp; automate jobs</small>
+            </button>
+            <button class="launch-tile" type="button" data-tab="cleaner">
+              <span class="launch-ico">📸</span>
+              <strong>Clean Paperwork</strong>
+              <small>Snap messy notes</small>
+            </button>
+            <button class="launch-tile" type="button" data-tab="intake">
+              <span class="launch-ico">🔗</span>
+              <strong>Customer Link</strong>
+              <small>Get client photos</small>
+            </button>
+            <button class="launch-tile" type="button" data-tab="invoices">
+              <span class="launch-ico">🧾</span>
+              <strong>New Invoice</strong>
+              <small>PDF + Xero + Gmail</small>
+            </button>
+            <button class="launch-tile" type="button" data-tab="calendar">
+              <span class="launch-ico">📅</span>
+              <strong>Smart Calendar</strong>
+              <small>Dispatch &amp; routes</small>
+            </button>
+            <button class="launch-tile" type="button" data-tab="vault">
+              <span class="launch-ico">🔐</span>
+              <strong>Job Vault</strong>
+              <small>Folders &amp; files</small>
+            </button>
+          </div>
+
+          <!-- 60-SECOND SETUP PROGRESS CARD -->
+          <div class="card" id="home-setup-card" style="margin-top:14px; border-color:rgba(245,158,11,0.42)">
+            <div class="card-header" style="margin-bottom:8px">
+              <div>
+                <h2 class="card-title">🚀 60-Second Launch Checklist</h2>
+                <p class="card-desc">Finish these quick steps so every customer link, PDF invoice, and AI command carries your brand automatically.</p>
+              </div>
+            </div>
+            <div class="setup-check-list" id="home-setup-list"></div>
+          </div>
+
+          <!-- LIVE TODAY RUN + RECENT VAULT -->
+          <div class="home-two-col" style="margin-top:14px">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">📅 Today's Run &amp; Next Up</h2>
+                <button class="btn btn-secondary btn-sm" type="button" data-tab="calendar">Open Calendar</button>
+              </div>
+              <div id="home-today-jobs"></div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">🔐 Recent Vault Activity</h2>
+                <button class="btn btn-secondary btn-sm" type="button" data-tab="vault">Open Vault</button>
+              </div>
+              <div id="home-recent-activity"></div>
+            </div>
+          </div>
+        </section>
+        <!-- TAB 0: SUPER-ADVANCED AUTONOMOUS AI TRADE ASSISTANT -->
+        <section id="tab-agent" class="tab-panel">
+          <div class="agent-shell">
+            <div class="card" style="padding:14px 16px">
+              <div class="card-header" style="margin-bottom:8px">
+                <div>
+                  <h2 class="card-title">🤖 Autonomous AI Trade Assistant</h2>
+                  <p class="card-desc">Tell it anything in plain English (or attach messy paperwork/photos) — it chains real actions automatically: creates folders, builds invoices, quotes, customer links, cleans paperwork, finds AU suppliers, and files everything into your Vault.</p>
+                </div>
+                <button class="btn btn-ghost btn-sm" type="button" id="btn-agent-clear">Clear Chat</button>
+              </div>
+              <div class="copilot-chips" id="agent-quick-prompts">
+                <button class="copilot-chip" type="button" data-agent-prompt="Create an invoice for Sarah at 14 King St Norwood for replacing a leaking kitchen mixer tap (2 hrs labour + $110 tap), create a folder called Sarah Norwood, and save the invoice into that folder">🧾 Invoice + Create Folder + Save Inside</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="Create a customer photo link for Mark, create a folder called Mark Quote, and save the link into that folder">🔗 Customer Link + Folder</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="Find Australian supplier parts & links for a 20mm hot water tempering valve and flexi hoses, create a folder called Hot Water Parts, and save the list there">🛒 Find Parts + Save to Folder</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="Clean this messy paperwork photo, create a folder for the client, and save the cleaned document inside">✨ Clean Paperwork + File It</button>
+              </div>
+            </div>
+
+            <div class="agent-chat-feed" id="agent-chat-feed">
+              <div class="agent-msg assistant">
+                <div class="agent-msg-role">🤖 AuraTradie AI Assistant</div>
+                <div class="agent-msg-body">Tell me whatever you need done — for example: <em>"Create an invoice for Dave at 8 Park Rd for 3 hours electrical work + $140 Clipsal parts, make a folder called Dave Park Rd, and save the invoice inside it."</em><br/><br/>I'll build it, create the folder, file everything automatically, and hand you 1-click buttons to open or download it.</div>
+              </div>
+            </div>
+
+            <div class="card agent-composer">
+              <div class="thumb-grid" id="agent-thumbs" style="margin-top:0; margin-bottom:8px"></div>
+              <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap">
+                <textarea id="agent-input" class="field-textarea" style="flex:1; min-width:260px; min-height:58px" placeholder="Tell the AI what to do... (Shift+Enter for new line, Enter to run)"></textarea>
+                <div style="display:flex; gap:6px; flex-wrap:wrap">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btn-cam-agent" title="Take photo with phone camera">📷 Camera</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btn-agent-photo" title="Attach paperwork or site photos">📁 Photo</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btn-agent-mic" title="Speak your command">🎤 Speak</button>
+                  <button class="btn btn-primary" type="button" id="btn-agent-send">⚡ Send</button>
+                  <input type="file" accept="image/*" capture="environment" id="input-cam-agent" class="hidden-input" />
+                  <input type="file" accept="image/*" multiple id="agent-file-input" class="hidden-input" />
+                </div>
+              </div>
+              <div id="agent-mic-status" style="font-size:11.5px; color:var(--text-muted); margin-top:6px">Click 🎤 Speak and talk — words write live as you talk. Nothing sends until you click Send.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 0B: SUPER-ADVANCED SMART JOB CALENDAR & AI DISPATCH -->
+        <section id="tab-calendar" class="tab-panel">
+          <!-- AI Quick Schedule Bar -->
+          <div class="card" style="margin-bottom:14px; border-color:rgba(139,92,246,0.45)">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px">
+              <strong style="font-size:13.5px">✨ AI Smart Scheduler — Speak, Type, or Drop a Client Text Screenshot</strong>
+              <span id="cal-ai-status" style="font-size:11.5px; color:var(--text-muted)">Auto-detects dates, suburbs, parts, gate codes &amp; crew clashes</span>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+              <input type="text" id="cal-ai-input" class="field-input" style="flex:1; min-width:260px" placeholder='e.g. "Book Sarah at 14 King St Norwood tomorrow 9am for 2 hrs, leaking mixer tap, Van 1, $380, gate 4821"' />
+              <button class="btn btn-secondary btn-sm" type="button" id="btn-cal-ai-photo" title="Drop screenshot of SMS or work order">📸 Screenshot</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="btn-cal-ai-mic" title="Speak booking">🎤 Speak</button>
+              <button class="btn btn-primary btn-sm" type="button" id="btn-cal-ai-run">⚡ AI Book Job</button>
+              <input type="file" accept="image/*" multiple id="cal-ai-file" class="hidden-input" />
+            </div>
+            <div class="thumb-grid" id="cal-ai-thumbs" style="margin-top:6px"></div>
+            <div id="cal-clash-banner" style="margin-top:8px"></div>
+          </div>
+
+          <!-- Calendar Controls & View Switcher -->
+          <div class="card" style="margin-bottom:14px; padding:12px 15px">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap">
+                <button class="btn btn-secondary btn-sm" type="button" id="cal-prev">◀</button>
+                <button class="btn btn-secondary btn-sm" type="button" id="cal-today">Today</button>
+                <button class="btn btn-secondary btn-sm" type="button" id="cal-next">▶</button>
+                <strong id="cal-period-label" style="font-size:16px; margin-left:6px">December 2026</strong>
+              </div>
+
+              <div class="subtabs" id="cal-view-tabs">
+                <button class="subtab-btn active" type="button" data-calview="month">📆 Month</button>
+                <button class="subtab-btn" type="button" data-calview="week">📋 Week Board</button>
+                <button class="subtab-btn" type="button" data-calview="day">☀️ Day Run</button>
+              </div>
+
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap">
+                <select id="cal-crew-filter" class="field-select" style="width:auto; padding:6px 10px; font-size:12px">
+                  <option value="all">🚐 All Crews</option>
+                </select>
+                <select id="cal-status-filter" class="field-select" style="width:auto; padding:6px 10px; font-size:12px">
+                  <option value="all">All Statuses</option>
+                  <option value="booked">🔵 Booked</option>
+                  <option value="urgent">🔴 Urgent</option>
+                  <option value="in_progress">🟠 On Site</option>
+                  <option value="quoted">🟡 Quoted</option>
+                  <option value="completed">🟢 Completed</option>
+                </select>
+                <button class="btn btn-purple btn-sm" type="button" id="btn-cal-optimize">🚗 AI Optimize Day</button>
+                <button class="btn btn-secondary btn-sm" type="button" id="btn-cal-export-ics">⬇️ .ics</button>
+                <button class="btn btn-primary btn-sm" type="button" id="btn-cal-new">➕ New Job</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI Summary Strip -->
+          <div class="kpi-grid" id="cal-kpis" style="margin-bottom:14px"></div>
+
+          <!-- AI Route Optimization Result Box -->
+          <div id="cal-opt-box" style="display:none; margin-bottom:14px"></div>
+
+          <!-- Main Calendar View Stage -->
+          <div id="cal-stage"></div>
+        </section>
+
+        <!-- TAB 1: JOB COMPLETION REPORT (Inside Vault & Paperwork) -->
+        <section id="tab-workspace" class="tab-panel">
+          <div class="subtabs" style="margin-bottom:14px; width:fit-content">
+            <button class="subtab-btn" type="button" data-tab="vault">🔐 Folders &amp; Files</button>
+            <button class="subtab-btn" type="button" data-tab="cleaner">📸 Clean Paperwork</button>
+            <button class="subtab-btn active" type="button" data-tab="workspace">📋 Job Report</button>
+          </div>
+          <div class="workspace-split">
+            <div class="pane-stack">
+              <div class="card" style="padding:12px 14px">
+                <div style="font-size:11px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:7px">Report Tone</div>
+                <div class="audience-row" role="radiogroup">
+                  <button class="audience-btn active" type="button" data-audience="property_manager">🏢 PM / Strata</button>
+                  <button class="audience-btn" type="button" data-audience="homeowner">🏠 Homeowner</button>
+                  <button class="audience-btn" type="button" data-audience="commercial">🏗️ Commercial</button>
+                </div>
+              </div>
+
+              <div class="mode-pills" role="radiogroup">
+                <button class="mode-pill active" type="button" data-mode="all_in_one">
+                  <strong>All-in-One</strong>
+                  <small>Paperwork + Photos</small>
+                </button>
+                <button class="mode-pill" type="button" data-mode="paperwork_only">
+                  <strong>Paperwork Only</strong>
+                  <small>Receipts &amp; Notes</small>
+                </button>
+                <button class="mode-pill" type="button" data-mode="job_report">
+                  <strong>Photos Only</strong>
+                  <small>Before &amp; After</small>
+                </button>
+              </div>
+
+              <div class="card" id="card-paperwork">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title"><span class="step-tag">1</span> Paperwork &amp; Receipts</h2>
+                    <p class="card-desc">Work orders, handwritten cards, or supplier dockets. Supports Ctrl+V.</p>
+                  </div>
+                </div>
+                <div class="upload-zone" id="paperwork-dropzone">
+                  <div style="font-weight:700; font-size:13px">Drop paperwork images or paste (Ctrl+V)</div>
+                  <div class="upload-actions">
+                    <button class="btn btn-primary btn-sm" type="button" id="btn-cam-paperwork">📷 Snap Photo</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="btn-upload-paperwork">📁 Add Paperwork</button>
+                  </div>
+                  <input type="file" accept="image/*" capture="environment" id="input-cam-paperwork" class="hidden-input" />
+                  <input type="file" accept="image/*" multiple id="input-paperwork-file" class="hidden-input" />
+                </div>
+                <div class="thumb-grid" id="paperwork-thumbs"></div>
+              </div>
+
+              <div class="card" id="card-photos">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title"><span class="step-tag">2</span> Site Photos</h2>
+                    <p class="card-desc">Before &amp; After photos. Tap Markup to add arrows or blur.</p>
+                  </div>
+                </div>
+                <div class="upload-zone" id="photos-dropzone">
+                  <div style="font-weight:700; font-size:13px">Drop job-site photos here</div>
+                  <div class="upload-actions">
+                    <button class="btn btn-primary btn-sm" type="button" id="btn-cam-photos">📷 Take Site Photo</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="btn-upload-photo">🖼️ Add Photos</button>
+                  </div>
+                  <input type="file" accept="image/*" capture="environment" id="input-cam-photos" class="hidden-input" />
+                  <input type="file" accept="image/*" multiple id="input-photo-file" class="hidden-input" />
+                </div>
+                <div class="thumb-grid" id="photo-thumbs"></div>
+              </div>
+
+              <div class="card" id="card-voice">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title"><span class="step-tag">3</span> Quick Note <span style="font-size:11px; font-weight:500; color:var(--text-muted)">(Optional)</span></h2>
+                  </div>
+                  <button class="mic-btn" type="button" id="btn-mic">🎤 Dictate</button>
+                </div>
+                <span id="mic-status" style="display:block; font-size:11.5px; color:var(--text-muted); margin-bottom:6px">Leave blank if everything is on the paperwork</span>
+                <textarea id="voice-note" class="field-textarea" placeholder="Optional extra details, parts used, or follow-up notes..."></textarea>
+
+                <div style="margin-top:12px">
+                  <button class="btn btn-primary btn-lg" type="button" id="btn-generate">⚡ Generate Report &amp; Save to Vault</button>
+                  <div class="progress-box" id="progress-box">
+                    <div style="font-weight:800; font-size:12.5px">Processing job...</div>
+                    <div class="progress-steps">
+                      <div class="progress-step" id="ps-1">○ Reading paperwork &amp; receipts</div>
+                      <div class="progress-step" id="ps-2">○ Labeling site photos</div>
+                      <div class="progress-step" id="ps-3">○ Auditing parts &amp; margins</div>
+                      <div class="progress-step" id="ps-4">○ Building PDF, email &amp; care guide</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- RIGHT PANE: OUTPUT -->
+            <div class="output-pane">
+              <div id="report-empty" class="card empty-state">
+                <div style="font-size:40px; margin-bottom:8px">📄</div>
+                <h2 style="margin:0 0 6px; color:var(--text); font-size:18px">Ready for Your Next Job</h2>
+                <p style="margin:0 auto; max-width:380px; font-size:13px">
+                  Drop paperwork or site photos on the left and click <strong>Generate Report</strong>. Every completed job and its photos auto-save to your <strong>Job Vault</strong>.
+                </p>
+              </div>
+
+              <div id="report-ready" style="display:none">
+                <div class="agent-trace-bar no-print">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px">
+                    <strong style="font-size:12px; text-transform:uppercase; color:#ddd6fe">✨ Job Summary Highlights</strong>
+                    <span style="font-size:11.5px; color:#6ee7b7; font-weight:700">🔐 Saved in Vault</span>
+                  </div>
+                  <div class="agent-trace-grid" id="agent-trace-grid"></div>
+                </div>
+
+                <div class="share-strip no-print">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                    <strong>🔗 Client Portal:</strong>
+                    <span id="share-link-display" style="color:var(--text-muted)">Publish a shareable Before/After link</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap">
+                    <span class="receipt-pill" id="receipt-pill" style="display:none">👁️ 0 views</span>
+                    <button class="btn btn-purple btn-sm" type="button" id="btn-publish-portal">🚀 Publish Link</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="btn-copy-portal" style="display:none">📋 Copy</button>
+                    <a class="btn btn-secondary btn-sm" id="btn-open-portal" href="#" target="_blank" style="display:none">↗️ Open</a>
+                    <button class="btn btn-ghost btn-sm" type="button" id="btn-refresh-receipt" style="display:none">🔄 Views</button>
+                  </div>
+                </div>
+
+                <div class="copilot-bar no-print">
+                  <div class="copilot-input-row">
+                    <input type="text" id="copilot-input" class="field-input" placeholder='Quick edit (e.g. "Add $95 after-hours fee", "Make tone friendlier")' />
+                    <button class="btn btn-primary btn-sm" type="button" id="btn-copilot-run">✨ Update</button>
+                  </div>
+                  <div class="copilot-chips">
+                    <button class="copilot-chip" type="button" data-refine="Rewrite report summary and client email in a warm, simple Homeowner Friendly tone">🏠 Homeowner</button>
+                    <button class="copilot-chip" type="button" data-refine="Rewrite report summary and client email in a crisp Property Manager / Strata close-out tone">🏢 PM / Strata</button>
+                    <button class="copilot-chip" type="button" data-refine="Rewrite report summary and client email in a formal Commercial Builder Handover tone">🏗️ Commercial</button>
+                    <button class="copilot-chip" type="button" data-refine="Make the client email tighter and add a firm polite 7-day invoice settlement reminder">💸 7-Day Payment Note</button>
+                    <button class="copilot-chip" type="button" data-refine="Add a $95 After-Hours Priority Fee line item to materialsUsed and update the email">➕ $95 Priority Fee</button>
+                  </div>
+                </div>
+
+                <div class="output-toolbar no-print">
+                  <div class="subtabs" role="tablist">
+                    <button class="subtab-btn active" type="button" data-subtab="pdf">📄 PDF Report</button>
+                    <button class="subtab-btn" type="button" data-subtab="profit">💰 Profit &amp; Parts</button>
+                    <button class="subtab-btn" type="button" data-subtab="email">✉️ Email</button>
+                    <button class="subtab-btn" type="button" data-subtab="sms">⭐ Review SMS</button>
+                    <button class="subtab-btn" type="button" data-subtab="paperwork">🧾 Paperwork</button>
+                  </div>
+                  <div style="display:flex; flex-wrap:wrap; gap:6px">
+                    <button class="btn btn-purple btn-sm" type="button" id="btn-save-job-folder">🔐 Save to Folder</button>
+                    <button class="btn btn-success btn-sm" type="button" id="btn-print-pdf">🖨️ Save PDF</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="btn-download-html">⬇️ HTML</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="btn-mark-sent">✓ Sent</button>
+                  </div>
+                </div>
+
+                <!-- SUBPANEL 1: BRANDED A4 PDF -->
+                <div id="subpanel-pdf" class="subpanel active">
+                  <article class="report-sheet" id="report-sheet">
+                    <div class="report-banner" id="pdf-banner">
+                      <div class="report-biz-wrap">
+                        <img id="pdf-logo" class="report-logo" alt="Logo" style="display:none" />
+                        <div>
+                          <div class="report-biz-name" id="pdf-biz-name">—</div>
+                          <div class="report-biz-meta" id="pdf-biz-meta">—</div>
+                        </div>
+                      </div>
+                      <div class="report-doc-tag">
+                        <div class="doc-type">Job Completion Report</div>
+                        <div class="doc-ref editable" contenteditable="true" id="pdf-ref">—</div>
+                        <div class="doc-status" id="pdf-status">Completed</div>
+                      </div>
+                    </div>
+
+                    <div class="report-body">
+                      <h2 class="report-job-title editable" contenteditable="true" id="pdf-title">Job Title</h2>
+
+                      <div class="meta-grid">
+                        <div class="meta-item"><label>Property Address</label><div class="editable" contenteditable="true" id="pdf-address">—</div></div>
+                        <div class="meta-item"><label>Client / Agency</label><div class="editable" contenteditable="true" id="pdf-client">—</div></div>
+                        <div class="meta-item"><label>Date Completed</label><div class="editable" contenteditable="true" id="pdf-date">—</div></div>
+                        <div class="meta-item"><label>Technician</label><div class="editable" contenteditable="true" id="pdf-tech">—</div></div>
+                      </div>
+
+                      <div class="report-section">
+                        <h3>Executive Summary</h3>
+                        <p class="editable" contenteditable="true" id="pdf-summary"></p>
+                      </div>
+
+                      <div class="report-section">
+                        <h3>Issue Found</h3>
+                        <p class="editable" contenteditable="true" id="pdf-issue"></p>
+                      </div>
+
+                      <div class="report-section">
+                        <h3>Work Completed</h3>
+                        <ul class="report-list" id="pdf-work-list"></ul>
+                      </div>
+
+                      <div class="report-section" id="pdf-materials-section">
+                        <h3>Materials &amp; Parts</h3>
+                        <table class="materials-table">
+                          <thead><tr><th>Description</th><th style="width:75px">Qty</th><th style="width:150px">Source</th><th style="width:85px">Price</th></tr></thead>
+                          <tbody id="pdf-materials-body"></tbody>
+                        </table>
+                      </div>
+
+                      <div class="report-section">
+                        <h3>Testing &amp; Handover</h3>
+                        <ul class="report-list" id="pdf-testing-list"></ul>
+                      </div>
+
+                      <div class="report-section" id="pdf-care-section" style="display:none">
+                        <h3>Customer Care &amp; Operation Guide</h3>
+                        <ul class="report-list" id="pdf-care-list"></ul>
+                      </div>
+
+                      <div class="report-section" id="pdf-upsell-section" style="display:none">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px">
+                          <h3 style="margin:0; flex:1">Optional Recommended Extra Work</h3>
+                          <button class="btn btn-purple btn-sm no-print" type="button" id="btn-nb3-upsell">✨ Preview Upgrade Visual</button>
+                        </div>
+                        <div class="upsell-pdf-box">
+                          <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap">
+                            <strong class="editable" contenteditable="true" id="pdf-upsell-title"></strong>
+                            <strong style="color:#b45309" class="editable" contenteditable="true" id="pdf-upsell-price"></strong>
+                          </div>
+                          <p class="editable" contenteditable="true" id="pdf-upsell-reason" style="margin:6px 0"></p>
+                          <p style="font-size:12.5px; color:#92400e"><strong class="editable" contenteditable="true" id="pdf-upsell-reply"></strong></p>
+                          <div id="pdf-upsell-preview-wrap" style="display:none; margin-top:10px">
+                            <img id="pdf-upsell-preview-img" alt="Upgrade Preview" style="width:100%; max-height:260px; object-fit:cover; border-radius:8px; border:1px solid #f59e0b; display:block" />
+                            <div style="font-size:11px; color:#92400e; margin-top:4px; font-style:italic">Illustrative upgrade preview — final fittings subject to on-site confirmation.</div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="report-section" id="pdf-photos-section">
+                        <h3>Photo Evidence</h3>
+                        <div class="report-photos-grid" id="pdf-photos-grid"></div>
+                      </div>
+
+                      <div class="report-footer">
+                        <div>
+                          <strong>Prepared by:</strong> <span id="pdf-footer-tech"></span> — <span id="pdf-footer-biz"></span><br />
+                          <span id="pdf-footer-contact"></span>
+                        </div>
+                        <div style="text-align:right"><strong>AuraTradie</strong><br />auratradie.com</div>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+
+                <!-- SUBPANEL 2: PROFIT & PARTS -->
+                <div id="subpanel-profit" class="subpanel">
+                  <div class="card">
+                    <div class="card-header">
+                      <div><h2 class="card-title">💰 Profit &amp; Unbilled Parts Check</h2></div>
+                      <div style="display:flex; gap:8px; flex-wrap:wrap">
+                        <button class="btn btn-primary btn-sm" type="button" id="btn-copy-csv">📋 Copy CSV</button>
+                        <button class="btn btn-secondary btn-sm" type="button" id="btn-download-csv">⬇️ CSV</button>
+                      </div>
+                    </div>
+                    <div id="profit-cap-banner"></div>
+                    <div id="profit-alerts"></div>
+                    <div class="kpi-grid" id="profit-kpis"></div>
+                    <table class="dark-table">
+                      <thead><tr><th>Line Item</th><th>Qty</th><th>Source</th><th>Cost</th><th>Sell</th></tr></thead>
+                      <tbody id="profit-table-body"></tbody>
+                    </table>
+                    <div style="margin-top:12px">
+                      <label style="display:block; font-size:11.5px; font-weight:700; color:var(--text-muted); margin-bottom:5px">Billing CSV</label>
+                      <textarea id="profit-csv-box" class="field-textarea" style="font-family:monospace; font-size:12px; min-height:95px" readonly></textarea>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- SUBPANEL 3: EMAIL -->
+                <div id="subpanel-email" class="subpanel">
+                  <div class="card">
+                    <div class="card-header">
+                      <h2 class="card-title">✉️ Client / PM Email</h2>
+                      <div style="display:flex; gap:8px; flex-wrap:wrap">
+                        <button class="btn btn-success btn-sm" type="button" id="btn-send-report-gmail">📧 Send via Gmail</button>
+                        <button class="btn btn-primary btn-sm" type="button" id="btn-copy-email">📋 Copy Email</button>
+                        <a class="btn btn-secondary btn-sm" id="btn-mailto" href="#">↗️ Mail App</a>
+                      </div>
+                    </div>
+                    <div class="form-group" style="margin-bottom:10px"><label>To</label><input type="email" id="email-to" class="field-input" /></div>
+                    <div class="form-group" style="margin-bottom:10px"><label>Subject</label><input type="text" id="email-subject" class="field-input" /></div>
+                    <div class="form-group"><label>Message</label><textarea id="email-body" class="field-textarea" style="min-height:230px"></textarea></div>
+                  </div>
+                </div>
+
+                <!-- SUBPANEL 4: SMS -->
+                <div id="subpanel-sms" class="subpanel">
+                  <div class="card">
+                    <div class="card-header">
+                      <h2 class="card-title">⭐ Google Review SMS</h2>
+                      <button class="btn btn-primary btn-sm" type="button" id="btn-copy-sms">📋 Copy Text</button>
+                    </div>
+                    <textarea id="sms-body" class="field-textarea" style="min-height:120px"></textarea>
+                  </div>
+                </div>
+
+                <!-- SUBPANEL 6: PAPERWORK -->
+                <div id="subpanel-paperwork" class="subpanel">
+                  <div class="pane-stack">
+                    <div class="card">
+                      <h2 class="card-title">🧾 Extracted Paperwork</h2>
+                      <p class="card-desc" id="pw-raw-summary"></p>
+                      <div class="kv-grid" id="pw-kv-grid"></div>
+                      <div class="thumb-grid" id="pw-source-thumbs"></div>
+                    </div>
+                    <div class="card">
+                      <h2 class="card-title">🛡️ Completion Checks</h2>
+                      <div class="check-list" id="zbf-checklist"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 1B: UNIVERSAL MESSY PAPERWORK CLEANER (ANY PHOTO -> PERFECT CLEAN DOCUMENT) -->
+        <section id="tab-cleaner" class="tab-panel">
+          <div class="subtabs" style="margin-bottom:14px; width:fit-content">
+            <button class="subtab-btn" type="button" data-tab="vault">🔐 Folders &amp; Files</button>
+            <button class="subtab-btn active" type="button" data-tab="cleaner">📸 Clean Paperwork</button>
+            <button class="subtab-btn" type="button" data-tab="workspace">📋 Job Report</button>
+          </div>
+          <div class="workspace-split">
+            <div class="pane-stack">
+              <div class="card">
+                <h2 class="card-title">✨ Messy Paperwork Cleaner</h2>
+                <p class="card-desc">Snap or drop a photo of ANY messy paperwork — scribbled notes, crumpled job cards, stained receipts, sketches, quotes, lists, or site diaries — AI reads every word and turns it into a spotless document.</p>
+
+                <div class="upload-zone" id="clean-dropzone" style="margin-top:12px">
+                  <div style="font-size:24px; margin-bottom:4px">📸</div>
+                  <div style="font-weight:700; font-size:13.5px">Drop messy paperwork photos here (1 or multiple pages)</div>
+                  <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px">Handwriting, receipts, sketches, work orders, lists, or forms</div>
+                  <div class="upload-actions">
+                    <button class="btn btn-primary btn-sm" type="button" id="btn-cam-cleaner">📷 Snap Paperwork</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="clean-file-btn">📁 Choose Photo(s)</button>
+                  </div>
+                  <input type="file" accept="image/*" capture="environment" id="input-cam-cleaner" class="hidden-input" />
+                  <input type="file" accept="image/*" multiple id="clean-file-input" class="hidden-input" />
+                </div>
+                <div class="thumb-grid" id="clean-thumbs"></div>
+
+                <div class="form-group" style="margin-top:12px">
+                  <label>What should AI do with it? <span style="font-weight:500; color:var(--text-muted)">(Optional — leave blank and AI figures it out)</span></label>
+                  <textarea id="clean-instruction" class="field-textarea" style="min-height:74px" placeholder="Leave blank for automatic cleanup, OR type e.g. 'Turn this scribble into a neat client quote', 'List every item & total cleanly', 'Format as formal site notes'..."></textarea>
+                </div>
+
+                <button class="btn btn-primary btn-lg" type="button" id="btn-run-cleaner" style="margin-top:12px">✨ Clean &amp; Perfect My Paperwork</button>
+              </div>
+            </div>
+
+            <div class="output-pane" id="clean-output">
+              <div class="card empty-state">
+                <div style="font-size:40px; margin-bottom:8px">✨</div>
+                <h3 style="margin:0 0 6px; color:var(--text)">Drop Any Messy Paperwork</h3>
+                <p style="margin:0 auto; max-width:390px; font-size:13px">
+                  Upload photos of handwritten notes, crumpled receipts, sketches, or dockets on the left. AI deciphers everything, cleans up typos &amp; layout into a spotless branded document you can download as PDF, file into any Vault folder, or send straight to an Invoice or Quote.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: CUSTOMER REQUEST LINK -->
+        <section id="tab-intake" class="tab-panel">
+          <div class="card" style="margin-bottom:16px">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">🔗 Send Customer Photo Link</h2>
+                <p class="card-desc">Text or WhatsApp this link. Customer drops photos &amp; details — every link &amp; photo auto-saves to your Vault for your review first.</p>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap">
+                <button class="btn btn-primary" type="button" id="btn-publish-intake">🔗 Generate Link</button>
+                <button class="btn btn-secondary" type="button" id="btn-refresh-leads">🔄 Refresh</button>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="form-group"><label>Your Business Name (Shown in Link)</label><input id="in-business-name" class="field-input" placeholder="e.g. Dave's Plumbing" /></div>
+              <div class="form-group"><label>Customer Name (Optional)</label><input id="in-customer-name" class="field-input" placeholder="e.g. Sarah" /></div>
+              <div class="form-group"><label>Price Guide (Optional)</label><input id="in-bands" class="field-input" value="Small repair $180–$380 • Medium $450–$1,400 • Major $1,500+" /></div>
+              <div class="form-group" style="max-width:190px"><label>Min Budget ($)</label><input id="in-min-budget" type="number" class="field-input" value="200" /></div>
+            </div>
+            <div id="in-link-box" style="display:none; margin-top:14px; background:rgba(56,189,248,0.09); border:1px solid rgba(56,189,248,0.4); border-radius:10px; padding:12px 14px">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px">
+                <div style="word-break:break-all">🔗 <a id="in-link-url" href="#" target="_blank" style="color:#7dd3fc; font-weight:700"></a></div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center">
+                  <button class="btn btn-purple btn-sm" type="button" id="in-save-vault">🔐 Save to Vault</button>
+                  <a class="btn btn-success btn-sm" id="in-whatsapp-btn" href="#" target="_blank">💬 WhatsApp</a>
+                  <button class="btn btn-primary btn-sm" type="button" id="in-copy-sms">📋 Copy SMS</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="in-copy-link">🔗 Copy URL</button>
+                </div>
+              </div>
+              <div style="font-size:12px; color:#6ee7b7; margin-bottom:8px">✓ Everything the customer uploads (photos + what they need) stays saved inside this link and updates automatically in your Job Vault.</div>
+              <textarea id="in-sms-preview" class="field-textarea" style="min-height:66px; font-size:12.5px" readonly></textarea>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:16px">
+            <div class="card-header" style="margin-bottom:10px">
+              <div>
+                <h2 class="card-title">🗂️ Active Customer Links</h2>
+                <p class="card-desc">Open, copy, or permanently delete any customer link you created. Deleting a link closes it immediately.</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" type="button" id="btn-refresh-links">🔄 Refresh Links</button>
+            </div>
+            <div class="history-list" id="intake-links-list"></div>
+          </div>
+
+          <div style="font-size:12px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:10px">
+            📥 Incoming Customer Submissions (Awaiting Your Review)
+          </div>
+          <div class="history-list" id="intake-leads-list"></div>
+        </section>
+
+        <!-- TAB 3: 3-TIER QUOTES (Unified Money Hub) -->
+        <section id="tab-quotes" class="tab-panel">
+          <div class="subtabs" style="margin-bottom:14px; width:fit-content">
+            <button class="subtab-btn" type="button" data-tab="invoices">🧾 Invoices</button>
+            <button class="subtab-btn active" type="button" data-tab="quotes">💰 3-Tier Quotes</button>
+            <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
+            <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
+          </div>
+          <div class="workspace-split">
+            <div class="pane-stack">
+              <div class="card">
+                <h2 class="card-title">💰 3-Tier Quote Builder</h2>
+                <p class="card-desc">Drop customer photos + rough scope for a Good / Better / Best quote.</p>
+                <div class="form-group" style="margin:12px 0">
+                  <label>Client Type</label>
+                  <select id="q-audience" class="field-select">
+                    <option value="homeowner">🏠 Homeowner</option>
+                    <option value="property_manager">🏢 PM / Strata</option>
+                    <option value="commercial">🏗️ Commercial</option>
+                  </select>
+                </div>
+                <div class="upload-zone" id="q-dropzone">
+                  <div style="font-weight:700; font-size:13px">Drop customer inquiry photos</div>
+                  <div class="upload-actions"><button class="btn btn-secondary btn-sm" type="button" id="q-file-btn">📁 Add Photos</button></div>
+                  <input type="file" accept="image/*" multiple id="q-file-input" class="hidden-input" />
+                </div>
+                <div class="thumb-grid" id="q-thumbs"></div>
+                <div class="form-group" style="margin-top:12px">
+                  <label>Job Scope</label>
+                  <textarea id="q-note" class="field-textarea" style="min-height:105px" placeholder="Describe what the customer wants quoted..."></textarea>
+                </div>
+                <button class="btn btn-primary btn-lg" type="button" id="btn-run-quote" style="margin-top:12px">⚡ Generate 3-Tier Quote</button>
+              </div>
+            </div>
+            <div class="output-pane" id="q-output">
+              <div class="card empty-state"><div style="font-size:38px">💰</div><h3 style="color:var(--text)">Good / Better / Best Quote</h3><p>Your 3-tier printable quote and client email will appear here.</p></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3B: BRANDED INVOICE CREATOR (Unified Money Hub) -->
+        <section id="tab-invoices" class="tab-panel">
+          <div class="subtabs" style="margin-bottom:14px; width:fit-content">
+            <button class="subtab-btn active" type="button" data-tab="invoices">🧾 Invoices</button>
+            <button class="subtab-btn" type="button" data-tab="quotes">💰 3-Tier Quotes</button>
+            <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
+            <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
+          </div>
+          <div class="workspace-split">
+            <div class="pane-stack">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">🧾 Branded Invoice Creator</h2>
+                    <p class="card-desc">Drop receipts/notes to auto-build an invoice, fill from a Job Report, or edit lines manually.</p>
+                  </div>
+                  <button class="btn btn-purple btn-sm" type="button" id="btn-inv-from-job">⚡ Fill From Job Report</button>
+                </div>
+
+                <div class="upload-zone" id="inv-dropzone">
+                  <div style="font-weight:700; font-size:13px">Drop supplier receipts or job cards (optional)</div>
+                  <div class="upload-actions"><button class="btn btn-secondary btn-sm" type="button" id="inv-file-btn">📁 Add Receipts</button></div>
+                  <input type="file" accept="image/*" multiple id="inv-file-input" class="hidden-input" />
+                </div>
+                <div class="thumb-grid" id="inv-thumbs"></div>
+
+                <div class="form-group" style="margin-top:12px">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px">
+                    <label style="margin:0">What Did You Do? (Rough Description → AI Makes It Professional)</label>
+                    <button class="btn btn-purple btn-sm" type="button" id="btn-inv-polish-notes" style="padding:4px 9px; font-size:11.5px">✨ Polish with AI</button>
+                  </div>
+                  <textarea id="inv-notes" class="field-textarea" style="min-height:92px" placeholder="Type rough notes e.g. swapped leaky hot water valve under sink, put new braided hose on, tested all good, 2 hrs + $88 valve..."></textarea>
+                </div>
+
+                <div class="form-grid" style="margin-top:12px">
+                  <div class="form-group"><label>Client Name</label><input id="inv-client" class="field-input" placeholder="Client or agency" /></div>
+                  <div class="form-group"><label>Client Email</label><input id="inv-email" type="email" class="field-input" placeholder="client@email.com" /></div>
+                  <div class="form-group"><label>Property Address</label><input id="inv-address" class="field-input" placeholder="Job address" /></div>
+                  <div class="form-group"><label>Invoice #</label><input id="inv-number" class="field-input" placeholder="Auto (e.g. INV-1042)" /></div>
+                  <div class="form-group"><label>Issue Date</label><input id="inv-date" type="date" class="field-input" /></div>
+                  <div class="form-group"><label>Due In (Days)</label><input id="inv-due-days" type="number" class="field-input" value="7" min="0" max="120" /></div>
+                  <div class="form-group"><label>Tax / GST (%)</label><input id="inv-tax-rate" type="number" class="field-input" value="10" min="0" max="30" step="0.5" /></div>
+                </div>
+
+                <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border)">
+                  <label style="display:block; font-size:11.5px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:7px">Choose Payment Option for This Invoice</label>
+                  <div class="mode-pills" id="inv-pay-method-pills" style="grid-template-columns:repeat(4, minmax(0, 1fr)); margin-bottom:10px">
+                    <button class="mode-pill active" type="button" data-paymethod="both"><strong>🏦⚡ Both</strong><small>BSB + PayID</small></button>
+                    <button class="mode-pill" type="button" data-paymethod="bank"><strong>🏦 Bank</strong><small>BSB &amp; Acc</small></button>
+                    <button class="mode-pill" type="button" data-paymethod="payid"><strong>⚡ PayID</strong><small>PayID Only</small></button>
+                    <button class="mode-pill" type="button" data-paymethod="cash"><strong>💵 On Site</strong><small>Cash / Card</small></button>
+                  </div>
+
+                  <div id="inv-bank-fields" class="form-grid" style="margin-bottom:8px">
+                    <div class="form-group"><label>Account Name</label><input id="inv-acc-name" class="field-input" placeholder="e.g. Dave's Plumbing Pty Ltd" /></div>
+                    <div class="form-group"><label>BSB</label><input id="inv-bsb" class="field-input" placeholder="e.g. 062-000" /></div>
+                    <div class="form-group"><label>Account Number</label><input id="inv-acc-num" class="field-input" placeholder="e.g. 1234 5678" /></div>
+                  </div>
+                  <div id="inv-payid-field" class="form-group">
+                    <label>PayID (Phone, Email, or ABN)</label>
+                    <input id="inv-payid" class="field-input" placeholder="e.g. 0400 123 456 or pay@yourbusiness.com.au" />
+                  </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr auto; gap:8px; margin-top:14px">
+                  <button class="btn btn-primary btn-lg" type="button" id="btn-run-invoice">⚡ Build Invoice with AI</button>
+                  <button class="btn btn-secondary" type="button" id="btn-blank-invoice">➕ Blank</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="output-pane" id="inv-output">
+              <div class="card empty-state">
+                <div style="font-size:38px; margin-bottom:8px">🧾</div>
+                <h3 style="margin:0 0 6px; color:var(--text)">Ready to Create an Invoice</h3>
+                <p style="margin:0 auto; max-width:360px; font-size:13px">
+                  Drop receipts &amp; notes and click <strong>Build Invoice with AI</strong>, click <strong>Fill From Job Report</strong>, or start a <strong>Blank</strong> invoice to edit lines manually.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 6: VARIATIONS (Unified Money Hub) -->
+        <section id="tab-variations" class="tab-panel">
+          <div class="subtabs" style="margin-bottom:14px; width:fit-content">
+            <button class="subtab-btn" type="button" data-tab="invoices">🧾 Invoices</button>
+            <button class="subtab-btn" type="button" data-tab="quotes">💰 3-Tier Quotes</button>
+            <button class="subtab-btn active" type="button" data-tab="variations">✍️ Extra Work</button>
+            <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
+          </div>
+          <div class="workspace-split">
+            <div class="pane-stack">
+              <div class="card">
+                <h2 class="card-title">✍️ On-Site Variation Sign-Off</h2>
+                <p class="card-desc">Confirm extra work with a 1-tap client approval link (saved in Vault).</p>
+                <div class="form-grid" style="margin:12px 0">
+                  <div class="form-group"><label>Client</label><input id="var-client" class="field-input" placeholder="Name" /></div>
+                  <div class="form-group"><label>Address</label><input id="var-address" class="field-input" placeholder="Job site" /></div>
+                  <div class="form-group"><label>Extra Price</label><input id="var-price" class="field-input" placeholder="+$420 ex GST" /></div>
+                  <div class="form-group"><label>Time Added</label><input id="var-schedule" class="field-input" placeholder="e.g. +1.5 hrs" /></div>
+                </div>
+                <div class="form-group" style="margin-bottom:10px">
+                  <label>Extra Work Requested</label>
+                  <textarea id="var-work" class="field-textarea" style="min-height:90px" placeholder="What extra work did the client ask for?"></textarea>
+                </div>
+                <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px">
+                  <button class="btn btn-secondary btn-sm" type="button" id="var-photo-btn">📷 Add Photo</button>
+                  <span id="var-photo-name" style="font-size:12px; color:var(--text-muted)">Optional</span>
+                  <input type="file" accept="image/*" id="var-photo-input" class="hidden-input" />
+                </div>
+                <button class="btn btn-primary btn-lg" type="button" id="btn-run-variation">⚡ Create Approval Link</button>
+              </div>
+            </div>
+            <div class="output-pane" id="var-output">
+              <div class="card empty-state"><div style="font-size:38px">✍️</div><h3 style="color:var(--text)">1-Tap Approval Link</h3><p>Logs the client's name and approval timestamp automatically.</p></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 7: INVOICE CHASER (Unified Money Hub) -->
+        <section id="tab-chaser" class="tab-panel">
+          <div class="subtabs" style="margin-bottom:14px; width:fit-content">
+            <button class="subtab-btn" type="button" data-tab="invoices">🧾 Invoices</button>
+            <button class="subtab-btn" type="button" data-tab="quotes">💰 3-Tier Quotes</button>
+            <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
+            <button class="subtab-btn active" type="button" data-tab="chaser">💸 Chase Overdue</button>
+          </div>
+          <div class="workspace-split">
+            <div class="pane-stack">
+              <div class="card">
+                <h2 class="card-title">💸 Overdue Invoice Chaser</h2>
+                <p class="card-desc">Polite → Firm → Final SMS &amp; Email follow-up pack.</p>
+                <div class="form-grid" style="margin:12px 0">
+                  <div class="form-group"><label>Client</label><input id="ch-client" class="field-input" placeholder="Client name" /></div>
+                  <div class="form-group"><label>Invoice #</label><input id="ch-inv" class="field-input" placeholder="INV-1042" /></div>
+                  <div class="form-group"><label>Amount</label><input id="ch-amount" class="field-input" placeholder="$1,480.00" /></div>
+                  <div class="form-group"><label>Days Overdue</label><input id="ch-days" type="number" class="field-input" value="14" /></div>
+                </div>
+                <div class="form-group" style="margin-bottom:12px"><label>Job Description</label><input id="ch-job" class="field-input" placeholder="Work completed" /></div>
+                <button class="btn btn-primary btn-lg" type="button" id="btn-run-chase">⚡ Generate Follow-Ups</button>
+              </div>
+            </div>
+            <div class="output-pane" id="ch-output">
+              <div class="card empty-state"><div style="font-size:38px">💸</div><h3 style="color:var(--text)">3-Stage Follow-Up Pack</h3><p>Ready-to-copy SMS and email messages for every stage.</p></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 8: PERSISTENT JOB VAULT (ACTUAL FOLDERS, ANY FILES, NOTES, LINKS & PHOTOS) -->
+        <section id="tab-vault" class="tab-panel">
+          <div class="subtabs" style="margin-bottom:14px; width:fit-content">
+            <button class="subtab-btn active" type="button" data-tab="vault">🔐 Folders &amp; Files</button>
+            <button class="subtab-btn" type="button" data-tab="cleaner">📸 Clean Paperwork</button>
+            <button class="subtab-btn" type="button" data-tab="workspace">📋 Job Report</button>
+          </div>
+          <div class="card" style="margin-bottom:16px">
+            <div class="vault-toolbar" style="margin-bottom:0">
+              <div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                  <h2 class="card-title">🔐 Job Vault</h2>
+                  <span style="font-size:11.5px; font-weight:700; color:#6ee7b7; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.35); border-radius:999px; padding:2px 9px">🔒 Permanent — Nothing is deleted until you delete it</span>
+                </div>
+                <p class="card-desc">Create your own folders and store anything inside — jobs, invoices, PDFs, blueprints, photos, notes, and links.</p>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+                <input type="search" id="vault-search" class="field-input" placeholder="Search folders, files, client, WO#..." style="width:240px" />
+                <button class="btn btn-secondary btn-sm" type="button" id="btn-refresh-vault">🔄 Refresh</button>
+              </div>
+            </div>
+
+            <div class="vault-folders-section">
+              <div class="vault-folder-create">
+                <input type="text" id="vault-new-folder-name" class="field-input" placeholder="Create folder (name it whatever you want)..." style="max-width:300px" />
+                <button class="btn btn-primary btn-sm" type="button" id="btn-create-folder">📁+ Create Folder</button>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-left:auto">
+                  <button class="btn btn-success btn-sm" type="button" id="btn-vault-upload-any">📤 Upload Any File / Photo</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btn-vault-toggle-note">📝 Add Note</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btn-vault-toggle-link">🔗 Add Link</button>
+                  <input type="file" multiple id="vault-any-file-input" class="hidden-input" />
+                </div>
+              </div>
+
+              <!-- Active Folder Breadcrumb (shown when inside a folder) -->
+              <div id="vault-folder-breadcrumb" style="display:none; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.4); border-radius:9px; padding:9px 13px">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btn-vault-back-root">← Back to All Folders</button>
+                  <span style="color:var(--text-muted)">/</span>
+                  <strong id="vault-active-folder-title" style="font-size:15px; color:#fde68a">📁 Folder</strong>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btn-vault-rename-active">✏️ Rename</button>
+                  <button class="btn btn-danger btn-sm" type="button" id="btn-vault-delete-active">🗑️ Delete Folder</button>
+                </div>
+              </div>
+
+              <!-- Drag & Drop Any File Directly Into Vault / Open Folder -->
+              <div class="upload-zone" id="vault-dropzone" style="padding:10px 12px">
+                <div style="font-size:12.5px; color:var(--text-muted)">
+                  <strong style="color:var(--text)">Drag &amp; drop ANY file here</strong> <span id="vault-drop-target-label">(saves to Job Vault)</span> — PDFs, blueprints, photos, receipts, Word/Excel docs, contracts, videos
+                </div>
+              </div>
+
+              <!-- Inline Add Note Bar -->
+              <div id="vault-add-note-bar" style="display:none; background:var(--surface-2); border:1px solid var(--border-strong); border-radius:9px; padding:10px 12px">
+                <div style="display:grid; gap:8px">
+                  <input type="text" id="vault-note-title" class="field-input" placeholder="Note title (e.g. Gate Code, Paint Colours, Warranty Info, Hot Water Serial #)..." />
+                  <textarea id="vault-note-body" class="field-textarea" style="min-height:70px" placeholder="Write whatever you want saved in this folder..."></textarea>
+                  <div style="display:flex; justify-content:flex-end; gap:6px">
+                    <button class="btn btn-success btn-sm" type="button" id="btn-vault-save-note">💾 Save Note</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Inline Add Link Bar -->
+              <div id="vault-add-link-bar" style="display:none; background:var(--surface-2); border:1px solid var(--border-strong); border-radius:9px; padding:10px 12px">
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+                  <input type="text" id="vault-link-title" class="field-input" placeholder="Link name (e.g. Supplier Spec, Customer Portal, Council Plan)..." style="flex:1; min-width:180px" />
+                  <input type="url" id="vault-link-url" class="field-input" placeholder="Paste link URL (https://...)" style="flex:1.4; min-width:220px" />
+                  <button class="btn btn-success btn-sm" type="button" id="btn-vault-save-link">💾 Save Link</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="subtabs" style="margin-top:12px; width:fit-content" id="vault-filters">
+              <button class="subtab-btn active" type="button" data-vfilter="all">All</button>
+              <button class="subtab-btn" type="button" data-vfilter="jobs">📄 Jobs</button>
+              <button class="subtab-btn" type="button" data-vfilter="invoices">🧾 Invoices</button>
+              <button class="subtab-btn" type="button" data-vfilter="links">🔗 Links</button>
+              <button class="subtab-btn" type="button" data-vfilter="files">📎 Files &amp; Notes</button>
+              <button class="subtab-btn" type="button" data-vfilter="photos">📸 Photo Vault</button>
+            </div>
+          </div>
+
+          <!-- ACTUAL VISUAL FOLDER CARDS GRID -->
+          <div id="vault-folders-section-wrap" style="margin-bottom:16px">
+            <div style="font-size:11.5px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:8px; letter-spacing:0.06em">📁 Your Folders</div>
+            <div class="vault-folder-grid" id="vault-folders-grid"></div>
+          </div>
+
+          <div id="vault-content"></div>
+        </section>
+
+        <!-- TAB 10: BUSINESS PROFILE & RATES -->
+        <section id="tab-settings" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">🏢 Business Profile &amp; Rates</h2>
+                <p class="card-desc">Used automatically on every PDF report, quote, and billing CSV.</p>
+              </div>
+              <button class="btn btn-primary" type="button" id="btn-save-settings">💾 Save Profile</button>
+            </div>
+            <div class="form-grid">
+              <div class="form-group"><label>Business Name</label><input type="text" id="set-biz-name" class="field-input" /></div>
+              <div class="form-group">
+                <label>Trade Type</label>
+                <select id="set-trade" class="field-select">
+                  <option>Plumbing &amp; Gas</option>
+                  <option>Electrical &amp; Solar</option>
+                  <option>Carpentry &amp; Building</option>
+                  <option>Roofing &amp; Steel</option>
+                  <option>HVAC &amp; Refrigeration</option>
+                  <option>Painting &amp; Plastering</option>
+                  <option>Tiling &amp; Flooring</option>
+                  <option>Landscaping &amp; Fencing</option>
+                  <option>Concreting &amp; Civil</option>
+                  <option>Welding &amp; Fabrication</option>
+                  <option>Mechanical &amp; Automotive</option>
+                  <option>General Property Maintenance</option>
+                </select>
+              </div>
+              <div class="form-group"><label>Technician Name</label><input type="text" id="set-tech-name" class="field-input" /></div>
+              <div class="form-group"><label>Phone</label><input type="text" id="set-phone" class="field-input" /></div>
+              <div class="form-group"><label>Email</label><input type="email" id="set-email" class="field-input" /></div>
+              <div class="form-group"><label>License / ABN #</label><input type="text" id="set-license" class="field-input" /></div>
+              <div class="form-group">
+                <label>Default Invoice Payment Option</label>
+                <select id="set-payment-method" class="field-select">
+                  <option value="both">🏦⚡ Both (BSB &amp; Account + PayID)</option>
+                  <option value="bank">🏦 Bank Transfer Only (BSB &amp; Account)</option>
+                  <option value="payid">⚡ PayID Only</option>
+                  <option value="cash">💵 Cash / Card on Site</option>
+                </select>
+              </div>
+              <div class="form-group"><label>Bank Account Name</label><input type="text" id="set-bank-acc-name" class="field-input" placeholder="e.g. Dave's Plumbing Pty Ltd" /></div>
+              <div class="form-group"><label>BSB</label><input type="text" id="set-bank-bsb" class="field-input" placeholder="e.g. 062-000" /></div>
+              <div class="form-group"><label>Account Number</label><input type="text" id="set-bank-acc-num" class="field-input" placeholder="e.g. 1234 5678" /></div>
+              <div class="form-group"><label>PayID (Phone / Email / ABN)</label><input type="text" id="set-payid" class="field-input" placeholder="e.g. 0400 123 456" /></div>
+              <div class="form-group"><label>Google Review Link</label><input type="url" id="set-review-url" class="field-input" /></div>
+              <div class="form-group"><label>Material Markup %</label><input type="number" id="set-markup" class="field-input" min="0" max="300" /></div>
+              <div class="form-group"><label>Hourly Rate ($/hr)</label><input type="number" id="set-hourly" class="field-input" min="0" max="1000" /></div>
+              <div class="form-group"><label>Callout Fee ($)</label><input type="number" id="set-callout" class="field-input" min="0" max="1000" /></div>
+              <div class="form-group"><label>Brand Color</label><input type="color" id="set-color" class="field-input" style="height:40px; padding:4px" /></div>
+              <div class="form-group">
+                <label>Business Logo</label>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+                  <button class="btn btn-purple btn-sm" type="button" id="btn-nb3-logo">✨ Create Logo</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btn-upload-logo">Upload</button>
+                  <button class="btn btn-ghost btn-sm" type="button" id="btn-clear-logo">Remove</button>
+                  <input type="file" accept="image/*" id="input-logo" class="hidden-input" />
+                </div>
+              </div>
+              <div class="form-group" style="grid-column:1/-1">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer">
+                  <input type="checkbox" id="set-remove-branding" style="width:16px; height:16px" />
+                  <span>White-Label Mode — Hide "Powered by AuraTradie" on Client Links &amp; PDFs</span>
+                </label>
+                <div id="branding-plan-hint" style="font-size:11.5px; color:var(--text-muted); margin-top:3px">Included on Pro AI ($99/mo) &amp; Crew ($199/mo) plans.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- DIRECT XERO & GMAIL CONNECTIONS -->
+          <div class="card" style="margin-top:16px">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">🔗 Connect Xero &amp; Gmail</h2>
+                <p class="card-desc">Send Invoices (with PDF attached), Job Reports, Quotes &amp; Reminders directly from your Gmail, and 1-click push Invoices straight into Xero.</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" type="button" id="btn-toggle-oauth-creds">🔑 OAuth Keys Setup</button>
+            </div>
+
+            <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(280px, 1fr))">
+              <div class="kv-card" style="padding:14px 16px; display:grid; gap:10px">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px">
+                  <strong style="font-size:15px">📧 Gmail</strong>
+                  <span class="receipt-pill" id="conn-gmail-pill">Not connected</span>
+                </div>
+                <div style="font-size:12.5px; color:var(--text-muted)" id="conn-gmail-meta">Send branded PDF invoices, job reports &amp; quotes directly from your Gmail account.</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap">
+                  <a class="btn btn-primary btn-sm" id="btn-connect-gmail" href="/api/oauth/gmail/start">🔗 Connect Gmail</a>
+                  <button class="btn btn-danger btn-sm" type="button" id="btn-disconnect-gmail" style="display:none">Disconnect</button>
+                </div>
+              </div>
+
+              <div class="kv-card" style="padding:14px 16px; display:grid; gap:10px">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px">
+                  <strong style="font-size:15px">💚 Xero Accounting</strong>
+                  <span class="receipt-pill" id="conn-xero-pill">Not connected</span>
+                </div>
+                <div style="font-size:12.5px; color:var(--text-muted)" id="conn-xero-meta">Push invoices with exact line items &amp; 10% AU GST straight into Xero as Draft Invoices.</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap">
+                  <a class="btn btn-success btn-sm" id="btn-connect-xero" href="/api/oauth/xero/start">🔗 Connect Xero</a>
+                  <button class="btn btn-danger btn-sm" type="button" id="btn-disconnect-xero" style="display:none">Disconnect</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="oauth-creds-panel" style="display:none; margin-top:14px; padding-top:14px; border-top:1px solid var(--border)">
+              <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px">
+                Paste your free <strong>Google Cloud</strong> &amp; <strong>Xero Developer</strong> OAuth Client ID &amp; Secret once. Set these exact Redirect URIs in your Google/Xero app settings:
+                <div style="margin-top:6px; font-family:monospace; font-size:11.5px; color:#7dd3fc">
+                  Gmail Redirect URI: <span id="oauth-gmail-redir">http://127.0.0.1:3456/api/oauth/gmail/callback</span><br/>
+                  Xero Redirect URI: <span id="oauth-xero-redir">http://127.0.0.1:3456/api/oauth/xero/callback</span>
+                </div>
+              </div>
+              <div class="form-grid">
+                <div class="form-group"><label>Google Client ID</label><input id="oauth-g-id" class="field-input" placeholder="xxxx.apps.googleusercontent.com" /></div>
+                <div class="form-group"><label>Google Client Secret</label><input id="oauth-g-sec" type="password" class="field-input" placeholder="GOCSPX-..." /></div>
+                <div class="form-group"><label>Xero Client ID</label><input id="oauth-x-id" class="field-input" placeholder="Xero App Client ID" /></div>
+                <div class="form-group"><label>Xero Client Secret</label><input id="oauth-x-sec" type="password" class="field-input" placeholder="Xero App Client Secret" /></div>
+              </div>
+              <button class="btn btn-primary btn-sm" type="button" id="btn-save-oauth-creds" style="margin-top:10px">💾 Save OAuth Credentials</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- PHOTO MARKUP & BLUR MODAL -->
+  <div class="modal-backdrop" id="annotator-modal" role="dialog" aria-modal="true" aria-label="Photo Markup Studio">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <strong style="font-size:15px">🎯 Photo Markup &amp; Privacy Blur</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Click &amp; drag to draw red arrows, circles, or blur house numbers &amp; plates.</div>
+        </div>
+        <button class="btn btn-ghost" type="button" id="ann-close">✕ Close</button>
+      </div>
+      <div class="annotator-tools">
+        <button class="tool-btn active" type="button" data-tool="arrow">↗️ Arrow</button>
+        <button class="tool-btn" type="button" data-tool="circle">⭕ Circle</button>
+        <button class="tool-btn" type="button" data-tool="label">🏷️ Pin</button>
+        <button class="tool-btn" type="button" data-tool="blur">🟦 Blur</button>
+        <button class="btn btn-purple btn-sm" type="button" id="ann-ai-auto">✨ Auto-Point</button>
+        <div style="margin-left:auto; display:flex; gap:6px">
+          <button class="btn btn-secondary btn-sm" type="button" id="ann-undo">↩️ Undo</button>
+          <button class="btn btn-secondary btn-sm" type="button" id="ann-reset">↺ Reset</button>
+          <button class="btn btn-success btn-sm" type="button" id="ann-save">💾 Save</button>
+        </div>
+      </div>
+      <div class="modal-canvas-stage"><canvas id="annotator-canvas"></canvas></div>
+    </div>
+  </div>
+
+  <!-- CALENDAR JOB BOOKING / DETAIL MODAL -->
+  <div class="modal-backdrop" id="cal-job-modal" role="dialog" aria-modal="true" aria-label="Schedule Job">
+    <div class="modal-dialog" style="width:min(660px, 95vw)">
+      <div class="modal-header">
+        <div>
+          <strong style="font-size:15.5px" id="cal-modal-title">📅 Schedule New Job</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Saved permanently — auto-checks crew double-bookings.</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" id="cal-modal-close">✕</button>
+      </div>
+      <div style="padding:16px 18px; display:grid; gap:12px; overflow-y:auto; max-height:76vh">
+        <div id="cal-modal-actions-bar" style="display:none; flex-wrap:wrap; gap:6px; padding-bottom:10px; border-bottom:1px solid var(--border)">
+          <button class="btn btn-success btn-sm" type="button" id="cal-act-omw">💬 Copy "On My Way" SMS</button>
+          <button class="btn btn-secondary btn-sm" type="button" id="cal-act-remind">🔔 Copy Reminder SMS</button>
+          <a class="btn btn-secondary btn-sm" id="cal-act-maps" href="#" target="_blank" rel="noopener">🗺️ Google Maps</a>
+          <button class="btn btn-secondary btn-sm" type="button" id="cal-act-ics">⬇️ .ics</button>
+          <button class="btn btn-primary btn-sm" type="button" id="cal-act-report">🖥️ Start Job Report</button>
+          <button class="btn btn-primary btn-sm" type="button" id="cal-act-invoice">🧾 Create Invoice</button>
+          <button class="btn btn-purple btn-sm" type="button" id="cal-act-vault">🔐 Save to Vault</button>
+        </div>
+
+        <input type="hidden" id="cal-f-id" />
+        <div class="form-grid">
+          <div class="form-group" style="grid-column:1/-1"><label>Job Title</label><input id="cal-f-title" class="field-input" placeholder="e.g. Replace Hot Water Tempering Valve" /></div>
+          <div class="form-group"><label>Client Name</label><input id="cal-f-client" class="field-input" placeholder="e.g. Sarah" /></div>
+          <div class="form-group"><label>Phone</label><input id="cal-f-phone" class="field-input" placeholder="0400 123 456" /></div>
+          <div class="form-group"><label>Street Address</label><input id="cal-f-address" class="field-input" placeholder="14 King St" /></div>
+          <div class="form-group"><label>Suburb</label><input id="cal-f-suburb" class="field-input" placeholder="Norwood" /></div>
+          <div class="form-group"><label>Date</label><input id="cal-f-date" type="date" class="field-input" /></div>
+          <div class="form-group"><label>Start Time</label><input id="cal-f-time" type="time" class="field-input" value="08:30" /></div>
+          <div class="form-group"><label>Duration (Mins)</label><input id="cal-f-dur" type="number" class="field-input" value="90" min="15" step="15" /></div>
+          <div class="form-group"><label>Crew / Van</label><input id="cal-f-crew" class="field-input" value="Van 1" placeholder="Van 1" /></div>
+          <div class="form-group">
+            <label>Status</label>
+            <select id="cal-f-status" class="field-select">
+              <option value="booked">🔵 Booked</option>
+              <option value="urgent">🔴 Urgent / Emergency</option>
+              <option value="in_progress">🟠 On Site / In Progress</option>
+              <option value="quoted">🟡 Quoted / Provisional</option>
+              <option value="completed">🟢 Completed</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Est. Value ($)</label><input id="cal-f-value" class="field-input" placeholder="e.g. $380" /></div>
+          <div class="form-group"><label>Access / Gate Code / Keys</label><input id="cal-f-access" class="field-input" placeholder="e.g. Side gate 4821, friendly dog" /></div>
+          <div class="form-group"><label>Parts to Load on Van</label><input id="cal-f-parts" class="field-input" placeholder="e.g. 20mm tempering valve, flexi hoses" /></div>
+        </div>
+        <div class="form-group"><label>Notes</label><textarea id="cal-f-notes" class="field-textarea" style="min-height:66px" placeholder="Extra job notes..."></textarea></div>
+
+        <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; padding-top:6px">
+          <button class="btn btn-danger btn-sm" type="button" id="cal-modal-delete" style="display:none">🗑️ Delete Job</button>
+          <div style="display:flex; gap:8px; margin-left:auto">
+            <button class="btn btn-secondary" type="button" id="cal-modal-cancel">Cancel</button>
+            <button class="btn btn-primary" type="button" id="cal-modal-save">💾 Save to Calendar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHOOSE VAULT FOLDER MODAL (Used by Save to Vault & Move to Folder everywhere) -->
+  <div class="modal-backdrop" id="vault-picker-modal" role="dialog" aria-modal="true" aria-label="Choose Vault Folder">
+    <div class="modal-dialog" style="width:min(540px, 94vw)">
+      <div class="modal-header">
+        <div>
+          <strong style="font-size:15px" id="vpick-title">🔐 Choose Vault Folder</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Click any folder to save there, or create a new folder right now.</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" id="vpick-close">✕</button>
+      </div>
+      <div style="padding:16px 18px; display:grid; gap:14px; overflow-y:auto; max-height:70vh">
+        <div style="display:flex; gap:8px; flex-wrap:wrap">
+          <input type="text" id="vpick-new-name" class="field-input" placeholder="Create new folder (name it whatever you want)..." style="flex:1; min-width:200px" />
+          <button class="btn btn-primary btn-sm" type="button" id="vpick-create-btn">📁+ Create &amp; Save Here</button>
+        </div>
+        <div class="vault-folder-grid" id="vpick-folder-list" style="grid-template-columns:repeat(auto-fill, minmax(150px, 1fr))"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOBILE BOTTOM NAVIGATION BAR -->
+  <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+    <button class="mnav-btn active" type="button" data-tab="home"><span>🏠</span><small>Home</small></button>
+    <button class="mnav-btn" type="button" data-tab="agent"><span>🤖</span><small>AI</small></button>
+    <button class="mnav-btn" type="button" data-tab="calendar"><span>📅</span><small>Calendar</small></button>
+    <button class="mnav-btn" type="button" data-tab="intake"><span>🔗</span><small>Link</small></button>
+    <button class="mnav-btn" type="button" data-tab="vault"><span>🔐</span><small>Vault</small></button>
+    <button class="mnav-btn" type="button" id="mobile-nav-more"><span>☰</span><small>More</small></button>
+  </nav>
+
+  <!-- MULTI-TRADIE AUTH MODAL (14-DAY FREE TRIAL / SIGN IN) -->
+  <div class="modal-backdrop" id="auth-modal" role="dialog" aria-modal="true" aria-label="AuraTradie Account">
+    <div class="modal-dialog" style="width:min(460px, 94vw)">
+      <div class="modal-header">
+        <div>
+          <strong style="font-size:16px">⚡ AuraTradie Account</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Private cloud Job Vault, Calendar &amp; branded links for your trade business.</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" id="auth-close">✕</button>
+      </div>
+      <div style="padding:18px; display:grid; gap:14px">
+        <div id="auth-guest-view" style="display:grid; gap:12px">
+          <div class="subtabs" style="width:100%">
+            <button class="subtab-btn active" type="button" id="auth-tab-signup" style="flex:1">Start Free Trial</button>
+            <button class="subtab-btn" type="button" id="auth-tab-login" style="flex:1">Sign In</button>
+          </div>
+          <div id="auth-signup-fields" style="display:grid; gap:10px">
+            <div class="form-group"><label>Business Name</label><input id="auth-biz-name" class="field-input" placeholder="e.g. Apex Plumbing Adelaide" /></div>
+            <div class="form-group">
+              <label>Trade Type</label>
+              <select id="auth-trade" class="field-select">
+                <option>Plumbing &amp; Gas</option>
+                <option>Electrical &amp; Solar</option>
+                <option>Carpentry &amp; Building</option>
+                <option>Roofing &amp; Steel</option>
+                <option>HVAC &amp; Refrigeration</option>
+                <option>Painting &amp; Plastering</option>
+                <option>Tiling &amp; Flooring</option>
+                <option>Landscaping &amp; Fencing</option>
+                <option>Concreting &amp; Civil</option>
+                <option>Welding &amp; Fabrication</option>
+                <option>Mechanical &amp; Automotive</option>
+                <option>General Property Maintenance</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group"><label>Email</label><input id="auth-email" type="email" class="field-input" placeholder="you@yourtrade.com.au" /></div>
+          <div class="form-group"><label>Password</label><input id="auth-password" type="password" class="field-input" placeholder="Min 6 characters" /></div>
+          <div id="auth-error" style="display:none; color:#fca5a5; background:var(--danger-bg); padding:8px 10px; border-radius:8px; font-size:12.5px"></div>
+          <button class="btn btn-primary btn-lg" type="button" id="auth-submit-btn">⚡ Start 14-Day Free Trial (No Card)</button>
+          <div style="font-size:11.5px; color:var(--text-muted); text-align:center">No credit card required · Full access for 14 days · Isolated Job Vault</div>
+        </div>
+
+        <div id="auth-signedin-view" style="display:none; gap:12px">
+          <div class="kv-card" style="padding:14px; display:grid; gap:6px">
+            <div><span style="color:var(--text-muted); font-size:12px">Signed in as</span><div id="auth-user-email" style="font-weight:800"></div></div>
+            <div><span style="color:var(--text-muted); font-size:12px">Business</span><div id="auth-user-biz" style="font-weight:700"></div></div>
+            <div><span style="color:var(--text-muted); font-size:12px">Current Plan</span><div id="auth-user-plan" style="font-weight:800; color:var(--accent)"></div></div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap">
+            <button class="btn btn-secondary btn-sm" type="button" id="auth-open-onboard-btn">⚡ Edit 60-Sec Setup</button>
+            <button class="btn btn-primary btn-sm web-only-billing" type="button" id="auth-open-billing-btn">💎 Manage Plan</button>
+            <button class="btn btn-danger btn-sm" type="button" id="auth-logout-btn" style="margin-left:auto">Sign Out</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 60-SECOND ONBOARDING WIZARD MODAL -->
+  <div class="modal-backdrop" id="onboarding-modal" role="dialog" aria-modal="true" aria-label="60-Second Setup">
+    <div class="modal-dialog" style="width:min(560px, 95vw)">
+      <div class="modal-header">
+        <div>
+          <strong style="font-size:16px">🚀 60-Second AuraTradie Setup</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Set these once — every link, PDF invoice, quote &amp; AI task auto-fills them forever.</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" id="ob-close">✕</button>
+      </div>
+      <div style="padding:18px; display:grid; gap:12px; overflow-y:auto; max-height:78vh">
+        <div class="form-grid">
+          <div class="form-group" style="grid-column:1/-1"><label>Business Name *</label><input id="ob-biz" class="field-input" placeholder="e.g. Apex Plumbing &amp; Gas" /></div>
+          <div class="form-group">
+            <label>Primary Trade</label>
+            <select id="ob-trade" class="field-select">
+              <option>Plumbing &amp; Gas</option>
+              <option>Electrical &amp; Solar</option>
+              <option>Carpentry &amp; Building</option>
+              <option>Roofing &amp; Steel</option>
+              <option>HVAC &amp; Refrigeration</option>
+              <option>Painting &amp; Plastering</option>
+              <option>Tiling &amp; Flooring</option>
+              <option>Landscaping &amp; Fencing</option>
+              <option>Concreting &amp; Civil</option>
+              <option>Welding &amp; Fabrication</option>
+              <option>Mechanical &amp; Automotive</option>
+              <option>General Property Maintenance</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Mobile Phone</label><input id="ob-phone" class="field-input" placeholder="0400 123 456" /></div>
+          <div class="form-group"><label>Bank BSB (for Invoices)</label><input id="ob-bsb" class="field-input" placeholder="062-000" /></div>
+          <div class="form-group"><label>Bank Account Number</label><input id="ob-acc" class="field-input" placeholder="1234 5678" /></div>
+          <div class="form-group"><label>PayID (Phone / Email / ABN)</label><input id="ob-payid" class="field-input" placeholder="0400 123 456" /></div>
+          <div class="form-group"><label>Hourly Rate ($ AUD)</label><input id="ob-hourly" type="number" class="field-input" value="125" /></div>
+          <div class="form-group"><label>Callout Fee ($ AUD)</label><input id="ob-callout" type="number" class="field-input" value="95" /></div>
+        </div>
+        <button class="btn btn-primary btn-lg" type="button" id="ob-save-btn">⚡ Save &amp; Launch My Trade Office</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WEB-ONLY STRIPE PRICING & BILLING MODAL (0% APPLE / GOOGLE STORE CUT) -->
+  <div class="modal-backdrop web-only-billing" id="billing-modal" role="dialog" aria-modal="true" aria-label="AuraTradie Plans & Billing">
+    <div class="modal-dialog" style="width:min(940px, 96vw)">
+      <div class="modal-header">
+        <div>
+          <strong style="font-size:17px">💎 AuraTradie Plans — Flat Australian Pricing (AUD)</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Zero per-job fees · Zero lock-in contracts · Cancel anytime · Use on Web, iPhone &amp; Android</div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center">
+          <button class="btn btn-secondary btn-sm" type="button" id="btn-open-stripe-portal" style="display:none">Manage Billing</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="billing-close">✕</button>
+        </div>
+      </div>
+      <div style="padding:18px; display:grid; gap:14px; overflow-y:auto; max-height:80vh">
+        <div id="billing-status-banner" class="kv-card" style="padding:11px 14px; font-size:12.5px"></div>
+        <div class="plans-grid" id="billing-plans-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
