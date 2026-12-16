@@ -225,9 +225,9 @@ function computeBillingSummary(user) {
   if (!user) {
     return {
       plan: 'trial',
-      planName: '14-Day Free Trial (Local)',
+      planName: '3-Day Free Trial (Local)',
       status: 'trialing',
-      trialDaysLeft: 14,
+      trialDaysLeft: 3,
       trialExpired: false,
       removeBrandingAllowed: true,
       stripeConfigured,
@@ -235,14 +235,14 @@ function computeBillingSummary(user) {
       plans: SAAS_PLANS,
     };
   }
-  const trialEnds = user.trialEndsAt ? new Date(user.trialEndsAt).getTime() : now + 14 * 86400000;
+  const trialEnds = user.trialEndsAt ? new Date(user.trialEndsAt).getTime() : now + 3 * 86400000;
   const trialDaysLeft = Math.max(0, Math.ceil((trialEnds - now) / 86400000));
   const isPaid = ['solo', 'pro', 'crew'].includes(user.plan) && ['active', 'trialing'].includes(user.subscriptionStatus || 'active');
   const effectivePlan = isPaid ? user.plan : 'trial';
   const planObj = SAAS_PLANS.find((p) => p.id === effectivePlan);
   return {
     plan: effectivePlan,
-    planName: planObj ? `${planObj.name} ($${planObj.priceAud}/mo AUD)` : `14-Day Free Trial`,
+    planName: planObj ? `${planObj.name} ($${planObj.priceAud}/mo AUD)` : `3-Day Free Trial`,
     status: isPaid ? (user.subscriptionStatus || 'active') : (trialDaysLeft > 0 ? 'trialing' : 'trial_expired'),
     trialDaysLeft,
     trialEndsAt: user.trialEndsAt || null,
@@ -301,7 +301,7 @@ function buildViralFooterHtml(profile = {}, dark = false) {
   const border = dark ? '#253344' : '#e2e8f0';
   const linkColor = dark ? '#fbbf24' : '#d97706';
   return `<div style="margin:22px auto 6px; max-width:920px; padding-top:14px; border-top:1px solid ${border}; text-align:center; font-size:12px; color:${fg}; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-    ⚡ Powered by <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; font-weight:800; text-decoration:none">AuraTradie</a> — Send job photos, quotes &amp; invoices in 15 seconds · <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; text-decoration:underline">Start 14-day free trial</a>
+    ⚡ Powered by <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; font-weight:800; text-decoration:none">AuraTradie</a> — Send job photos, quotes &amp; invoices in 15 seconds · <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; text-decoration:underline">Start 3-day free trial</a>
   </div>`;
 }
 
@@ -2266,7 +2266,7 @@ async function handleRequest(req, res) {
   }
 
   // =========================================================================
-  // MULTI-TRADIE AUTH, 14-DAY FREE TRIAL & 60-SECOND ONBOARDING
+  // MULTI-TRADIE AUTH, 3-DAY FREE TRIAL & 60-SECOND ONBOARDING
   // =========================================================================
   if (req.method === 'GET' && urlPath === '/api/auth/me') {
     const u = getActiveUser();
@@ -2299,7 +2299,7 @@ async function handleRequest(req, res) {
       }
 
       const id = `trd_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
-      const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+      const trialEndsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
       const newUser = {
         id,
         email,
@@ -3675,7 +3675,7 @@ Return ONLY valid JSON:
       response_type: 'code',
       client_id: xeroClientId,
       redirect_uri: redirectUri,
-      scope: 'openid profile email accounting.transactions accounting.contacts offline_access',
+      scope: 'openid profile email accounting.invoices accounting.contacts offline_access',
       state: crypto.randomBytes(6).toString('hex'),
     }).toString()}`;
     res.writeHead(302, { Location: authUrl });

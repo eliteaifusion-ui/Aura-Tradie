@@ -240,7 +240,7 @@ export function initSaasPlatform(ctx) {
               </div>
               <div class="setup-check ${currentUser ? 'done' : ''}" data-setup-act="auth">
                 <span>${currentUser ? '✅' : '3️⃣'} Create Your Free AuraTradie Cloud Account</span>
-                <small>${currentUser ? escapeHtml(currentUser.email) : '14-day trial, no card →'}</small>
+                <small>${currentUser ? escapeHtml(currentUser.email) : '3-day trial, no card →'}</small>
               </div>
               <div class="setup-check ${hasIntegrations ? 'done' : ''}" data-setup-act="settings">
                 <span>${hasIntegrations ? '✅' : '4️⃣'} Connect Xero &amp; Gmail (Optional)</span>
@@ -366,7 +366,7 @@ export function initSaasPlatform(ctx) {
     const extra = $('auth-signup-fields');
     if (extra) extra.style.display = mode === 'signup' ? 'grid' : 'none';
     const submit = $('auth-submit-btn');
-    if (submit) submit.textContent = mode === 'signup' ? '⚡ Start 14-Day Free Trial (No Card)' : '🔓 Sign In to AuraTradie';
+    if (submit) submit.textContent = mode === 'signup' ? '⚡ Start 3-Day Free Trial (No Card)' : '🔓 Sign In to AuraTradie';
     const err = $('auth-error');
     if (err) err.style.display = 'none';
   }
@@ -378,7 +378,7 @@ export function initSaasPlatform(ctx) {
       $('auth-signedin-view').style.display = 'grid';
       $('auth-user-email').textContent = currentUser.email;
       $('auth-user-biz').textContent = currentUser.businessName || 'Not set yet';
-      $('auth-user-plan').textContent = currentBilling?.planName || '14-Day Free Trial';
+      $('auth-user-plan').textContent = currentBilling?.planName || '3-Day Free Trial';
     } else {
       $('auth-guest-view').style.display = 'grid';
       $('auth-signedin-view').style.display = 'none';
@@ -426,7 +426,7 @@ export function initSaasPlatform(ctx) {
       renderAccountAndPlanBadges();
       authModal?.classList.remove('open');
       await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
-      showToast(authMode === 'signup' ? '🎉 Welcome to AuraTradie! Your 14-day free trial is live.' : `✅ Signed in as ${currentUser.email}`);
+      showToast(authMode === 'signup' ? '🎉 Welcome to AuraTradie! Your 3-day free trial is live.' : `✅ Signed in as ${currentUser.email}`);
       if (authMode === 'signup' && !currentUser.onboardingDone) {
         openOnboardingModal();
       }
@@ -534,7 +534,7 @@ export function initSaasPlatform(ctx) {
 
       if (statusBanner) {
         statusBanner.innerHTML = b.stripeConfigured
-          ? `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · Web checkout secured by Stripe (AUD, cancel anytime).`
+          ? `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · Web checkout secured by Stripe (AUD, cancel anytime) · 🎟️ Promo codes can be entered at Stripe Checkout.`
           : `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · <span style="color:#fde68a">Live Stripe checkout ready once you add <code>STRIPE_SECRET_KEY</code> to <code>.env</code> (zero fake/mock payments).</span>`;
       }
       if (portalBtn) portalBtn.style.display = b.hasCustomerPortal ? 'inline-flex' : 'none';
