@@ -2505,13 +2505,20 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         });
         row.appendChild(btn);
         if (act.kind === 'apply_logo' && (act.previewUrl || act.dataUrl)) {
+          const wrap = document.createElement('div');
+          wrap.style.cssText = 'display:inline-flex; flex-direction:column; align-items:center; gap:5px; margin-top:10px; padding:8px; border-radius:12px; border:2px solid rgba(245,158,11,0.55); background:rgba(15,23,42,0.55); cursor:zoom-in';
+          wrap.title = 'Click logo to view large full-size version';
           const img = document.createElement('img');
           img.src = act.previewUrl || act.dataUrl;
-          img.alt = 'Generated Business Logo — click to view full size';
-          img.title = 'Click to view full size';
-          img.style.cssText = 'width:120px; height:120px; object-fit:contain; border-radius:10px; border:1px solid var(--border-strong); background:#ffffff; padding:4px; display:block; margin-top:8px; cursor:zoom-in';
-          img.addEventListener('click', () => openLogoLightbox?.(act.dataUrl || act.previewUrl));
-          msg.appendChild(img);
+          img.alt = 'Generated Business Logo — click to view large';
+          img.style.cssText = 'width:136px; height:136px; object-fit:contain; border-radius:10px; background:#ffffff; padding:6px; display:block';
+          const cap = document.createElement('div');
+          cap.textContent = '🔍 Click logo to see large version';
+          cap.style.cssText = 'font-size:11.5px; font-weight:700; color:#fbbf24';
+          wrap.appendChild(img);
+          wrap.appendChild(cap);
+          wrap.addEventListener('click', () => openLogoLightbox?.(act.dataUrl || act.previewUrl));
+          msg.appendChild(wrap);
         }
       });
     }

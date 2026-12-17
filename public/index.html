@@ -1429,8 +1429,9 @@
               <div class="form-group" style="grid-column:1/-1">
                 <label>Business Logo — Upload Your Own OR Tell AI What You Want</label>
                 <div style="display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; background:var(--surface-2); border:1px solid var(--border-strong); border-radius:12px; padding:14px">
-                  <div style="width:92px; height:92px; border-radius:12px; background:var(--surface); border:1px dashed var(--border-strong); display:grid; place-items:center; overflow:hidden; flex-shrink:0; cursor:pointer; position:relative" id="logo-preview-box" title="Click logo to zoom & preview full size">
-                    <img id="logo-preview-img" alt="Business Logo" style="display:none; width:100%; height:100%; object-fit:contain; padding:4px; cursor:zoom-in" />
+                  <div style="width:116px; height:116px; border-radius:12px; background:var(--surface); border:2px dashed var(--border-strong); display:grid; place-items:center; overflow:hidden; flex-shrink:0; cursor:pointer; position:relative; transition:transform .15s, border-color .15s, box-shadow .15s" id="logo-preview-box" title="Click logo to view a large full-size version">
+                    <img id="logo-preview-img" alt="Business Logo — click to view large" style="display:none; width:100%; height:100%; object-fit:contain; padding:6px; cursor:zoom-in" />
+                    <span id="logo-zoom-hint" style="display:none; position:absolute; left:0; right:0; bottom:0; background:rgba(15,23,42,0.82); color:#f8fafc; font-size:10px; font-weight:700; text-align:center; padding:3px 4px; pointer-events:none">🔍 Click to enlarge</span>
                     <span id="logo-preview-empty" style="font-size:11px; color:var(--text-dim); text-align:center; padding:6px">No logo yet</span>
                   </div>
                   <div style="flex:1; min-width:240px; display:grid; gap:8px">
@@ -1449,6 +1450,7 @@
                     </div>
                     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
                       <button class="btn btn-secondary btn-sm" type="button" id="btn-upload-logo">📁 Upload Logo File</button>
+                      <button class="btn btn-secondary btn-sm" type="button" id="btn-view-logo-large" style="display:none">🔍 View Large</button>
                       <button class="btn btn-secondary btn-sm" type="button" id="btn-download-logo" style="display:none">⬇️ Download PNG</button>
                       <button class="btn btn-ghost btn-sm" type="button" id="btn-clear-logo" style="display:none">🗑️ Remove</button>
                       <input type="file" accept="image/*" id="input-logo" class="hidden-input" />
@@ -1874,17 +1876,17 @@
 
   <!-- FULL-SIZE LOGO PREVIEW LIGHTBOX MODAL -->
   <div class="modal-backdrop" id="logo-lightbox-modal" role="dialog" aria-modal="true" aria-label="Full-Size Logo Preview">
-    <div class="modal-dialog" style="width:min(540px, 94vw)">
+    <div class="modal-dialog" style="width:min(820px, 95vw)">
       <div class="modal-header">
         <div>
-          <strong style="font-size:15.5px">🎨 Full-Size Business Logo Preview</strong>
-          <div style="font-size:12px; color:var(--text-muted)">Click Dark / Light preview to see how your logo looks on vans, PDFs &amp; portals.</div>
+          <strong style="font-size:16px">🎨 Large Business Logo Preview</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Switch Light / Dark background to see how your logo looks on vans, invoices &amp; uniforms.</div>
         </div>
         <button class="btn btn-ghost btn-sm" type="button" id="logo-lb-close">✕</button>
       </div>
-      <div style="padding:18px; display:grid; gap:14px">
-        <div id="logo-lb-stage" style="background:#ffffff; border:1px solid var(--border-strong); border-radius:14px; padding:22px; display:grid; place-items:center; min-height:320px">
-          <img id="logo-lb-img" alt="Full Size Business Logo" style="max-width:100%; max-height:380px; object-fit:contain; border-radius:10px" />
+      <div style="padding:18px; display:grid; gap:14px; overflow:auto">
+        <div id="logo-lb-stage" style="background:#ffffff; border:1px solid var(--border-strong); border-radius:14px; padding:26px; display:grid; place-items:center; min-height:440px">
+          <img id="logo-lb-img" alt="Large Business Logo" style="width:min(620px, 84vw); max-height:66vh; object-fit:contain; border-radius:12px" />
         </div>
         <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap; align-items:center">
           <div class="subtabs">
@@ -1892,7 +1894,7 @@
             <button class="subtab-btn" type="button" id="logo-lb-bg-dark">🌙 Dark Background</button>
           </div>
           <div style="display:flex; gap:8px">
-            <button class="btn btn-success btn-sm" type="button" id="logo-lb-download">⬇️ Download PNG</button>
+            <button class="btn btn-success btn-sm" type="button" id="logo-lb-download">⬇️ Download High-Res PNG</button>
             <button class="btn btn-secondary btn-sm" type="button" id="logo-lb-done">Close</button>
           </div>
         </div>

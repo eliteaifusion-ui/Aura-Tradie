@@ -1145,9 +1145,14 @@ async function generateVisualAsset(kind, btnEl, { tweakExisting = false } = {}) 
       state.profile.logoDataUrl = await normalizeLogoToJpeg(data.dataUrl, 320);
       localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
       refreshLogoPreview();
-      openLogoLightbox(data.dataUrl);
+      const box = $('logo-preview-box');
+      if (box) {
+        box.style.borderColor = '#f59e0b';
+        box.style.borderStyle = 'solid';
+        box.style.boxShadow = '0 0 0 4px rgba(245, 158, 11, 0.28)';
+      }
       if (state.currentJob) renderReportView(state.currentJob);
-      showToast(tweakExisting ? '✨ Logo upgraded & applied to your invoices, quotes & reports!' : '✨ Custom AI logo created & applied to your invoices, quotes & reports!');
+      showToast(tweakExisting ? '✨ Logo upgraded! Click on the logo to view it large.' : '✨ Custom logo ready! Click on the logo to view it large.');
     } else if (kind === 'upsell_preview' && state.currentJob) {
       state.currentJob.upsellPreviewDataUrl = data.dataUrl;
       await saveJobToVault(state.currentJob);
@@ -1770,8 +1775,8 @@ function renderVault() {
             .map(
               (p) => `
             <div class="thumb-card">
-              <a href="${escapeHtml(photoSrc(p))}" target="_blank" title="Open full photo">
-                <img src="${escapeHtml(photoSrc(p))}" alt="${escapeHtml(p.name || 'Photo')}" style="height:76px" loading="lazy" />
+              <a href="${escapeHtml(photoSrc(p))}" class="${item.kind === 'logo' ? 'vault-logo-zoom' : ''}" data-zoom-src="${escapeHtml(photoSrc(p))}" target="_blank" title="${item.kind === 'logo' ? 'Click to view large logo' : 'Open full photo'}">
+                <img src="${escapeHtml(photoSrc(p))}" alt="${escapeHtml(p.name || 'Photo')}" style="height:76px; ${item.kind === 'logo' ? 'object-fit:contain; background:#fff; padding:4px; cursor:zoom-in' : ''}" loading="lazy" />
               </a>
               <div class="thumb-footer">
                 <span class="thumb-label">${escapeHtml(p.tag || p.name || 'Photo')}</span>
@@ -1842,6 +1847,12 @@ function renderVault() {
       }
     });
 
+    card.querySelectorAll('.vault-logo-zoom').forEach((a) => {
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        openLogoLightbox(a.dataset.zoomSrc || a.getAttribute('href'));
+      });
+    });
     card.querySelector('.vault-open-btn')?.addEventListener('click', () => openVaultJobInWorkspace(item));
     card.querySelector('.vault-open-clean-btn')?.addEventListener('click', () => {
       window.__sitesnapTools?.openSavedCleanDoc?.(item.report);
@@ -1942,15 +1953,19 @@ function openLogoLightbox(src) {
 function refreshLogoPreview() {
   const img = $('logo-preview-img');
   const empty = $('logo-preview-empty');
+  const zoomHint = $('logo-zoom-hint');
+  const viewLarge = $('btn-view-logo-large');
   const dl = $('btn-download-logo');
   const clr = $('btn-clear-logo');
   const tweak = $('btn-nb3-tweak-logo');
   const hasLogo = Boolean(state.profile?.logoDataUrl);
   if (img) {
-    img.src = hasLogo ? state.profile.logoDataUrl : '';
+    img.src = hasLogo ? (state.logoSourceForAi || state.profile.logoDataUrl) : '';
     img.style.display = hasLogo ? 'block' : 'none';
   }
   if (empty) empty.style.display = hasLogo ? 'none' : 'block';
+  if (zoomHint) zoomHint.style.display = hasLogo ? 'block' : 'none';
+  if (viewLarge) viewLarge.style.display = hasLogo ? 'inline-flex' : 'none';
   if (dl) dl.style.display = hasLogo ? 'inline-flex' : 'none';
   if (clr) clr.style.display = hasLogo ? 'inline-flex' : 'none';
   if (tweak) tweak.style.display = hasLogo ? 'inline-flex' : 'none';
@@ -2141,10 +2156,17 @@ async function init() {
     const src = state.logoSourceForAi || state.profile?.logoDataUrl;
     if (src) openLogoLightbox(src);
   });
+  $('btn-view-logo-large')?.addEventListener('click', () => {
+    const src = state.logoSourceForAi || state.profile?.logoDataUrl;
+    if (src) openLogoLightbox(src);
+  });
   $('logo-lb-close')?.addEventListener('click', () => $('logo-lightbox-modal')?.classList.remove('open'));
   $('logo-lb-done')?.addEventListener('click', () => $('logo-lightbox-modal')?.classList.remove('open'));
   $('logo-lightbox-modal')?.addEventListener('click', (e) => {
     if (e.target === $('logo-lightbox-modal')) $('logo-lightbox-modal')?.classList.remove('open');
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') $('logo-lightbox-modal')?.classList.remove('open');
   });
   $('logo-lb-bg-light')?.addEventListener('click', () => {
     if ($('logo-lb-stage')) $('logo-lb-stage').style.background = '#ffffff';

@@ -1063,8 +1063,8 @@ body.paywall-locked {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 100;
-  background: rgba(5, 8, 12, 0.86);
+  z-index: 5000;
+  background: rgba(5, 8, 12, 0.88);
   backdrop-filter: blur(8px);
   display: none;
   place-items: center;
