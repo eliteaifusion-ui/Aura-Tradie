@@ -1021,6 +1021,96 @@ function hexToPdfRgb(hex, fallback = [0.85, 0.47, 0.02]) {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
+// Extract raw JPEG bytes + dimensions from a data:image/jpeg dataUrl for native PDF 1.4 /DCTDecode embedding
+function extractPdfJpeg(dataUrl) {
+  const parsed = parseDataUrl(dataUrl);
+  if (!parsed || !/jpe?g/i.test(parsed.mimeType || '')) return null;
+  const buf = Buffer.from(parsed.data, 'base64');
+  if (buf.length < 10 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 8 < buf.length) {
+    if (buf[i] !== 0xff) { i++; continue; }
+    while (i < buf.length && buf[i] === 0xff) i++;
+    if (i >= buf.length) break;
+    const marker = buf[i++];
+    if (marker === 0xd9 || marker === 0xda) break;
+    if (i + 2 > buf.length) break;
+    const segLen = buf.readUInt16BE(i);
+    if (segLen < 2 || i + segLen > buf.length) break;
+    // SOF0 / SOF1 / SOF2 / SOF3 markers hold exact image height & width
+    if (marker >= 0xc0 && marker <= 0xc3 && segLen >= 7) {
+      const height = buf.readUInt16BE(i + 3);
+      const width = buf.readUInt16BE(i + 5);
+      const components = buf[i + 7] || 3;
+      if (width > 0 && height > 0) {
+        return { buf, width, height, colorSpace: components === 1 ? '/DeviceGray' : '/DeviceRGB' };
+      }
+    }
+    i += segLen;
+  }
+  return null;
+}
+
+function assemblePdf14({ pages, W, H, logoJpeg = null }) {
+  const objs = []; // each entry is a Buffer
+  const addTextObj = (str) => {
+    objs.push(Buffer.from(str, 'latin1'));
+    return objs.length;
+  };
+  const addBinObj = (headerStr, binBuf, footerStr = '\nendstream') => {
+    objs.push(Buffer.concat([Buffer.from(headerStr, 'latin1'), binBuf, Buffer.from(footerStr, 'latin1')]));
+    return objs.length;
+  };
+
+  const catalogId = addTextObj('');
+  const pagesId = addTextObj('');
+  const f1Id = addTextObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const f2Id = addTextObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
+  let im1Id = 0;
+  if (logoJpeg) {
+    im1Id = addBinObj(
+      `<< /Type /XObject /Subtype /Image /Width ${logoJpeg.width} /Height ${logoJpeg.height} /ColorSpace ${logoJpeg.colorSpace} /BitsPerComponent 8 /Filter /DCTDecode /Length ${logoJpeg.buf.length} >>\nstream\n`,
+      logoJpeg.buf
+    );
+  }
+
+  const xobjRes = im1Id ? ` /XObject << /Im1 ${im1Id} 0 R >>` : '';
+  const pageIds = [];
+  for (const stream of pages) {
+    const streamBuf = Buffer.from(stream, 'latin1');
+    const contentId = addBinObj(`<< /Length ${streamBuf.length} >>\nstream\n`, streamBuf);
+    const pageId = addTextObj(
+      `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1Id} 0 R /F2 ${f2Id} 0 R >>${xobjRes} >> /Contents ${contentId} 0 R >>`
+    );
+    pageIds.push(pageId);
+  }
+
+  objs[catalogId - 1] = Buffer.from(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`, 'latin1');
+  objs[pagesId - 1] = Buffer.from(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`, 'latin1');
+
+  const headerBuf = Buffer.from('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n', 'latin1');
+  const parts = [headerBuf];
+  const offsets = [0];
+  let pos = headerBuf.length;
+
+  objs.forEach((bodyBuf, idx) => {
+    offsets.push(pos);
+    const pre = Buffer.from(`${idx + 1} 0 obj\n`, 'latin1');
+    const post = Buffer.from('\nendobj\n', 'latin1');
+    parts.push(pre, bodyBuf, post);
+    pos += pre.length + bodyBuf.length + post.length;
+  });
+
+  const xrefPos = pos;
+  const xrefLines = [`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`];
+  for (let i = 1; i <= objs.length; i++) {
+    xrefLines.push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  }
+  xrefLines.push(`trailer\n<< /Size ${objs.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`);
+  parts.push(Buffer.from(xrefLines.join(''), 'latin1'));
+  return Buffer.concat(parts);
+}
+
 function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   const W = 595;
   const H = 842;
@@ -1029,6 +1119,7 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   const accent = hexToPdfRgb(profile.accentColor || '#d97706');
   const rgb = (c) => c.map((v) => v.toFixed(3)).join(' ');
   const money = (n) => `$${Number(n || 0).toFixed(2)}`;
+  const logoJpeg = extractPdfJpeg(profile.logoDataUrl || '');
 
   const pages = [];
   let ops = [];
@@ -1062,13 +1153,22 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
     text(clean, Math.max(M, rightX - estW), yy, size, bold, color);
   };
 
-  // Header Banner
-  const headerH = 82;
+  // Header Banner (with embedded business logo when uploaded or AI-generated!)
+  const headerH = 84;
   fillRect(0, H - headerH, W, headerH, [0.067, 0.094, 0.153]);
   fillRect(0, H - headerH - 5, W, 5, accent);
-  text(profile.businessName || 'Trade Services', M, H - 36, 18, true, [1, 1, 1]);
+  let titleX = M;
+  if (logoJpeg) {
+    const boxSize = 52;
+    const lx = M;
+    const ly = H - headerH + 16;
+    fillRect(lx - 2, ly - 2, boxSize + 4, boxSize + 4, [1, 1, 1]);
+    ops.push(`q ${boxSize} 0 0 ${boxSize} ${lx.toFixed(1)} ${ly.toFixed(1)} cm /Im1 Do Q`);
+    titleX = M + boxSize + 14;
+  }
+  text(profile.businessName || 'Trade Services', titleX, H - 36, 17.5, true, [1, 1, 1]);
   const bizMeta = [profile.tradeType, profile.license, profile.phone, profile.email].filter(Boolean).join('  |  ');
-  if (bizMeta) text(bizMeta.slice(0, 72), M, H - 56, 8.8, false, [0.8, 0.84, 0.88]);
+  if (bizMeta) text(bizMeta.slice(0, logoJpeg ? 58 : 72), titleX, H - 56, 8.6, false, [0.8, 0.84, 0.88]);
 
   textRight('TAX INVOICE', W - M, H - 28, 9.5, true, [0.98, 0.75, 0.14]);
   textRight(inv.invoiceNumber || 'INV-001', W - M, H - 48, 16, true, [1, 1, 1]);
@@ -1226,44 +1326,7 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   }
 
   if (ops.length) pages.push(ops.join('\n'));
-
-  // Assemble PDF 1.4 binary
-  const objs = [];
-  const addObj = (body) => {
-    objs.push(body);
-    return objs.length;
-  };
-  const catalogId = addObj(''); // 1
-  const pagesId = addObj('');   // 2
-  const f1Id = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
-  const f2Id = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
-
-  const pageIds = [];
-  for (const stream of pages) {
-    const len = Buffer.byteLength(stream, 'latin1');
-    const contentId = addObj(`<< /Length ${len} >>\nstream\n${stream}\nendstream`);
-    const pageId = addObj(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1Id} 0 R /F2 ${f2Id} 0 R >> >> /Contents ${contentId} 0 R >>`);
-    pageIds.push(pageId);
-  }
-  objs[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
-  objs[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
-
-  const chunks = ['%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'];
-  const offsets = [0];
-  let pos = Buffer.byteLength(chunks[0], 'latin1');
-  objs.forEach((body, idx) => {
-    offsets.push(pos);
-    const entry = `${idx + 1} 0 obj\n${body}\nendobj\n`;
-    chunks.push(entry);
-    pos += Buffer.byteLength(entry, 'latin1');
-  });
-  const xrefPos = pos;
-  chunks.push(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`);
-  for (let i = 1; i <= objs.length; i++) {
-    chunks.push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
-  }
-  chunks.push(`trailer\n<< /Size ${objs.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`);
-  return Buffer.from(chunks.join(''), 'latin1');
+  return assemblePdf14({ pages, W, H, logoJpeg });
 }
 
 // Pure Zero-Dependency Branded A4 PDF Generator for Cleaned Paperwork Documents
@@ -1274,6 +1337,7 @@ function buildCleanDocPdfBuffer(doc = {}, profile = {}) {
   const CW = W - M * 2;
   const accent = hexToPdfRgb(profile.accentColor || '#d97706');
   const rgb = (c) => c.map((v) => v.toFixed(3)).join(' ');
+  const logoJpeg = extractPdfJpeg(profile.logoDataUrl || '');
 
   const pages = [];
   let ops = [];
@@ -1304,13 +1368,22 @@ function buildCleanDocPdfBuffer(doc = {}, profile = {}) {
     text(clean, Math.max(M, rightX - estW), yy, size, bold, color);
   };
 
-  // Header Banner
-  const headerH = 78;
+  // Header Banner (with embedded business logo!)
+  const headerH = 82;
   fillRect(0, H - headerH, W, headerH, [0.067, 0.094, 0.153]);
   fillRect(0, H - headerH - 5, W, 5, accent);
-  text(profile.businessName || 'Trade Documentation', M, H - 34, 17.5, true, [1, 1, 1]);
+  let titleX = M;
+  if (logoJpeg) {
+    const boxSize = 48;
+    const lx = M;
+    const ly = H - headerH + 17;
+    fillRect(lx - 2, ly - 2, boxSize + 4, boxSize + 4, [1, 1, 1]);
+    ops.push(`q ${boxSize} 0 0 ${boxSize} ${lx.toFixed(1)} ${ly.toFixed(1)} cm /Im1 Do Q`);
+    titleX = M + boxSize + 14;
+  }
+  text(profile.businessName || 'Trade Documentation', titleX, H - 34, 17, true, [1, 1, 1]);
   const bizMeta = [profile.tradeType, profile.license, profile.phone, profile.email].filter(Boolean).join('  |  ');
-  if (bizMeta) text(bizMeta.slice(0, 72), M, H - 54, 8.8, false, [0.8, 0.84, 0.88]);
+  if (bizMeta) text(bizMeta.slice(0, logoJpeg ? 58 : 72), titleX, H - 54, 8.6, false, [0.8, 0.84, 0.88]);
   textRight(String(doc.documentType || 'CLEANED DOCUMENT').toUpperCase(), W - M, H - 30, 9, true, [0.98, 0.75, 0.14]);
   textRight(doc.date || new Date().toISOString().slice(0, 10), W - M, H - 48, 9.5, false, [0.85, 0.88, 0.92]);
 
@@ -1444,39 +1517,7 @@ function buildCleanDocPdfBuffer(doc = {}, profile = {}) {
   }
 
   if (ops.length) pages.push(ops.join('\n'));
-
-  const objs = [];
-  const addObj = (body) => { objs.push(body); return objs.length; };
-  const catalogId = addObj('');
-  const pagesId = addObj('');
-  const f1Id = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
-  const f2Id = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
-  const pageIds = [];
-  for (const stream of pages) {
-    const len = Buffer.byteLength(stream, 'latin1');
-    const contentId = addObj(`<< /Length ${len} >>\nstream\n${stream}\nendstream`);
-    const pageId = addObj(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1Id} 0 R /F2 ${f2Id} 0 R >> >> /Contents ${contentId} 0 R >>`);
-    pageIds.push(pageId);
-  }
-  objs[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
-  objs[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
-
-  const chunks = ['%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'];
-  const offsets = [0];
-  let pos = Buffer.byteLength(chunks[0], 'latin1');
-  objs.forEach((body, idx) => {
-    offsets.push(pos);
-    const entry = `${idx + 1} 0 obj\n${body}\nendobj\n`;
-    chunks.push(entry);
-    pos += Buffer.byteLength(entry, 'latin1');
-  });
-  const xrefPos = pos;
-  chunks.push(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`);
-  for (let i = 1; i <= objs.length; i++) {
-    chunks.push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
-  }
-  chunks.push(`trailer\n<< /Size ${objs.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`);
-  return Buffer.from(chunks.join(''), 'latin1');
+  return assemblePdf14({ pages, W, H, logoJpeg });
 }
 
 function formatMoney(n) {
@@ -2216,7 +2257,10 @@ function renderVariationPortalHtml(varId, entry) {
 <body>
   <div class="card">
     <div class="head">
-      <div><strong style="font-size:18px">${escapeHtml(profile?.businessName || 'Trade Services')}</strong><div style="font-size:12px; color:#cbd5e1">On-Site Extra Work / Scope Variation Confirmation</div></div>
+      <div style="display:flex; align-items:center; gap:12px">
+        ${profile?.logoDataUrl ? `<img src="${profile.logoDataUrl}" alt="Logo" style="width:48px; height:48px; object-fit:contain; border-radius:8px; background:#fff; padding:3px; margin:0; border:none" />` : ''}
+        <div><strong style="font-size:18px">${escapeHtml(profile?.businessName || 'Trade Services')}</strong><div style="font-size:12px; color:#cbd5e1">On-Site Extra Work / Scope Variation Confirmation</div></div>
+      </div>
       <div style="text-align:right; font-family:monospace; font-weight:800; color:#fbbf24">${escapeHtml(variation.variationRef || varId)}</div>
     </div>
     <div class="body">
@@ -2371,9 +2415,12 @@ function renderPublicIntakePortalHtml(slug, cfg, customerNameHint = '', linkObj 
 </head>
 <body>
   <div class="box">
-    <div class="head">
-      <div class="biz">${escapeHtml(biz)}</div>
-      <div class="sub">${escapeHtml(greeting)}</div>
+    <div class="head" style="display:flex; align-items:center; gap:14px">
+      ${cfg.logoDataUrl ? `<img src="${cfg.logoDataUrl}" alt="Logo" style="width:52px; height:52px; object-fit:contain; border-radius:10px; background:#fff; padding:3px; flex-shrink:0" />` : ''}
+      <div>
+        <div class="biz">${escapeHtml(biz)}</div>
+        <div class="sub">${escapeHtml(greeting)}</div>
+      </div>
     </div>
     ${savedHtml}
     <div class="body" id="form-area" style="${hasSaved ? 'display:none' : ''}">
@@ -3379,7 +3426,27 @@ async function composioListConnections(apiKey, userId) {
 
       let promptText = '';
       if (kind === 'logo') {
-        promptText = `Design a clean, ultra-sharp, modern vector-style square emblem logo for a professional "${trade}" trade company named "${biz}". Primary accent color ${accent} on a deep charcoal dark-navy background. Crisp industrial icon mark representing ${trade}, minimal geometric style, balanced composition, clean flat design, NO small unreadable text, suitable for a branded PDF report header.`;
+        const userIdea = String(customPrompt || '').trim();
+        const isEditingExisting = Array.isArray(images) && images.length > 0;
+        if (isEditingExisting && userIdea) {
+          promptText = `EDIT THE ATTACHED BUSINESS LOGO EXACTLY AS REQUESTED BY THE USER.
+STRICT USER INSTRUCTION (OBEY EVERY SINGLE DETAIL LITERALLY): "${userIdea}".
+Keep the overall brand identity of "${biz}" (${trade}) except for every change the user asked for. Override previous colours, shapes, icons, text, or background whenever the user asks. Produce a crisp, centered, high-resolution professional logo suitable for invoices, work vans, and websites.`;
+        } else if (userIdea) {
+          promptText = `STRICT USER LOGO REQUEST — FOLLOW EVERY SINGLE DETAIL LITERALLY AND EXACTLY AS DESCRIBED:
+"${userIdea}"
+
+Context (ONLY use where the user didn't specify their own colours/text/style):
+- Business Name: "${biz}"
+- Trade: "${trade}"
+- Fallback accent color (ONLY if user didn't pick colours): ${accent}
+
+RULES:
+1. Obey EVERY specific icon, animal/mascot, object, colour, background, shape, font style, and text requested by the user — NEVER ignore or replace what the user asked for with generic icons.
+2. Clean, ultra-sharp, centered square professional logo design, studio vector quality, crisp edges, ready for invoices, work vans, uniforms, and websites.`;
+        } else {
+          promptText = `Design a clean, ultra-sharp, modern vector-style square emblem logo for an Australian "${trade}" trade company named "${biz}". Primary accent color ${accent} on a deep charcoal dark-navy background. Crisp industrial icon mark representing ${trade}, minimal geometric style, balanced composition, clean flat design, NO small unreadable text, suitable for invoices, work vans, and branded PDF headers.`;
+        }
       } else if (kind === 'upsell_preview') {
         const upTitle = report.upsellOpportunity?.title || 'Recommended Trade Upgrade';
         const upReason = report.upsellOpportunity?.reason || '';
@@ -3749,6 +3816,7 @@ Return ONLY valid JSON:
         businessName: bizName || slug,
         tradeType: body.tradeType || 'General Trade',
         accentColor: body.accentColor || '#d97706',
+        logoDataUrl: typeof body.logoDataUrl === 'string' && body.logoDataUrl.startsWith('data:image/') ? body.logoDataUrl : '',
         priceBands: body.priceBands || 'Small repair: $180–$380 | Medium job: $450–$1,400 | Major install: $1,500–$4,500+',
         minBudget: Number(body.minBudget || 200),
       };
@@ -5015,6 +5083,7 @@ AVAILABLE ACTIONS (you may chain as many as needed in exact execution order):
 11. "save_link": { "title": "...", "url": "https://...", "folderName": "Optional folder name" }
 12. "move_item": { "query": "Title, ref, or client name of existing Vault item", "targetFolderName": "Target folder name" }
 13. "schedule_job": { "title": "Job title", "clientName": "...", "phone": "...", "address": "...", "suburb": "...", "date": "YYYY-MM-DD", "startTime": "09:00", "durationMins": 90, "crew": "Van 1", "status": "booked|urgent|quoted", "estValue": "$350", "accessNotes": "Gate code / keys", "partsNeeded": "...", "notes": "..." }
+14. "generate_logo": { "prompt": "EXACT detailed description of the logo the tradie asked for — keep EVERY detail, colour, icon, mascot, text, and style they requested!", "businessName": "Optional business name", "folderName": "Optional Vault folder name to save logo into" }
 
 RULES:
 - If the tradie asks to create a folder AND save something into it (e.g. "create an invoice, create a folder named X, and save the invoice into X"), include BOTH "create_folder" and "create_invoice" with "folderName": "X"!
@@ -5418,6 +5487,40 @@ Return ONLY valid JSON:
             label: `Booked "${ev.title}" on ${ev.date} at ${ev.startTime} (${ev.crew})${conflicts.length ? ` — ⚠️ overlaps "${conflicts[0].title}"` : ''}`,
           });
           openActions.push({ kind: 'open_calendar', label: `📅 Open Calendar (${ev.date})`, date: ev.date });
+        } else if (type === 'generate_logo') {
+          const apiKey = String(body.apiKey || process.env.GEMINI_API_KEY || '').trim();
+          const biz = String(args.businessName || profile.businessName || 'Trade Services').trim();
+          const trade = String(profile.tradeType || 'Trade Services').trim();
+          const userIdea = String(args.prompt || command || '').trim();
+          const logoPrompt = `STRICT USER LOGO REQUEST — FOLLOW EVERY SINGLE DETAIL LITERALLY AND EXACTLY AS DESCRIBED:
+"${userIdea}"
+
+Context (ONLY use where the user didn't specify their own colours/text/style):
+- Business Name: "${biz}"
+- Trade: "${trade}"
+- Fallback accent color: ${profile.accentColor || '#d97706'}
+
+Obey EVERY specific icon, animal/mascot, colour, background, shape, text, and style requested by the user. Crisp centered square professional logo, studio vector quality, ready for invoices, vans, and websites.`;
+          const generated = await callNanoBanana3({ apiKey, promptText: logoPrompt, images });
+          const targetFolder = resolveFolder(args.folderName);
+          const logoId = `logo-${Date.now().toString(36)}`;
+          const savedImgs = persistVaultImages(logoId, [{ name: `${biz.replace(/[^a-zA-Z0-9-_]/g, '_') || 'Business'}-Logo.png`, tag: 'Business Logo', dataUrl: generated.dataUrl }], 'logo');
+          upsertVaultEntry({
+            id: logoId,
+            kind: 'saved_photos',
+            folderId: targetFolder ? targetFolder.id : '',
+            title: `${biz} — AI Business Logo`,
+            ref: 'LOGO',
+            status: 'Logo Ready',
+            photos: savedImgs,
+            summary: `Generated from your brief: ${userIdea}`,
+          });
+          steps.push({
+            ok: true,
+            icon: '🎨',
+            label: `Generated your custom logo & saved${targetFolder ? ` into 📁 "${targetFolder.name}"` : ' in Job Vault'}`,
+          });
+          openActions.push({ kind: 'apply_logo', label: '✅ Set as Business Logo', dataUrl: generated.dataUrl, previewUrl: savedImgs[0]?.url || generated.dataUrl });
         }
       }
 

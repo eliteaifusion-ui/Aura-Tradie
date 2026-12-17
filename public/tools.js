@@ -11,7 +11,7 @@ import { attachLiveVoiceButton } from './voice.js';
 // 7. Branded Invoice Creator
 // 8. Smart Trade Parts & Suppliers Hub (Reece, Tradelink, Bunnings, Total Tools & more)
 
-export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusinessName, compressImageFile, showToast, escapeHtml, switchTab, loadIntoJobReport, refreshVault, chooseVaultFolder, openVaultFolder, openCalendarDate, refreshCalendar }) {
+export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusinessName, setLogoDataUrl, compressImageFile, showToast, escapeHtml, switchTab, loadIntoJobReport, refreshVault, chooseVaultFolder, openVaultFolder, openCalendarDate, refreshCalendar }) {
   const $ = (id) => document.getElementById(id);
 
   const toolFiles = {
@@ -132,9 +132,12 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     out.innerHTML = `
       <div class="card" style="margin-bottom:14px">
         <div class="card-header">
-          <div>
-            <h2 class="card-title">💰 ${escapeHtml(q.jobTitle)} <span class="step-tag">${escapeHtml(q.quoteRef)}</span></h2>
-            <p class="card-desc">Client: ${escapeHtml(q.clientName)} • ${escapeHtml(q.propertyAddress)} • Valid ${q.validDays || 14} days</p>
+          <div style="display:flex; align-items:center; gap:12px">
+            ${p.logoDataUrl ? `<img src="${p.logoDataUrl}" alt="Logo" style="width:48px; height:48px; object-fit:contain; border-radius:8px; background:#fff; padding:3px; flex-shrink:0" />` : ''}
+            <div>
+              <h2 class="card-title">💰 ${escapeHtml(q.jobTitle)} <span class="step-tag">${escapeHtml(q.quoteRef)}</span></h2>
+              <p class="card-desc">Client: ${escapeHtml(q.clientName)} • ${escapeHtml(q.propertyAddress)} • Valid ${q.validDays || 14} days</p>
+            </div>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap">
             <button class="btn btn-primary btn-sm" type="button" id="q-to-invoice">🧾 Convert to Invoice</button>
@@ -280,7 +283,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       const w = window.open('', '_blank', 'width=900,height=900');
       w.document.write(`<!DOCTYPE html><html><head><title>Quote ${escapeHtml(q.quoteRef)}</title>
         <style>body{font-family:Arial,sans-serif;padding:28px;color:#111827}h1{margin:0}.head{background:#111827;color:#fff;padding:20px 24px;border-bottom:5px solid ${p.accentColor || '#d97706'};display:flex;justify-content:space-between;border-radius:8px 8px 0 0}.tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:20px 0}.t{border:1.5px solid #cbd5e1;border-radius:10px;padding:14px}.t.rec{border-color:#f59e0b;background:#fffbeb}.pr{font-size:22px;font-weight:900;color:#b45309;margin:8px 0}</style></head><body>
-        <div class="head"><div><h1>${escapeHtml(p.businessName || 'Trade Quote')}</h1><div>${escapeHtml([p.tradeType, p.phone, p.email, p.license].filter(Boolean).join(' • '))}</div></div><div style="text-align:right"><strong>${escapeHtml(q.quoteRef)}</strong><br/>${escapeHtml(q.date)}</div></div>
+        <div class="head"><div style="display:flex; align-items:center; gap:14px">${p.logoDataUrl ? `<img src="${p.logoDataUrl}" alt="Logo" style="width:54px; height:54px; object-fit:contain; border-radius:8px; background:#fff; padding:3px" />` : ''}<div><h1>${escapeHtml(p.businessName || 'Trade Quote')}</h1><div>${escapeHtml([p.tradeType, p.phone, p.email, p.license].filter(Boolean).join(' • '))}</div></div></div><div style="text-align:right"><strong>${escapeHtml(q.quoteRef)}</strong><br/>${escapeHtml(q.date)}</div></div>
         <h2>${escapeHtml(q.jobTitle)}</h2><p><strong>Client:</strong> ${escapeHtml(q.clientName)} | <strong>Site:</strong> ${escapeHtml(q.propertyAddress)}</p><p>${escapeHtml(q.summary)}</p>
         <div class="tiers">${(q.tiers || []).map((t, i) => `<div class="t ${i === 1 ? 'rec' : ''}"><strong>${escapeHtml(t.tier)} — ${escapeHtml(t.badge)}</strong><h3>${escapeHtml(t.headline)}</h3><div class="pr">${escapeHtml(t.priceExGst)} <small>ex GST</small></div><div>${escapeHtml(t.estimatedTime)} • ${escapeHtml(t.warranty)}</div><p>${escapeHtml(t.description)}</p><ul>${(t.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join('')}</ul></div>`).join('')}</div>
         <p><strong>Inclusions:</strong> ${(q.inclusions || []).map(escapeHtml).join(' • ')}</p>
@@ -913,6 +916,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           businessName,
           tradeType: p.tradeType,
           accentColor: p.accentColor,
+          logoDataUrl: p.logoDataUrl || '',
           customerName: $('in-customer-name')?.value.trim() || '',
           priceBands: $('in-bands')?.value.trim() || '',
           minBudget: Number($('in-min-budget')?.value || 200),
@@ -2491,11 +2495,22 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           } else if (act.kind === 'copy_text') {
             await navigator.clipboard.writeText(act.text || '');
             showToast('📋 Copied to clipboard!');
+          } else if (act.kind === 'apply_logo' && act.dataUrl) {
+            setLogoDataUrl?.(act.dataUrl);
+            switchTab('settings');
+            showToast('✅ Logo applied to your Business Profile!');
           } else if (act.kind === 'open_url' && act.url) {
             window.open(act.url, '_blank', 'noopener');
           }
         });
         row.appendChild(btn);
+        if (act.kind === 'apply_logo' && (act.previewUrl || act.dataUrl)) {
+          const img = document.createElement('img');
+          img.src = act.previewUrl || act.dataUrl;
+          img.alt = 'Generated Business Logo';
+          img.style.cssText = 'width:110px; height:110px; object-fit:contain; border-radius:10px; border:1px solid var(--border-strong); background:var(--surface-2); padding:4px; display:block; margin-top:8px';
+          msg.appendChild(img);
+        }
       });
     }
 

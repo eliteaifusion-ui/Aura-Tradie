@@ -76,6 +76,15 @@ export function initSaasPlatform(ctx) {
         ['💬 Copied "On My Way" SMS With Live GPS ETA', '1 tap'],
       ],
     },
+    logo: {
+      input: '🎨 <strong>"Make me a bold gold lightning bolt inside a black shield for Apex Electrical" — or upload your existing logo.</strong>',
+      steps: [
+        ['✨ Custom Studio Business Logo Created From Your Exact Brief', '10 sec'],
+        ['🧾 Auto-Stamped on Every A4 Invoice PDF &amp; Quote', 'Branded'],
+        ['🔗 Shown on Your Customer Photo Links &amp; Variation Portals', 'Pro look'],
+        ['⬇️ Download High-Res PNG for Your Van &amp; Socials (or Tweak Anytime)', 'Yours forever'],
+      ],
+    },
   };
 
   document.querySelectorAll('#lp-demo-tabs .lp-demo-tab').forEach((btn) => {

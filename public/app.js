@@ -1065,12 +1065,45 @@ async function refreshMarketingCanvas() {
   });
 }
 
-async function generateVisualAsset(kind, btnEl) {
+function normalizeLogoToJpeg(dataUrl, size = 320) {
+  return new Promise((resolve) => {
+    if (!dataUrl || typeof dataUrl !== 'string') return resolve('');
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, size, size);
+        const scale = Math.min(size / img.width, size / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+async function generateVisualAsset(kind, btnEl, { tweakExisting = false } = {}) {
   const orig = btnEl?.textContent;
-  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '✨ Generating...'; }
+  if (kind === 'logo' && tweakExisting && !($('logo-ai-prompt')?.value || '').trim()) {
+    showToast('Tell AI what to change on your current logo first (e.g. "make it red" or "white background").');
+    $('logo-ai-prompt')?.focus();
+    return;
+  }
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = tweakExisting ? '🔄 Updating Logo...' : '✨ Generating...'; }
   try {
     let images = [];
-    if (kind === 'upsell_preview' && state.currentJob?.sitePhotos?.length) {
+    if (kind === 'logo' && tweakExisting && state.profile.logoDataUrl) {
+      images = [{ name: 'current-logo.png', dataUrl: state.profile.logoDataUrl }];
+    } else if (kind === 'upsell_preview' && state.currentJob?.sitePhotos?.length) {
       const p0 = state.currentJob.sitePhotos[0];
       images = [{ ...p0, dataUrl: await ensureDataUrl(p0) }];
     } else if (kind === 'social_ad' && state.currentJob?.sitePhotos?.length) {
@@ -1079,25 +1112,41 @@ async function generateVisualAsset(kind, btnEl) {
       );
     }
 
+    const liveProfile =
+      kind === 'logo'
+        ? {
+            ...state.profile,
+            businessName: $('set-biz-name')?.value.trim() || state.profile.businessName,
+            tradeType: $('set-trade')?.value || state.profile.tradeType,
+            accentColor: $('set-color')?.value || state.profile.accentColor,
+          }
+        : state.profile;
+
     const res = await fetch('/api/image/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         kind,
-        profile: state.profile,
+        profile: liveProfile,
         report: state.currentJob?.report || {},
         images,
-        customPrompt: kind === 'social_ad' ? $('social-headline').value.trim() : '',
+        customPrompt:
+          kind === 'logo'
+            ? ($('logo-ai-prompt')?.value || '').trim()
+            : kind === 'social_ad'
+              ? ($('social-headline')?.value || '').trim()
+              : '',
       }),
     });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || 'Could not generate graphic');
 
     if (kind === 'logo') {
-      state.profile.logoDataUrl = data.dataUrl;
+      state.profile.logoDataUrl = await normalizeLogoToJpeg(data.dataUrl, 320);
       localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+      refreshLogoPreview();
       if (state.currentJob) renderReportView(state.currentJob);
-      showToast('✨ Branded trade logo created!');
+      showToast('✨ Custom AI logo created & applied to your invoices, quotes & reports!');
     } else if (kind === 'upsell_preview' && state.currentJob) {
       state.currentJob.upsellPreviewDataUrl = data.dataUrl;
       await saveJobToVault(state.currentJob);
@@ -1875,6 +1924,24 @@ function hydrateSettingsForm() {
   $('set-callout').value = p.calloutFee ?? 95;
   $('set-color').value = p.accentColor || '#d97706';
   if ($('set-remove-branding')) $('set-remove-branding').checked = Boolean(p.removeBranding);
+  refreshLogoPreview();
+}
+
+function refreshLogoPreview() {
+  const img = $('logo-preview-img');
+  const empty = $('logo-preview-empty');
+  const dl = $('btn-download-logo');
+  const clr = $('btn-clear-logo');
+  const tweak = $('btn-nb3-tweak-logo');
+  const hasLogo = Boolean(state.profile?.logoDataUrl);
+  if (img) {
+    img.src = hasLogo ? state.profile.logoDataUrl : '';
+    img.style.display = hasLogo ? 'block' : 'none';
+  }
+  if (empty) empty.style.display = hasLogo ? 'none' : 'block';
+  if (dl) dl.style.display = hasLogo ? 'inline-flex' : 'none';
+  if (clr) clr.style.display = hasLogo ? 'inline-flex' : 'none';
+  if (tweak) tweak.style.display = hasLogo ? 'inline-flex' : 'none';
 }
 
 async function init() {
@@ -2034,7 +2101,38 @@ async function init() {
   ['email-to', 'email-subject', 'email-body'].forEach((id) => $(id).addEventListener('input', updateMailtoLink));
 
   $('btn-nb3-upsell')?.addEventListener('click', (e) => generateVisualAsset('upsell_preview', e.currentTarget));
-  $('btn-nb3-logo')?.addEventListener('click', (e) => generateVisualAsset('logo', e.currentTarget));
+  $('btn-nb3-logo')?.addEventListener('click', (e) => generateVisualAsset('logo', e.currentTarget, { tweakExisting: false }));
+  $('btn-nb3-tweak-logo')?.addEventListener('click', (e) => generateVisualAsset('logo', e.currentTarget, { tweakExisting: true }));
+  attachLiveVoiceButton({
+    buttonEl: $('btn-logo-mic'),
+    inputEl: $('logo-ai-prompt'),
+    statusEl: $('logo-mic-status'),
+    idleLabel: '🎤 Speak',
+    showToast,
+  });
+  $('logo-ai-prompt')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('btn-nb3-logo')?.click();
+    }
+  });
+  document.querySelectorAll('#logo-style-chips [data-logo-style]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const inp = $('logo-ai-prompt');
+      if (!inp) return;
+      const cur = inp.value.trim();
+      inp.value = cur ? `${cur}, ${chip.dataset.logoStyle}` : chip.dataset.logoStyle;
+      inp.focus();
+    });
+  });
+  $('btn-download-logo')?.addEventListener('click', () => {
+    if (!state.profile.logoDataUrl) return;
+    const a = document.createElement('a');
+    a.href = state.profile.logoDataUrl;
+    a.download = `${(state.profile.businessName || 'AuraTradie').replace(/[^a-zA-Z0-9-_]/g, '_')}-Logo.png`;
+    a.click();
+    showToast('⬇️ Downloaded business logo!');
+  });
 
   $('vault-search')?.addEventListener('input', renderVault);
   $('btn-create-folder')?.addEventListener('click', createVaultFolder);
@@ -2133,15 +2231,18 @@ async function init() {
   $('input-logo').addEventListener('change', async (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    state.profile.logoDataUrl = await compressImageFile(f, 320, 0.9);
+    const rawCompressed = await compressImageFile(f, 360, 0.92);
+    state.profile.logoDataUrl = await normalizeLogoToJpeg(rawCompressed, 320);
     localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+    refreshLogoPreview();
     if (state.currentJob) renderReportView(state.currentJob);
-    showToast('Logo uploaded!');
+    showToast('Logo uploaded & applied to your invoices, quotes & links!');
     e.target.value = '';
   });
   $('btn-clear-logo').addEventListener('click', () => {
     state.profile.logoDataUrl = '';
     localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+    refreshLogoPreview();
     if (state.currentJob) renderReportView(state.currentJob);
     showToast('Logo removed');
   });
@@ -2234,6 +2335,12 @@ async function init() {
       state.profile.businessName = name;
       localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
       if ($('set-biz-name')) $('set-biz-name').value = name;
+    },
+    async setLogoDataUrl(dataUrl) {
+      state.profile.logoDataUrl = await normalizeLogoToJpeg(dataUrl, 320);
+      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+      refreshLogoPreview();
+      if (state.currentJob) renderReportView(state.currentJob);
     },
     compressImageFile,
     showToast,

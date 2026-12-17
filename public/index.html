@@ -72,9 +72,10 @@
         </div>
         <div class="lp-demo-tabs" id="lp-demo-tabs">
           <button class="lp-demo-tab active" type="button" data-demo="voice">🤖 Voice Invoice</button>
-          <button class="lp-demo-tab" type="button" data-demo="link">🔗 Customer Photo Link</button>
+          <button class="lp-demo-tab" type="button" data-demo="link">🔗 Customer Link</button>
           <button class="lp-demo-tab" type="button" data-demo="paper">📸 Messy Receipt</button>
           <button class="lp-demo-tab" type="button" data-demo="gps">🗺️ Live GPS Map</button>
+          <button class="lp-demo-tab" type="button" data-demo="logo">🎨 Custom Logo</button>
         </div>
         <div class="lp-voice-bubble" id="lp-demo-input">
           🎤 <strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour + $110 kitchen mixer tap, make a folder called Sarah Norwood, and save the invoice inside."</strong>
@@ -172,8 +173,13 @@
           </div>
           <div class="lp-feat-card">
             <div class="lp-feat-ico">🧾</div>
-            <h3>Instant PDF Invoices + Xero &amp; Gmail</h3>
-            <p>AI polishes rough descriptions into professional scope, adds 10% AU GST, lets you choose BSB/Account or PayID, downloads a crisp A4 PDF, emails from your Gmail, and pushes Draft Invoices straight to Xero.</p>
+            <h3>Instant Branded PDF Invoices + Xero &amp; Gmail</h3>
+            <p>AI polishes rough descriptions into professional scope, stamps your business logo right onto every A4 PDF, adds 10% AU GST &amp; PayID/BSB, emails from your Gmail, and pushes Draft Invoices straight to Xero.</p>
+          </div>
+          <div class="lp-feat-card">
+            <div class="lp-feat-ico">🎨</div>
+            <h3>Upload or AI-Create Your Business Logo</h3>
+            <p>Already have a logo? Upload it in 1 click. Need a fresh one? Type or speak exactly what you want and AI creates your custom logo in seconds — automatically stamped onto every Invoice PDF, Quote, Customer Link &amp; Report.</p>
           </div>
           <div class="lp-feat-card">
             <div class="lp-feat-ico">🗺️</div>
@@ -238,6 +244,12 @@
                 <td>❌ Double entry</td>
               </tr>
               <tr>
+                <td>Upload or AI-create your Business Logo (auto-stamped on all PDFs &amp; links)</td>
+                <td class="hl">✅ Built-In</td>
+                <td>⚠️ Upload only</td>
+                <td>❌ None</td>
+              </tr>
+              <tr>
                 <td>Pricing Model</td>
                 <td class="hl">✅ Flat AUD (Zero per-job fees)</td>
                 <td>❌ Per-job &amp; add-on fees</td>
@@ -268,6 +280,7 @@
               <li>✅ Branded Customer Photo Links (yourbiz/request/...)</li>
               <li>✅ Instant PDF Invoices, 3-Tier Quotes &amp; Variations</li>
               <li>✅ Permanent Job Vault with custom folders &amp; uploads</li>
+              <li>✅ Upload or AI-create your custom Business Logo on all PDFs &amp; links</li>
               <li>✅ Smart Calendar, Live GPS Map + Xero &amp; Gmail sync</li>
             </ul>
             <button class="btn btn-secondary" type="button" data-lp-action="signup" style="width:100%; justify-content:center; margin-top:auto">⚡ Start 3-Day Free Trial ($0 Today)</button>
@@ -1413,13 +1426,34 @@
               <div class="form-group"><label>Hourly Rate ($/hr)</label><input type="number" id="set-hourly" class="field-input" min="0" max="1000" /></div>
               <div class="form-group"><label>Callout Fee ($)</label><input type="number" id="set-callout" class="field-input" min="0" max="1000" /></div>
               <div class="form-group"><label>Brand Color</label><input type="color" id="set-color" class="field-input" style="height:40px; padding:4px" /></div>
-              <div class="form-group">
-                <label>Business Logo</label>
-                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
-                  <button class="btn btn-purple btn-sm" type="button" id="btn-nb3-logo">✨ Create Logo</button>
-                  <button class="btn btn-secondary btn-sm" type="button" id="btn-upload-logo">Upload</button>
-                  <button class="btn btn-ghost btn-sm" type="button" id="btn-clear-logo">Remove</button>
-                  <input type="file" accept="image/*" id="input-logo" class="hidden-input" />
+              <div class="form-group" style="grid-column:1/-1">
+                <label>Business Logo — Upload Your Own OR Tell AI What You Want</label>
+                <div style="display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; background:var(--surface-2); border:1px solid var(--border-strong); border-radius:12px; padding:14px">
+                  <div style="width:92px; height:92px; border-radius:12px; background:var(--surface); border:1px dashed var(--border-strong); display:grid; place-items:center; overflow:hidden; flex-shrink:0" id="logo-preview-box">
+                    <img id="logo-preview-img" alt="Business Logo" style="display:none; width:100%; height:100%; object-fit:contain; padding:4px" />
+                    <span id="logo-preview-empty" style="font-size:11px; color:var(--text-dim); text-align:center; padding:6px">No logo yet</span>
+                  </div>
+                  <div style="flex:1; min-width:240px; display:grid; gap:8px">
+                    <div style="display:flex; gap:8px; flex-wrap:wrap">
+                      <input type="text" id="logo-ai-prompt" class="field-input" style="flex:1; min-width:220px" placeholder='Tell AI exactly what you want (e.g. "Gold lightning bolt inside a black shield with Apex Electrical text")...' />
+                      <button class="btn btn-secondary btn-sm" type="button" id="btn-logo-mic" title="Speak what logo you want">🎤 Speak</button>
+                      <button class="btn btn-purple btn-sm" type="button" id="btn-nb3-logo">✨ Generate Logo</button>
+                      <button class="btn btn-secondary btn-sm" type="button" id="btn-nb3-tweak-logo" style="display:none" title="Edit your current logo using the box above">🔄 Tweak Current</button>
+                    </div>
+                    <div id="logo-mic-status" style="font-size:11px; color:var(--text-muted)">Type or tap 🎤 Speak to describe the exact colours, icon, mascot, or text you want — AI follows your exact instructions.</div>
+                    <div class="copilot-chips" id="logo-style-chips">
+                      <button class="copilot-chip" type="button" data-logo-style="Modern shield emblem badge, dark navy & gold">🛡️ Shield Badge</button>
+                      <button class="copilot-chip" type="button" data-logo-style="Clean minimalist geometric icon on crisp white background">⚡ Minimal Icon</button>
+                      <button class="copilot-chip" type="button" data-logo-style="Bold industrial trade emblem with sharp metallic accents">🏗️ Industrial</button>
+                      <button class="copilot-chip" type="button" data-logo-style="Strong modern mascot icon with bold clean edges">🦁 Bold Mascot</button>
+                    </div>
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+                      <button class="btn btn-secondary btn-sm" type="button" id="btn-upload-logo">📁 Upload Logo File</button>
+                      <button class="btn btn-secondary btn-sm" type="button" id="btn-download-logo" style="display:none">⬇️ Download PNG</button>
+                      <button class="btn btn-ghost btn-sm" type="button" id="btn-clear-logo" style="display:none">🗑️ Remove</button>
+                      <input type="file" accept="image/*" id="input-logo" class="hidden-input" />
+                    </div>
+                  </div>
                 </div>
               </div>
               <div class="form-group" style="grid-column:1/-1">
