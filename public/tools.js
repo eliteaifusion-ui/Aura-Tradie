@@ -890,7 +890,8 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     });
   }
 
-  $('btn-publish-intake')?.addEventListener('click', async () => {
+  $('btn-publish-intake')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
     const p = getProfile();
     const businessName = (inBizInput?.value || p.businessName || '').trim();
     if (!businessName) {
@@ -899,64 +900,86 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       return;
     }
     setBusinessName?.(businessName);
-    const res = await fetch('/api/intake/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        businessName,
-        tradeType: p.tradeType,
-        accentColor: p.accentColor,
-        customerName: $('in-customer-name')?.value.trim() || '',
-        priceBands: $('in-bands').value.trim(),
-        minBudget: Number($('in-min-budget').value || 200),
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) { showToast(data.error || 'Failed'); return; }
-    $('in-link-box').style.display = 'block';
-    $('in-link-url').href = data.intakeUrl;
-    $('in-link-url').textContent = data.intakeUrl;
-    $('in-whatsapp-btn').href = data.whatsappUrl;
-    $('in-sms-preview').value = data.smsInvite;
-    $('in-copy-sms').onclick = async () => {
-      await navigator.clipboard.writeText(data.smsInvite);
-      showToast('📋 Ready-to-send SMS message copied!');
-    };
-    $('in-copy-link').onclick = async () => {
-      await navigator.clipboard.writeText(data.intakeUrl);
-      showToast('🔗 Customer link copied!');
-    };
-    const saveVaultBtn = $('in-save-vault');
-    if (saveVaultBtn) {
-      saveVaultBtn.textContent = '🔐 Save to Folder';
-      saveVaultBtn.onclick = async () => {
-        const picked = await chooseVaultFolder?.({ title: '🔐 Save Customer Link to Folder' });
-        if (!picked) return;
-        await fetch('/api/vault/save', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: data.vaultId || data.linkId,
-            kind: 'customer_link',
-            folderId: picked.folderId,
-            title: $('in-customer-name')?.value.trim()
-              ? `${$('in-customer-name').value.trim()} — Customer Job Link`
-              : `${businessName} — Customer Job Link`,
-            ref: (data.linkId || data.slug || '').toUpperCase(),
-            clientName: $('in-customer-name')?.value.trim() || 'Awaiting Customer',
-            status: 'Saved in Vault',
-            sentLinks: [{ label: 'Customer Job Link (Photos & Details Inside)', url: data.intakeUrl }],
-            summary: 'Customer photos & details stay saved inside this link.',
-          }),
-        });
-        refreshVault?.();
-        saveVaultBtn.textContent = `📁 Saved: ${picked.folderName}`;
-        showToast(`🔐 Customer link saved into "${picked.folderName}"!`);
-      };
+    const origText = btn?.textContent || '🔗 Generate Link';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Generating...';
     }
-    refreshCustomerLinks();
-    refreshVault?.();
-    showToast('🔗 Customer Link ready & saved to Vault!');
+    try {
+      const res = await fetch('/api/intake/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          businessName,
+          tradeType: p.tradeType,
+          accentColor: p.accentColor,
+          customerName: $('in-customer-name')?.value.trim() || '',
+          priceBands: $('in-bands')?.value.trim() || '',
+          minBudget: Number($('in-min-budget')?.value || 200),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `Could not generate link (${res.status})`);
+      }
+      if ($('in-link-box')) $('in-link-box').style.display = 'block';
+      if ($('in-link-url')) {
+        $('in-link-url').href = data.intakeUrl;
+        $('in-link-url').textContent = data.intakeUrl;
+      }
+      if ($('in-whatsapp-btn')) $('in-whatsapp-btn').href = data.whatsappUrl;
+      if ($('in-sms-preview')) $('in-sms-preview').value = data.smsInvite;
+      if ($('in-copy-sms')) {
+        $('in-copy-sms').onclick = async () => {
+          await navigator.clipboard.writeText(data.smsInvite);
+          showToast('📋 Ready-to-send SMS message copied!');
+        };
+      }
+      if ($('in-copy-link')) {
+        $('in-copy-link').onclick = async () => {
+          await navigator.clipboard.writeText(data.intakeUrl);
+          showToast('🔗 Customer link copied!');
+        };
+      }
+      const saveVaultBtn = $('in-save-vault');
+      if (saveVaultBtn) {
+        saveVaultBtn.textContent = '🔐 Save to Folder';
+        saveVaultBtn.onclick = async () => {
+          const picked = await chooseVaultFolder?.({ title: '🔐 Save Customer Link to Folder' });
+          if (!picked) return;
+          await fetch('/api/vault/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: data.vaultId || data.linkId,
+              kind: 'customer_link',
+              folderId: picked.folderId,
+              title: $('in-customer-name')?.value.trim()
+                ? `${$('in-customer-name').value.trim()} — Customer Job Link`
+                : `${businessName} — Customer Job Link`,
+              ref: (data.linkId || data.slug || '').toUpperCase(),
+              clientName: $('in-customer-name')?.value.trim() || 'Awaiting Customer',
+              status: 'Saved in Vault',
+              sentLinks: [{ label: 'Customer Job Link (Photos & Details Inside)', url: data.intakeUrl }],
+              summary: 'Customer photos & details stay saved inside this link.',
+            }),
+          });
+          refreshVault?.();
+          saveVaultBtn.textContent = `📁 Saved: ${picked.folderName}`;
+          showToast(`🔐 Customer link saved into "${picked.folderName}"!`);
+        };
+      }
+      refreshCustomerLinks();
+      refreshVault?.();
+      showToast(`🔗 New unique link created (${data.linkId}) & saved to Vault!`);
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Server not reachable — make sure you are on www.auratradie.com or the server is running.'}`);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
   });
 
   $('btn-refresh-leads')?.addEventListener('click', () => { refreshCustomerLinks(); refreshIntakeLeads(); refreshVault?.(); showToast('Refreshed links, requests & Vault'); });

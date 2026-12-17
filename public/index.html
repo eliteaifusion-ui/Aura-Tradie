@@ -250,11 +250,13 @@
 
               <div class="subtabs" id="cal-view-tabs">
                 <button class="subtab-btn active" type="button" data-calview="month">📆 Month</button>
-                <button class="subtab-btn" type="button" data-calview="week">📋 Week Board</button>
+                <button class="subtab-btn" type="button" data-calview="week">📋 Week</button>
+                <button class="subtab-btn" type="button" data-calview="dispatch">🚐 Dispatch</button>
                 <button class="subtab-btn" type="button" data-calview="day">☀️ Day Run</button>
               </div>
 
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap">
+                <input type="search" id="cal-search" class="field-input" placeholder="🔍 Search client, suburb, parts..." style="width:185px; padding:6px 10px; font-size:12px" />
                 <select id="cal-crew-filter" class="field-select" style="width:auto; padding:6px 10px; font-size:12px">
                   <option value="all">🚐 All Crews</option>
                 </select>
@@ -266,11 +268,27 @@
                   <option value="quoted">🟡 Quoted</option>
                   <option value="completed">🟢 Completed</option>
                 </select>
-                <button class="btn btn-purple btn-sm" type="button" id="btn-cal-optimize">🚗 AI Optimize Day</button>
+                <button class="btn btn-success btn-sm" type="button" id="btn-cal-find-slot">⚡ Find Slot</button>
+                <button class="btn btn-purple btn-sm" type="button" id="btn-cal-optimize">🚗 AI Route</button>
                 <button class="btn btn-secondary btn-sm" type="button" id="btn-cal-export-ics">⬇️ .ics</button>
                 <button class="btn btn-primary btn-sm" type="button" id="btn-cal-new">➕ New Job</button>
               </div>
             </div>
+          </div>
+
+          <!-- SMART OPEN-SLOT / URGENT CALLOUT FINDER DRAWER -->
+          <div class="card" id="cal-slot-panel" style="display:none; margin-bottom:14px; border-color:rgba(16,185,129,0.45)">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px">
+              <strong style="font-size:13.5px">⚡ Smart Open-Slot Finder — Fit Urgent Callouts Near Existing Suburbs</strong>
+              <button class="btn btn-ghost btn-sm" type="button" id="cal-slot-close">✕</button>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end">
+              <div class="form-group" style="flex:1; min-width:160px"><label>Suburb (prioritises nearby days)</label><input id="slot-suburb" class="field-input" placeholder="e.g. Norwood" /></div>
+              <div class="form-group" style="width:130px"><label>Duration (mins)</label><input id="slot-dur" type="number" class="field-input" value="90" min="30" step="15" /></div>
+              <div class="form-group" style="width:140px"><label>Starting From</label><input id="slot-start" type="date" class="field-input" /></div>
+              <button class="btn btn-success btn-sm" type="button" id="btn-slot-search" style="height:38px">🔍 Find Best Slots</button>
+            </div>
+            <div id="cal-slot-results" class="cal-slot-grid" style="margin-top:12px"></div>
           </div>
 
           <!-- KPI Summary Strip -->
@@ -1157,11 +1175,14 @@
       </div>
       <div style="padding:16px 18px; display:grid; gap:12px; overflow-y:auto; max-height:76vh">
         <div id="cal-modal-actions-bar" style="display:none; flex-wrap:wrap; gap:6px; padding-bottom:10px; border-bottom:1px solid var(--border)">
-          <button class="btn btn-success btn-sm" type="button" id="cal-act-omw">💬 Copy "On My Way" SMS</button>
-          <button class="btn btn-secondary btn-sm" type="button" id="cal-act-remind">🔔 Copy Reminder SMS</button>
-          <a class="btn btn-secondary btn-sm" id="cal-act-maps" href="#" target="_blank" rel="noopener">🗺️ Google Maps</a>
+          <button class="btn btn-secondary btn-sm" type="button" id="cal-act-timer">⏱️ Start Timer</button>
+          <a class="btn btn-secondary btn-sm" id="cal-act-call" href="#" style="display:none">📞 Call</a>
+          <button class="btn btn-success btn-sm" type="button" id="cal-act-omw">💬 On My Way SMS</button>
+          <button class="btn btn-secondary btn-sm" type="button" id="cal-act-remind">🔔 Reminder SMS</button>
+          <button class="btn btn-success btn-sm" type="button" id="cal-act-gmail">📧 Email via Gmail</button>
+          <a class="btn btn-secondary btn-sm" id="cal-act-maps" href="#" target="_blank" rel="noopener">🗺️ Maps</a>
           <button class="btn btn-secondary btn-sm" type="button" id="cal-act-ics">⬇️ .ics</button>
-          <button class="btn btn-primary btn-sm" type="button" id="cal-act-report">🖥️ Start Job Report</button>
+          <button class="btn btn-primary btn-sm" type="button" id="cal-act-report">📋 Job Report</button>
           <button class="btn btn-primary btn-sm" type="button" id="cal-act-invoice">🧾 Create Invoice</button>
           <button class="btn btn-purple btn-sm" type="button" id="cal-act-vault">🔐 Save to Vault</button>
         </div>
@@ -1171,6 +1192,8 @@
           <div class="form-group" style="grid-column:1/-1"><label>Job Title</label><input id="cal-f-title" class="field-input" placeholder="e.g. Replace Hot Water Tempering Valve" /></div>
           <div class="form-group"><label>Client Name</label><input id="cal-f-client" class="field-input" placeholder="e.g. Sarah" /></div>
           <div class="form-group"><label>Phone</label><input id="cal-f-phone" class="field-input" placeholder="0400 123 456" /></div>
+          <div class="form-group"><label>Client Email (for Gmail Confirmations)</label><input id="cal-f-email" type="email" class="field-input" placeholder="client@email.com.au" /></div>
+          <div class="form-group"><label>Est. Value ($)</label><input id="cal-f-value" class="field-input" placeholder="e.g. $380" /></div>
           <div class="form-group"><label>Street Address</label><input id="cal-f-address" class="field-input" placeholder="14 King St" /></div>
           <div class="form-group"><label>Suburb</label><input id="cal-f-suburb" class="field-input" placeholder="Norwood" /></div>
           <div class="form-group"><label>Date</label><input id="cal-f-date" type="date" class="field-input" /></div>
@@ -1187,14 +1210,30 @@
               <option value="completed">🟢 Completed</option>
             </select>
           </div>
-          <div class="form-group"><label>Est. Value ($)</label><input id="cal-f-value" class="field-input" placeholder="e.g. $380" /></div>
+          <div class="form-group" id="cal-rec-wrap">
+            <label>🔁 Repeat / Recurring</label>
+            <div style="display:flex; gap:6px">
+              <select id="cal-f-recurrence" class="field-select" style="flex:1">
+                <option value="none">One-off job</option>
+                <option value="weekly">Weekly</option>
+                <option value="fortnightly">Fortnightly</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly (3 mos)</option>
+                <option value="yearly">Yearly</option>
+              </select>
+              <input id="cal-f-rec-count" type="number" class="field-input" value="6" min="2" max="24" style="width:68px; display:none" title="How many occurrences" />
+            </div>
+          </div>
           <div class="form-group"><label>Access / Gate Code / Keys</label><input id="cal-f-access" class="field-input" placeholder="e.g. Side gate 4821, friendly dog" /></div>
           <div class="form-group"><label>Parts to Load on Van</label><input id="cal-f-parts" class="field-input" placeholder="e.g. 20mm tempering valve, flexi hoses" /></div>
         </div>
         <div class="form-group"><label>Notes</label><textarea id="cal-f-notes" class="field-textarea" style="min-height:66px" placeholder="Extra job notes..."></textarea></div>
 
         <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; padding-top:6px">
-          <button class="btn btn-danger btn-sm" type="button" id="cal-modal-delete" style="display:none">🗑️ Delete Job</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap">
+            <button class="btn btn-danger btn-sm" type="button" id="cal-modal-delete" style="display:none">🗑️ Delete Job</button>
+            <button class="btn btn-danger btn-sm" type="button" id="cal-modal-delete-series" style="display:none">🗑️ Delete All Repeats</button>
+          </div>
           <div style="display:flex; gap:8px; margin-left:auto">
             <button class="btn btn-secondary" type="button" id="cal-modal-cancel">Cancel</button>
             <button class="btn btn-primary" type="button" id="cal-modal-save">💾 Save to Calendar</button>

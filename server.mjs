@@ -219,22 +219,22 @@ function sanitizeUser(u) {
   return safe;
 }
 
-function computeBillingSummary(user) {
+function computeBillingSummary(user, isLocal = false) {
   const now = Date.now();
   const stripeConfigured = Boolean((process.env.STRIPE_SECRET_KEY || '').trim());
-  if (!stripeConfigured) {
+  if (!stripeConfigured || isLocal) {
     return {
-      plan: 'trial',
-      planName: '3-Day Free Trial (Local)',
+      plan: user?.plan && ['solo', 'pro', 'crew'].includes(user.plan) ? user.plan : 'trial',
+      planName: isLocal ? '3-Day Free Trial (Local Preview)' : '3-Day Free Trial (Local)',
       status: 'trialing',
       hasAccess: true,
       requiresCard: false,
-      hadTrial: false,
+      hadTrial: Boolean(user?.hadTrial),
       trialDaysLeft: 3,
       trialExpired: false,
       removeBrandingAllowed: true,
-      stripeConfigured: false,
-      hasCustomerPortal: false,
+      stripeConfigured,
+      hasCustomerPortal: Boolean(user?.stripeCustomerId && stripeConfigured),
       plans: SAAS_PLANS,
     };
   }
@@ -337,7 +337,16 @@ function buildViralFooterHtml(profile = {}, dark = false) {
   </div>`;
 }
 
+function isLocalRequest(req) {
+  const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').toLowerCase();
+  return host.startsWith('127.0.0.1') || host.startsWith('localhost');
+}
+
 function getPublicBaseUrl(req) {
+  if (isLocalRequest(req)) {
+    const host = req.headers.host || `127.0.0.1:${PORT}`;
+    return `http://${host}`;
+  }
   if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL;
   const proto = req.headers['x-forwarded-proto'] || 'http';
   const host = req.headers['x-forwarded-host'] || req.headers.host || `127.0.0.1:${PORT}`;
@@ -2305,7 +2314,7 @@ async function handleRequest(req, res) {
     return sendJson(res, 200, {
       ok: true,
       user: sanitizeUser(u),
-      billing: computeBillingSummary(u),
+      billing: computeBillingSummary(u, isLocalRequest(req)),
       totalAccounts: loadUsers().length,
     });
   }
@@ -2432,7 +2441,7 @@ async function handleRequest(req, res) {
   // =========================================================================
   if (req.method === 'GET' && urlPath === '/api/billing/status') {
     const u = getActiveUser();
-    return sendJson(res, 200, { ok: true, billing: computeBillingSummary(u), user: sanitizeUser(u) });
+    return sendJson(res, 200, { ok: true, billing: computeBillingSummary(u, isLocalRequest(req)), user: sanitizeUser(u) });
   }
 
   if (req.method === 'POST' && urlPath === '/api/billing/checkout') {
@@ -2684,15 +2693,16 @@ async function handleRequest(req, res) {
         gmailConnected: Boolean(conn.gmail?.accessToken),
         xeroConnected: Boolean(conn.xero?.accessToken),
       },
-      billing: computeBillingSummary(u),
+      billing: computeBillingSummary(u, isLocalRequest(req)),
     });
   }
 
   // =========================================================================
-  // BACKEND PAYWALL GUARD (Card Required for 3-Day Free Trial when Stripe Live)
+  // BACKEND PAYWALL GUARD (Card Required for 3-Day Free Trial on Live Site)
   // =========================================================================
   if (
     Boolean((process.env.STRIPE_SECRET_KEY || '').trim()) &&
+    !isLocalRequest(req) &&
     urlPath.startsWith('/api/') &&
     !urlPath.startsWith('/api/health') &&
     !urlPath.startsWith('/api/auth/') &&
@@ -3267,7 +3277,12 @@ Return ONLY valid JSON:
       const baseUrl = getPublicBaseUrl(req);
       const customerFor = String(body.customerName || '').trim();
       const custPart = slugifyBusiness(customerFor).slice(0, 18) || 'job';
-      const linkId = `${custPart}-${crypto.randomBytes(2).toString('hex')}`;
+      // Guarantee a brand-new, unique link ID every single time Generate Link is clicked
+      let linkId = '';
+      do {
+        const uniqueSuffix = `${Date.now().toString(36).slice(-4)}${crypto.randomBytes(3).toString('hex')}`;
+        linkId = `${custPart}-${uniqueSuffix}`.toLowerCase();
+      } while (store.links[linkId]);
       const intakeUrl = `${baseUrl}/${slug}/request/${linkId}`;
       const smsInvite = `Hi${customerFor ? ' ' + customerFor : ''}! To save you time and get you an accurate quote fast, tap this link to drop a few photos & tell us what you need done:\n${intakeUrl}\n— ${store.configs[slug].businessName}`;
 
@@ -3946,16 +3961,25 @@ Return ONLY valid JSON:
       const body = await readJsonBody(req);
       const events = loadCalendarEvents();
       const id = String(body.id || `cal-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`);
-      const ev = {
-        id,
+      const recurrence = String(body.recurrence || 'none').trim().toLowerCase();
+      const recurrenceCount = Math.min(24, Math.max(1, Number(body.recurrenceCount || 1)));
+      const isNew = !events.some((x) => x.id === id);
+      const seriesId = String(body.seriesId || (isNew && recurrence !== 'none' && recurrenceCount > 1 ? `ser-${Date.now().toString(36)}` : '')).trim();
+
+      const makeEvent = (evId, dateStr, seq = 1) => ({
+        id: evId,
+        seriesId,
+        recurrence: seriesId ? recurrence : 'none',
+        recurrenceIndex: seriesId ? seq : 1,
         createdAt: body.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         title: String(body.title || 'Trade Job').trim(),
         clientName: String(body.clientName || '').trim(),
+        clientEmail: String(body.clientEmail || '').trim(),
         phone: String(body.phone || '').trim(),
         address: String(body.address || '').trim(),
         suburb: String(body.suburb || '').trim(),
-        date: String(body.date || new Date().toISOString().slice(0, 10)).slice(0, 10),
+        date: String(dateStr || new Date().toISOString().slice(0, 10)).slice(0, 10),
         startTime: String(body.startTime || '08:30').slice(0, 5),
         durationMins: Math.max(15, Number(body.durationMins || 60)),
         crew: String(body.crew || 'Van 1').trim(),
@@ -3964,13 +3988,52 @@ Return ONLY valid JSON:
         accessNotes: String(body.accessNotes || '').trim(),
         partsNeeded: String(body.partsNeeded || '').trim(),
         notes: String(body.notes || '').trim(),
+        trackedMins: Math.max(0, Number(body.trackedMins || 0)),
+        timerStartedAt: body.timerStartedAt || null,
+      });
+
+      const addRecurrenceStep = (baseIso, stepIdx) => {
+        const [y, m, d] = baseIso.split('-').map(Number);
+        const dt = new Date(y, (m || 1) - 1, d || 1);
+        if (recurrence === 'weekly') dt.setDate(dt.getDate() + stepIdx * 7);
+        else if (recurrence === 'fortnightly') dt.setDate(dt.getDate() + stepIdx * 14);
+        else if (recurrence === 'monthly') dt.setMonth(dt.getMonth() + stepIdx);
+        else if (recurrence === 'quarterly') dt.setMonth(dt.getMonth() + stepIdx * 3);
+        else if (recurrence === 'yearly') dt.setFullYear(dt.getFullYear() + stepIdx);
+        const p2 = (n) => String(n).padStart(2, '0');
+        return `${dt.getFullYear()}-${p2(dt.getMonth() + 1)}-${p2(dt.getDate())}`;
       };
-      const conflicts = findCalendarConflicts(events, ev);
-      const idx = events.findIndex((x) => x.id === id);
-      if (idx >= 0) events[idx] = { ...events[idx], ...ev };
-      else events.push(ev);
+
+      const baseDate = String(body.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const createdList = [];
+      let allConflicts = [];
+
+      if (isNew && recurrence !== 'none' && recurrenceCount > 1) {
+        for (let i = 0; i < recurrenceCount; i++) {
+          const evId = i === 0 ? id : `cal-${Date.now().toString(36)}-${i}-${crypto.randomBytes(2).toString('hex')}`;
+          const ev = makeEvent(evId, addRecurrenceStep(baseDate, i), i + 1);
+          const conf = findCalendarConflicts(events, ev);
+          if (conf.length) allConflicts.push(...conf);
+          events.push(ev);
+          createdList.push(ev);
+        }
+      } else {
+        const ev = makeEvent(id, baseDate, 1);
+        allConflicts = findCalendarConflicts(events, ev);
+        const idx = events.findIndex((x) => x.id === id);
+        if (idx >= 0) events[idx] = { ...events[idx], ...ev };
+        else events.push(ev);
+        createdList.push(ev);
+      }
+
       saveCalendarEvents(events);
-      return sendJson(res, 200, { ok: true, event: ev, conflicts, events });
+      return sendJson(res, 200, {
+        ok: true,
+        event: createdList[0],
+        createdCount: createdList.length,
+        conflicts: allConflicts,
+        events,
+      });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
     }
@@ -3979,9 +4042,100 @@ Return ONLY valid JSON:
   const calDelMatch = urlPath.match(/^\/api\/calendar\/events\/([^/]+)$/);
   if (req.method === 'DELETE' && calDelMatch) {
     const id = decodeURIComponent(calDelMatch[1]);
-    const next = loadCalendarEvents().filter((x) => x.id !== id);
+    const parsed = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+    const scope = parsed.searchParams.get('scope') || 'single';
+    const all = loadCalendarEvents();
+    const target = all.find((x) => x.id === id);
+    const next =
+      scope === 'series' && target?.seriesId
+        ? all.filter((x) => x.seriesId !== target.seriesId)
+        : all.filter((x) => x.id !== id);
     saveCalendarEvents(next);
-    return sendJson(res, 200, { ok: true, deleted: id, events: next });
+    return sendJson(res, 200, { ok: true, deleted: id, scope, events: next });
+  }
+
+  // Smart Open-Slot & Urgent Callout Finder (scans next 14 days, scores suburb proximity!)
+  if (req.method === 'POST' && urlPath === '/api/tools/calendar/find-slot') {
+    try {
+      const body = await readJsonBody(req);
+      const durationMins = Math.max(30, Math.min(480, Number(body.durationMins || 90)));
+      const targetSuburb = String(body.suburb || '').trim().toLowerCase();
+      const preferredCrew = String(body.crew || 'all').trim();
+      const startIso = /^\d{4}-\d{2}-\d{2}$/.test(String(body.startDate || ''))
+        ? body.startDate
+        : new Date().toISOString().slice(0, 10);
+      const events = loadCalendarEvents();
+      const knownCrews = Array.from(new Set(['Van 1', 'Van 2', ...events.map((e) => e.crew).filter(Boolean)]));
+      const crewsToCheck = preferredCrew && preferredCrew !== 'all' ? [preferredCrew] : knownCrews;
+
+      const [sy, sm, sd] = startIso.split('-').map(Number);
+      const p2 = (n) => String(n).padStart(2, '0');
+      const toHHMM = (mins) => `${p2(Math.floor(mins / 60))}:${p2(mins % 60)}`;
+      const slots = [];
+
+      for (let dayOffset = 0; dayOffset < 14; dayOffset++) {
+        const dt = new Date(sy, (sm || 1) - 1, (sd || 1) + dayOffset);
+        if (dt.getDay() === 0) continue; // skip Sundays by default
+        const iso = `${dt.getFullYear()}-${p2(dt.getMonth() + 1)}-${p2(dt.getDate())}`;
+        const dayLabel = dt.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
+
+        for (const crew of crewsToCheck) {
+          const crewDay = events
+            .filter((e) => e.date === iso && String(e.crew || '').toLowerCase() === crew.toLowerCase() && e.status !== 'completed')
+            .map((e) => {
+              const s = timeToMinutes(e.startTime);
+              return { ...e, s, e: s + Math.max(15, Number(e.durationMins || 60)) };
+            })
+            .sort((a, b) => a.s - b.s);
+
+          const sameSuburbHit = targetSuburb
+            ? crewDay.find((j) => `${j.suburb} ${j.address}`.toLowerCase().includes(targetSuburb))
+            : null;
+
+          // Scan work window 07:30 (450) to 17:30 (1050) in 30-min increments
+          let cursor = 450;
+          const workEnd = 1050;
+          const gaps = [];
+          for (const job of crewDay) {
+            if (job.s - cursor >= durationMins) {
+              gaps.push({ start: cursor, end: job.s, nearJob: job });
+            }
+            cursor = Math.max(cursor, job.e + 15); // 15-min travel buffer
+          }
+          if (workEnd - cursor >= durationMins) {
+            gaps.push({ start: cursor, end: workEnd, nearJob: crewDay[crewDay.length - 1] || null });
+          }
+
+          if (gaps.length) {
+            const bestGap = gaps[0];
+            let score = 100 - dayOffset * 4 - crewDay.length * 3;
+            let reason = crewDay.length === 0 ? 'Wide-open day' : `Fits cleanly around ${crewDay.length} booked stop${crewDay.length === 1 ? '' : 's'}`;
+            if (sameSuburbHit) {
+              score += 45;
+              reason = `📍 Already in ${sameSuburbHit.suburb || body.suburb} that day — minimal drive time!`;
+            } else if (bestGap.nearJob?.suburb) {
+              reason = `Next to ${bestGap.nearJob.suburb} stop (${crewDay.length} job${crewDay.length === 1 ? '' : 's'} on ${crew})`;
+            }
+            slots.push({
+              date: iso,
+              dayLabel,
+              crew,
+              startTime: toHHMM(bestGap.start),
+              endTime: toHHMM(bestGap.start + durationMins),
+              durationMins,
+              score,
+              sameSuburb: Boolean(sameSuburbHit),
+              reason,
+            });
+          }
+        }
+      }
+
+      slots.sort((a, b) => b.score - a.score || a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
+      return sendJson(res, 200, { ok: true, slots: slots.slice(0, 6) });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
   }
 
   // AI Natural-Language & Screenshot Job Scheduler (detects clashes + books 1 or multiple jobs!)
@@ -3995,7 +4149,7 @@ Return ONLY valid JSON:
       }
       const existing = loadCalendarEvents();
       const dayName = new Date(referenceDate + 'T00:00:00').toLocaleDateString('en-AU', { weekday: 'long' });
-      const promptText = `You are SiteSnap's Smart Australian Trade Dispatch Scheduler for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}).
+      const promptText = `You are AuraTradie's Smart Australian Trade Dispatch Scheduler for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}).
 Today's date is ${referenceDate} (${dayName}).
 Existing upcoming bookings (check for clashes on the same crew/van!):
 ${JSON.stringify(existing.slice(-30).map((e) => ({ date: e.date, startTime: e.startTime, durationMins: e.durationMins, crew: e.crew, suburb: e.suburb, title: e.title })))}
@@ -4014,6 +4168,7 @@ Return ONLY valid JSON:
     {
       "title": "Clear short job title",
       "clientName": "Client name",
+      "clientEmail": "Email if mentioned",
       "phone": "Phone if mentioned",
       "address": "Street address",
       "suburb": "Suburb",
@@ -4030,8 +4185,88 @@ Return ONLY valid JSON:
   ]
 }`;
       const imgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `BOOKING SCREENSHOT #${i + 1}` }));
-      const aiRes = await callVisionJson({ ...aiConfig, promptText, images: imgs });
-      const newBookings = Array.isArray(aiRes.bookings) ? aiRes.bookings : [];
+      let aiRes = {};
+      try {
+        aiRes = await callVisionJson({ ...aiConfig, promptText, images: imgs });
+      } catch (aiErr) {
+        if (!prompt.trim()) throw aiErr;
+        // Graceful local NLP fallback if AI temporarily times out/errors on a plain-text booking
+        aiRes = { summary: '', clashWarning: '', bookings: [] };
+      }
+
+      let newBookings = Array.isArray(aiRes.bookings)
+        ? aiRes.bookings
+        : aiRes.booking && typeof aiRes.booking === 'object'
+          ? [aiRes.booking]
+          : aiRes.title
+            ? [aiRes]
+            : [];
+
+      // Deterministic smart fallback if AI returned empty bookings for a text prompt
+      if (!newBookings.length && prompt.trim()) {
+        const raw = prompt.trim();
+        const lower = raw.toLowerCase();
+        const [ry, rm, rd] = referenceDate.split('-').map(Number);
+        const targetDt = new Date(ry, (rm || 1) - 1, rd || 1);
+        if (/\btomorrow\b/.test(lower)) {
+          targetDt.setDate(targetDt.getDate() + 1);
+        } else {
+          const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+          const foundDayIdx = dayNames.findIndex((dn) => new RegExp(`\\b${dn}\\b`).test(lower));
+          if (foundDayIdx >= 0) {
+            let diff = (foundDayIdx - targetDt.getDay() + 7) % 7;
+            if (diff === 0) diff = 7;
+            targetDt.setDate(targetDt.getDate() + diff);
+          }
+        }
+        const p2 = (n) => String(n).padStart(2, '0');
+        const isoDate = `${targetDt.getFullYear()}-${p2(targetDt.getMonth() + 1)}-${p2(targetDt.getDate())}`;
+
+        let startTime = '09:00';
+        const tm = lower.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
+        if (tm) {
+          let h = Number(tm[1]);
+          const min = Number(tm[2] || 0);
+          if (tm[3] === 'pm' && h < 12) h += 12;
+          if (tm[3] === 'am' && h === 12) h = 0;
+          startTime = `${p2(h)}:${p2(min)}`;
+        }
+        let durationMins = 90;
+        const hrM = lower.match(/(\d+(?:\.\d+)?)\s*(?:hr|hrs|hour|hours)\b/);
+        const minM = lower.match(/(\d+)\s*(?:min|mins|minutes)\b/);
+        if (hrM) durationMins = Math.max(30, Math.round(Number(hrM[1]) * 60));
+        else if (minM) durationMins = Math.max(15, Number(minM[1]));
+
+        const valM = raw.match(/\$\s*[\d,]+(?:\.\d{2})?/);
+        const crewM = raw.match(/\b(Van\s*\d+|Crew\s*\d+)\b/i);
+        const phoneM = raw.match(/\b04\d{2}[\s-]?\d{3}[\s-]?\d{3}\b/);
+        const gateM = raw.match(/(?:gate|code|pin|lockbox)[^,.\n]*/i);
+        const clientM = raw.match(/(?:book|for)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
+
+        newBookings = [
+          {
+            title: raw.slice(0, 72),
+            clientName: clientM ? clientM[1] : '',
+            phone: phoneM ? phoneM[0] : '',
+            address: '',
+            suburb: '',
+            date: isoDate,
+            startTime,
+            durationMins,
+            crew: crewM ? crewM[1] : 'Van 1',
+            status: /\b(urgent|emergency|asap|burst|leak)\b/i.test(raw) ? 'urgent' : 'booked',
+            estValue: valM ? valM[0].replace(/\s+/g, '') : '',
+            accessNotes: gateM ? gateM[0].trim() : '',
+            partsNeeded: '',
+            notes: raw,
+          },
+        ];
+      }
+
+      if (!newBookings.length) {
+        return sendJson(res, 400, { ok: false, error: 'Could not extract a booking — include a job title, day, or time.' });
+      }
+
       const created = [];
       const allConflicts = [];
 
@@ -4042,6 +4277,7 @@ Return ONLY valid JSON:
           updatedAt: new Date().toISOString(),
           title: String(b.title || 'Booked Trade Job').trim(),
           clientName: String(b.clientName || '').trim(),
+          clientEmail: String(b.clientEmail || '').trim(),
           phone: String(b.phone || '').trim(),
           address: String(b.address || '').trim(),
           suburb: String(b.suburb || '').trim(),
@@ -4086,7 +4322,7 @@ Return ONLY valid JSON:
       if (!dayJobs.length) {
         return sendJson(res, 400, { ok: false, error: `No jobs booked on ${date} to optimize.` });
       }
-      const promptText = `You are SiteSnap's Australian Trade Route & Day Optimizer for "${profile.businessName || 'Trade Services'}".
+      const promptText = `You are AuraTradie's Australian Trade Route & Day Optimizer for "${profile.businessName || 'Trade Services'}".
 Optimize the stop order & schedule for ${date} to minimise driving between suburbs, group nearby jobs, highlight any open time gaps where an extra urgent callout can fit, and generate a crisp Morning Crew SMS Brief + combined van parts checklist.
 
 BOOKED JOBS ON ${date}:
