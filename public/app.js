@@ -1093,16 +1093,15 @@ function normalizeLogoToJpeg(dataUrl, size = 320) {
 
 async function generateVisualAsset(kind, btnEl, { tweakExisting = false } = {}) {
   const orig = btnEl?.textContent;
-  if (kind === 'logo' && tweakExisting && !($('logo-ai-prompt')?.value || '').trim()) {
-    showToast('Tell AI what to change on your current logo first (e.g. "make it red" or "white background").');
-    $('logo-ai-prompt')?.focus();
+  if (kind === 'logo' && tweakExisting && !state.profile.logoDataUrl) {
+    showToast('Upload or generate a logo first so AI can upgrade or edit it.');
     return;
   }
-  if (btnEl) { btnEl.disabled = true; btnEl.textContent = tweakExisting ? '🔄 Updating Logo...' : '✨ Generating...'; }
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = tweakExisting ? '✨ Upgrading Logo...' : '✨ Generating...'; }
   try {
     let images = [];
     if (kind === 'logo' && tweakExisting && state.profile.logoDataUrl) {
-      images = [{ name: 'current-logo.png', dataUrl: state.profile.logoDataUrl }];
+      images = [{ name: 'current-logo.png', dataUrl: state.logoSourceForAi || state.profile.logoDataUrl }];
     } else if (kind === 'upsell_preview' && state.currentJob?.sitePhotos?.length) {
       const p0 = state.currentJob.sitePhotos[0];
       images = [{ ...p0, dataUrl: await ensureDataUrl(p0) }];
@@ -1142,11 +1141,13 @@ async function generateVisualAsset(kind, btnEl, { tweakExisting = false } = {}) 
     if (!res.ok || !data.ok) throw new Error(data.error || 'Could not generate graphic');
 
     if (kind === 'logo') {
+      state.logoSourceForAi = data.dataUrl;
       state.profile.logoDataUrl = await normalizeLogoToJpeg(data.dataUrl, 320);
       localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
       refreshLogoPreview();
+      openLogoLightbox(data.dataUrl);
       if (state.currentJob) renderReportView(state.currentJob);
-      showToast('✨ Custom AI logo created & applied to your invoices, quotes & reports!');
+      showToast(tweakExisting ? '✨ Logo upgraded & applied to your invoices, quotes & reports!' : '✨ Custom AI logo created & applied to your invoices, quotes & reports!');
     } else if (kind === 'upsell_preview' && state.currentJob) {
       state.currentJob.upsellPreviewDataUrl = data.dataUrl;
       await saveJobToVault(state.currentJob);
@@ -1927,6 +1928,17 @@ function hydrateSettingsForm() {
   refreshLogoPreview();
 }
 
+function openLogoLightbox(src) {
+  const logoSrc = src || state.profile?.logoDataUrl;
+  if (!logoSrc) return;
+  const modal = $('logo-lightbox-modal');
+  const img = $('logo-lb-img');
+  if (!modal || !img) return;
+  img.src = logoSrc;
+  modal.dataset.currentSrc = logoSrc;
+  modal.classList.add('open');
+}
+
 function refreshLogoPreview() {
   const img = $('logo-preview-img');
   const empty = $('logo-preview-empty');
@@ -2125,10 +2137,39 @@ async function init() {
       inp.focus();
     });
   });
-  $('btn-download-logo')?.addEventListener('click', () => {
-    if (!state.profile.logoDataUrl) return;
+  $('logo-preview-box')?.addEventListener('click', () => {
+    const src = state.logoSourceForAi || state.profile?.logoDataUrl;
+    if (src) openLogoLightbox(src);
+  });
+  $('logo-lb-close')?.addEventListener('click', () => $('logo-lightbox-modal')?.classList.remove('open'));
+  $('logo-lb-done')?.addEventListener('click', () => $('logo-lightbox-modal')?.classList.remove('open'));
+  $('logo-lightbox-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('logo-lightbox-modal')) $('logo-lightbox-modal')?.classList.remove('open');
+  });
+  $('logo-lb-bg-light')?.addEventListener('click', () => {
+    if ($('logo-lb-stage')) $('logo-lb-stage').style.background = '#ffffff';
+    $('logo-lb-bg-light')?.classList.add('active');
+    $('logo-lb-bg-dark')?.classList.remove('active');
+  });
+  $('logo-lb-bg-dark')?.addEventListener('click', () => {
+    if ($('logo-lb-stage')) $('logo-lb-stage').style.background = '#0f172a';
+    $('logo-lb-bg-dark')?.classList.add('active');
+    $('logo-lb-bg-light')?.classList.remove('active');
+  });
+  $('logo-lb-download')?.addEventListener('click', () => {
+    const src = $('logo-lightbox-modal')?.dataset.currentSrc || state.profile.logoDataUrl;
+    if (!src) return;
     const a = document.createElement('a');
-    a.href = state.profile.logoDataUrl;
+    a.href = src;
+    a.download = `${(state.profile.businessName || 'AuraTradie').replace(/[^a-zA-Z0-9-_]/g, '_')}-Logo.png`;
+    a.click();
+    showToast('⬇️ Downloaded business logo!');
+  });
+  $('btn-download-logo')?.addEventListener('click', () => {
+    const src = state.logoSourceForAi || state.profile.logoDataUrl;
+    if (!src) return;
+    const a = document.createElement('a');
+    a.href = src;
     a.download = `${(state.profile.businessName || 'AuraTradie').replace(/[^a-zA-Z0-9-_]/g, '_')}-Logo.png`;
     a.click();
     showToast('⬇️ Downloaded business logo!');
@@ -2231,15 +2272,17 @@ async function init() {
   $('input-logo').addEventListener('change', async (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    const rawCompressed = await compressImageFile(f, 360, 0.92);
-    state.profile.logoDataUrl = await normalizeLogoToJpeg(rawCompressed, 320);
+    const hiResForAi = await compressImageFile(f, 1024, 0.94);
+    state.logoSourceForAi = hiResForAi;
+    state.profile.logoDataUrl = await normalizeLogoToJpeg(hiResForAi, 320);
     localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
     refreshLogoPreview();
     if (state.currentJob) renderReportView(state.currentJob);
-    showToast('Logo uploaded & applied to your invoices, quotes & links!');
+    showToast('Logo uploaded! Click it to zoom, or click ✨ AI Upgrade / Edit Logo to make a pro version.');
     e.target.value = '';
   });
   $('btn-clear-logo').addEventListener('click', () => {
+    state.logoSourceForAi = '';
     state.profile.logoDataUrl = '';
     localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
     refreshLogoPreview();
@@ -2337,11 +2380,13 @@ async function init() {
       if ($('set-biz-name')) $('set-biz-name').value = name;
     },
     async setLogoDataUrl(dataUrl) {
+      state.logoSourceForAi = dataUrl;
       state.profile.logoDataUrl = await normalizeLogoToJpeg(dataUrl, 320);
       localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
       refreshLogoPreview();
       if (state.currentJob) renderReportView(state.currentJob);
     },
+    openLogoLightbox,
     compressImageFile,
     showToast,
     escapeHtml,

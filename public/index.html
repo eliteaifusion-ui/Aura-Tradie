@@ -1429,18 +1429,18 @@
               <div class="form-group" style="grid-column:1/-1">
                 <label>Business Logo — Upload Your Own OR Tell AI What You Want</label>
                 <div style="display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; background:var(--surface-2); border:1px solid var(--border-strong); border-radius:12px; padding:14px">
-                  <div style="width:92px; height:92px; border-radius:12px; background:var(--surface); border:1px dashed var(--border-strong); display:grid; place-items:center; overflow:hidden; flex-shrink:0" id="logo-preview-box">
-                    <img id="logo-preview-img" alt="Business Logo" style="display:none; width:100%; height:100%; object-fit:contain; padding:4px" />
+                  <div style="width:92px; height:92px; border-radius:12px; background:var(--surface); border:1px dashed var(--border-strong); display:grid; place-items:center; overflow:hidden; flex-shrink:0; cursor:pointer; position:relative" id="logo-preview-box" title="Click logo to zoom & preview full size">
+                    <img id="logo-preview-img" alt="Business Logo" style="display:none; width:100%; height:100%; object-fit:contain; padding:4px; cursor:zoom-in" />
                     <span id="logo-preview-empty" style="font-size:11px; color:var(--text-dim); text-align:center; padding:6px">No logo yet</span>
                   </div>
                   <div style="flex:1; min-width:240px; display:grid; gap:8px">
                     <div style="display:flex; gap:8px; flex-wrap:wrap">
-                      <input type="text" id="logo-ai-prompt" class="field-input" style="flex:1; min-width:220px" placeholder='Tell AI exactly what you want (e.g. "Gold lightning bolt inside a black shield with Apex Electrical text")...' />
+                      <input type="text" id="logo-ai-prompt" class="field-input" style="flex:1; min-width:220px" placeholder='Tell AI what logo to create — or upload yours & say how to upgrade it...' />
                       <button class="btn btn-secondary btn-sm" type="button" id="btn-logo-mic" title="Speak what logo you want">🎤 Speak</button>
-                      <button class="btn btn-purple btn-sm" type="button" id="btn-nb3-logo">✨ Generate Logo</button>
-                      <button class="btn btn-secondary btn-sm" type="button" id="btn-nb3-tweak-logo" style="display:none" title="Edit your current logo using the box above">🔄 Tweak Current</button>
+                      <button class="btn btn-purple btn-sm" type="button" id="btn-nb3-logo">✨ Generate New</button>
+                      <button class="btn btn-primary btn-sm" type="button" id="btn-nb3-tweak-logo" style="display:none" title="Upgrade or edit your uploaded/current logo with AI">✨ AI Upgrade / Edit Logo</button>
                     </div>
-                    <div id="logo-mic-status" style="font-size:11px; color:var(--text-muted)">Type or tap 🎤 Speak to describe the exact colours, icon, mascot, or text you want — AI follows your exact instructions.</div>
+                    <div id="logo-mic-status" style="font-size:11px; color:var(--text-muted)">Upload your current logo (or napkin sketch) and click <strong>✨ AI Upgrade / Edit Logo</strong> to make a cleaner pro version — or describe a brand-new logo from scratch.</div>
                     <div class="copilot-chips" id="logo-style-chips">
                       <button class="copilot-chip" type="button" data-logo-style="Modern shield emblem badge, dark navy & gold">🛡️ Shield Badge</button>
                       <button class="copilot-chip" type="button" data-logo-style="Clean minimalist geometric icon on crisp white background">⚡ Minimal Icon</button>
@@ -1866,6 +1866,34 @@
           <p style="margin:10px 0 16px; font-size:13.5px; color:var(--text-muted); line-height:1.55" id="pw-native-msg">Payments and subscription renewals are handled on the AuraTradie web app only — they cannot be completed inside the mobile app. Open your web browser, sign in to your AuraTradie account to update your plan or payment method, then tap Refresh below.</p>
           <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap">
             <button class="btn btn-primary btn-sm" type="button" id="pw-native-refresh">🔄 I've Updated on Web — Refresh</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULL-SIZE LOGO PREVIEW LIGHTBOX MODAL -->
+  <div class="modal-backdrop" id="logo-lightbox-modal" role="dialog" aria-modal="true" aria-label="Full-Size Logo Preview">
+    <div class="modal-dialog" style="width:min(540px, 94vw)">
+      <div class="modal-header">
+        <div>
+          <strong style="font-size:15.5px">🎨 Full-Size Business Logo Preview</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Click Dark / Light preview to see how your logo looks on vans, PDFs &amp; portals.</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" id="logo-lb-close">✕</button>
+      </div>
+      <div style="padding:18px; display:grid; gap:14px">
+        <div id="logo-lb-stage" style="background:#ffffff; border:1px solid var(--border-strong); border-radius:14px; padding:22px; display:grid; place-items:center; min-height:320px">
+          <img id="logo-lb-img" alt="Full Size Business Logo" style="max-width:100%; max-height:380px; object-fit:contain; border-radius:10px" />
+        </div>
+        <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap; align-items:center">
+          <div class="subtabs">
+            <button class="subtab-btn active" type="button" id="logo-lb-bg-light">☀️ Light Background</button>
+            <button class="subtab-btn" type="button" id="logo-lb-bg-dark">🌙 Dark Background</button>
+          </div>
+          <div style="display:flex; gap:8px">
+            <button class="btn btn-success btn-sm" type="button" id="logo-lb-download">⬇️ Download PNG</button>
+            <button class="btn btn-secondary btn-sm" type="button" id="logo-lb-done">Close</button>
           </div>
         </div>
       </div>

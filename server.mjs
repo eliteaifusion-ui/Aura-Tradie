@@ -3417,7 +3417,7 @@ async function composioListConnections(apiKey, userId) {
       const body = await readJsonBody(req);
       const apiKey = String(body.apiKey || process.env.GEMINI_API_KEY || '').trim();
       if (!apiKey) {
-        return sendJson(res, 400, { ok: false, error: 'Gemini API key is required for Nano Banana 3.' });
+        return sendJson(res, 400, { ok: false, error: 'AI service key is required to generate graphics.' });
       }
       const { kind = 'logo', profile = {}, report = {}, images = [], customPrompt = '' } = body;
       const biz = profile.businessName || 'Trade Services';
@@ -3429,9 +3429,12 @@ async function composioListConnections(apiKey, userId) {
         const userIdea = String(customPrompt || '').trim();
         const isEditingExisting = Array.isArray(images) && images.length > 0;
         if (isEditingExisting && userIdea) {
-          promptText = `EDIT THE ATTACHED BUSINESS LOGO EXACTLY AS REQUESTED BY THE USER.
+          promptText = `USE THE ATTACHED UPLOADED/EXISTING LOGO AS THE STARTING DESIGN AND REDESIGN / EDIT IT EXACTLY AS REQUESTED BY THE USER.
 STRICT USER INSTRUCTION (OBEY EVERY SINGLE DETAIL LITERALLY): "${userIdea}".
-Keep the overall brand identity of "${biz}" (${trade}) except for every change the user asked for. Override previous colours, shapes, icons, text, or background whenever the user asks. Produce a crisp, centered, high-resolution professional logo suitable for invoices, work vans, and websites.`;
+Keep the recognizable core brand identity of "${biz}" (${trade}) from the attached logo except for every change, upgrade, colour, icon, text, or style the user asked for. Produce an ultra-sharp, centered, high-resolution agency-grade logo suitable for invoices, work vans, uniforms, and websites.`;
+        } else if (isEditingExisting) {
+          promptText = `REDESIGN AND UPGRADE THE ATTACHED UPLOADED LOGO / SKETCH INTO AN ULTRA-SHARP, MODERN, STUDIO-QUALITY PROFESSIONAL LOGO for "${biz}" (${trade}).
+Preserve the original logo's core symbol, concept, and readable text, but dramatically upgrade the line precision, geometry, lighting/contrast, typography, and polish to agency-grade vector quality. Centered square layout, razor-sharp edges, ready for invoices, work vans, uniforms, and client portals.`;
         } else if (userIdea) {
           promptText = `STRICT USER LOGO REQUEST — FOLLOW EVERY SINGLE DETAIL LITERALLY AND EXACTLY AS DESCRIBED:
 "${userIdea}"
@@ -3463,7 +3466,7 @@ RULES:
       const generated = await callNanoBanana3({ apiKey, promptText, images });
       return sendJson(res, 200, { ok: true, ...generated });
     } catch (err) {
-      return sendJson(res, 502, { ok: false, error: err.message || 'Nano Banana 3 image generation failed.' });
+      return sendJson(res, 502, { ok: false, error: err.message || 'AI logo studio generation failed.' });
     }
   }
 
@@ -5083,7 +5086,7 @@ AVAILABLE ACTIONS (you may chain as many as needed in exact execution order):
 11. "save_link": { "title": "...", "url": "https://...", "folderName": "Optional folder name" }
 12. "move_item": { "query": "Title, ref, or client name of existing Vault item", "targetFolderName": "Target folder name" }
 13. "schedule_job": { "title": "Job title", "clientName": "...", "phone": "...", "address": "...", "suburb": "...", "date": "YYYY-MM-DD", "startTime": "09:00", "durationMins": 90, "crew": "Van 1", "status": "booked|urgent|quoted", "estValue": "$350", "accessNotes": "Gate code / keys", "partsNeeded": "...", "notes": "..." }
-14. "generate_logo": { "prompt": "EXACT detailed description of the logo the tradie asked for — keep EVERY detail, colour, icon, mascot, text, and style they requested!", "businessName": "Optional business name", "folderName": "Optional Vault folder name to save logo into" }
+14. "generate_logo": { "prompt": "EXACT detailed description of the logo or logo edit/upgrade the tradie asked for — keep EVERY detail, colour, icon, mascot, text, and style they requested!", "editExisting": false, "businessName": "Optional business name", "folderName": "Optional Vault folder name to save logo into" } (Set "editExisting": true if the tradie attached a logo image OR asked to improve/upgrade/edit/redesign their current logo!)
 
 RULES:
 - If the tradie asks to create a folder AND save something into it (e.g. "create an invoice, create a folder named X, and save the invoice into X"), include BOTH "create_folder" and "create_invoice" with "folderName": "X"!
@@ -5492,7 +5495,16 @@ Return ONLY valid JSON:
           const biz = String(args.businessName || profile.businessName || 'Trade Services').trim();
           const trade = String(profile.tradeType || 'Trade Services').trim();
           const userIdea = String(args.prompt || command || '').trim();
-          const logoPrompt = `STRICT USER LOGO REQUEST — FOLLOW EVERY SINGLE DETAIL LITERALLY AND EXACTLY AS DESCRIBED:
+          const wantsEditCurrent = Boolean(args.editExisting) || /\b(upgrade|improve|better version|redesign|edit|tweak|clean up|moderni[sz]e|fix)\b.{0,30}\b(my |this |current |existing |uploaded )?logo\b/i.test(command);
+          const logoImages = images.length > 0
+            ? images
+            : (wantsEditCurrent && profile.logoDataUrl ? [{ name: 'current-logo.jpg', dataUrl: profile.logoDataUrl }] : []);
+          const isEditingExisting = logoImages.length > 0;
+          const logoPrompt = isEditingExisting
+            ? `USE THE ATTACHED UPLOADED/EXISTING LOGO AS THE STARTING DESIGN AND REDESIGN / UPGRADE / EDIT IT EXACTLY AS REQUESTED BY THE USER.
+STRICT USER INSTRUCTION (OBEY EVERY SINGLE DETAIL LITERALLY): "${userIdea || 'Make a sharper, cleaner, ultra-professional agency-grade version of this logo while preserving its core symbol and identity.'}"
+Business context: "${biz}" (${trade}). Preserve the recognizable core brand identity from the attached logo except for every change, upgrade, colour, icon, text, or style the user asked for. Crisp centered square professional logo, studio vector quality, ready for invoices, work vans, uniforms, and websites.`
+            : `STRICT USER LOGO REQUEST — FOLLOW EVERY SINGLE DETAIL LITERALLY AND EXACTLY AS DESCRIBED:
 "${userIdea}"
 
 Context (ONLY use where the user didn't specify their own colours/text/style):
@@ -5501,7 +5513,7 @@ Context (ONLY use where the user didn't specify their own colours/text/style):
 - Fallback accent color: ${profile.accentColor || '#d97706'}
 
 Obey EVERY specific icon, animal/mascot, colour, background, shape, text, and style requested by the user. Crisp centered square professional logo, studio vector quality, ready for invoices, vans, and websites.`;
-          const generated = await callNanoBanana3({ apiKey, promptText: logoPrompt, images });
+          const generated = await callNanoBanana3({ apiKey, promptText: logoPrompt, images: logoImages });
           const targetFolder = resolveFolder(args.folderName);
           const logoId = `logo-${Date.now().toString(36)}`;
           const savedImgs = persistVaultImages(logoId, [{ name: `${biz.replace(/[^a-zA-Z0-9-_]/g, '_') || 'Business'}-Logo.png`, tag: 'Business Logo', dataUrl: generated.dataUrl }], 'logo');

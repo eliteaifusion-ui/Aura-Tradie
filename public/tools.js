@@ -11,7 +11,7 @@ import { attachLiveVoiceButton } from './voice.js';
 // 7. Branded Invoice Creator
 // 8. Smart Trade Parts & Suppliers Hub (Reece, Tradelink, Bunnings, Total Tools & more)
 
-export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusinessName, setLogoDataUrl, compressImageFile, showToast, escapeHtml, switchTab, loadIntoJobReport, refreshVault, chooseVaultFolder, openVaultFolder, openCalendarDate, refreshCalendar }) {
+export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusinessName, setLogoDataUrl, openLogoLightbox, compressImageFile, showToast, escapeHtml, switchTab, loadIntoJobReport, refreshVault, chooseVaultFolder, openVaultFolder, openCalendarDate, refreshCalendar }) {
   const $ = (id) => document.getElementById(id);
 
   const toolFiles = {
@@ -2507,8 +2507,10 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         if (act.kind === 'apply_logo' && (act.previewUrl || act.dataUrl)) {
           const img = document.createElement('img');
           img.src = act.previewUrl || act.dataUrl;
-          img.alt = 'Generated Business Logo';
-          img.style.cssText = 'width:110px; height:110px; object-fit:contain; border-radius:10px; border:1px solid var(--border-strong); background:var(--surface-2); padding:4px; display:block; margin-top:8px';
+          img.alt = 'Generated Business Logo — click to view full size';
+          img.title = 'Click to view full size';
+          img.style.cssText = 'width:120px; height:120px; object-fit:contain; border-radius:10px; border:1px solid var(--border-strong); background:#ffffff; padding:4px; display:block; margin-top:8px; cursor:zoom-in';
+          img.addEventListener('click', () => openLogoLightbox?.(act.dataUrl || act.previewUrl));
           msg.appendChild(img);
         }
       });
