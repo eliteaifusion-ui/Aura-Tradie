@@ -213,31 +213,61 @@ async function backupUserToStripe(user) {
 async function restoreUserFromStripe({ email = '', customerId = '' }) {
   const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
   if (!stripeKey) return null;
+  const targetEmail = String(email || '').trim().toLowerCase();
   try {
-    let cust = null;
+    let matches = [];
     if (customerId) {
       const r = await fetch(`https://api.stripe.com/v1/customers/${encodeURIComponent(customerId)}?expand[]=subscriptions`, {
         headers: { Authorization: `Bearer ${stripeKey}` },
       });
       const d = await r.json();
-      if (r.ok && d?.id && !d.deleted) cust = d;
+      if (r.ok && d?.id && !d.deleted) matches.push(d);
     }
-    if (!cust && email) {
-      const r = await fetch(
-        `https://api.stripe.com/v1/customers?email=${encodeURIComponent(email.trim().toLowerCase())}&limit=5&expand[]=data.subscriptions`,
+    if (targetEmail) {
+      // Exact lowercase lookup first
+      const r1 = await fetch(
+        `https://api.stripe.com/v1/customers?email=${encodeURIComponent(targetEmail)}&limit=10&expand[]=data.subscriptions`,
         { headers: { Authorization: `Bearer ${stripeKey}` } }
       );
-      const d = await r.json();
-      if (r.ok && Array.isArray(d?.data) && d.data.length) {
-        // Prefer customer with password hash or active subscription
-        cust =
-          d.data.find((c) => c.metadata?.pw_hash && c.subscriptions?.data?.some((s) => ['active', 'trialing'].includes(s.status))) ||
-          d.data.find((c) => c.metadata?.pw_hash) ||
-          d.data[0];
+      const d1 = await r1.json();
+      if (r1.ok && Array.isArray(d1?.data)) matches.push(...d1.data);
+
+      // Case-insensitive fallback (Stripe email filter is case-sensitive — catches iPhone auto-caps like "John@...")
+      if (!matches.length) {
+        const r2 = await fetch(
+          `https://api.stripe.com/v1/customers?limit=100&expand[]=data.subscriptions`,
+          { headers: { Authorization: `Bearer ${stripeKey}` } }
+        );
+        const d2 = await r2.json();
+        if (r2.ok && Array.isArray(d2?.data)) {
+          matches.push(...d2.data.filter((c) => !c.deleted && String(c.email || '').trim().toLowerCase() === targetEmail));
+        }
       }
     }
-    const restored = userFromStripeCustomer(cust);
+
+    // Deduplicate by customer ID
+    const seen = new Set();
+    matches = matches.filter((c) => c?.id && !c.deleted && !seen.has(c.id) && (seen.add(c.id), true));
+    if (!matches.length) return null;
+
+    // Pick best customer with active/trialing subscription AND merge pw_hash from any matching customer
+    const subCust =
+      matches.find((c) => c.subscriptions?.data?.some((s) => ['active', 'trialing'].includes(s.status))) ||
+      matches.find((c) => c.subscriptions?.data?.length) ||
+      null;
+    const pwCust = matches.find((c) => c.metadata?.pw_hash) || null;
+    const primary = subCust || pwCust || matches[0];
+
+    const restored = userFromStripeCustomer(primary);
     if (!restored) return null;
+    if (!restored.passwordHash && pwCust?.metadata?.pw_hash) {
+      restored.passwordHash = pwCust.metadata.pw_hash;
+    }
+    if (!restored.businessName && pwCust?.metadata?.biz) {
+      restored.businessName = pwCust.metadata.biz;
+      restored.profile.businessName = pwCust.metadata.biz;
+    }
+
     const users = loadUsers();
     const idx = users.findIndex((u) => u.id === restored.id || u.email === restored.email);
     if (idx >= 0) {
@@ -246,6 +276,7 @@ async function restoreUserFromStripe({ email = '', customerId = '' }) {
         ...users[idx],
         passwordHash: users[idx].passwordHash || restored.passwordHash,
         stripeCustomerId: restored.stripeCustomerId || users[idx].stripeCustomerId,
+        stripeSubscriptionId: restored.stripeSubscriptionId || users[idx].stripeSubscriptionId,
         plan: ['solo', 'pro', 'crew'].includes(restored.plan) ? restored.plan : users[idx].plan,
         subscriptionStatus: ['active', 'trialing'].includes(restored.subscriptionStatus)
           ? restored.subscriptionStatus
@@ -392,8 +423,12 @@ function parseCookies(req) {
   return out;
 }
 
-function setSessionCookie(res, token) {
-  const isProd = Boolean(process.env.PUBLIC_BASE_URL && process.env.PUBLIC_BASE_URL.startsWith('https://'));
+function setSessionCookie(res, token, req = null) {
+  const isLocal = req ? isLocalRequest(req) : false;
+  const isHttps =
+    !isLocal &&
+    (String(req?.headers?.['x-forwarded-proto'] || '').includes('https') ||
+      Boolean(process.env.PUBLIC_BASE_URL && process.env.PUBLIC_BASE_URL.startsWith('https://')));
   const parts = [
     `auratradie_session=${encodeURIComponent(token)}`,
     'Path=/',
@@ -401,7 +436,7 @@ function setSessionCookie(res, token) {
     'SameSite=Lax',
     `Max-Age=${30 * 24 * 60 * 60}`,
   ];
-  if (isProd) parts.push('Secure');
+  if (isHttps) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
@@ -2598,7 +2633,7 @@ async function handleRequest(req, res) {
       fs.mkdirSync(path.join(ACCOUNTS_DIR, id, 'vault', 'folders'), { recursive: true });
 
       const token = createSessionToken(newUser);
-      setSessionCookie(res, token);
+      setSessionCookie(res, token, req);
       return sendJson(res, 200, {
         ok: true,
         user: sanitizeUser(newUser),
@@ -2614,14 +2649,32 @@ async function handleRequest(req, res) {
       const body = await readJsonBody(req);
       const email = String(body.email || '').trim().toLowerCase();
       const password = String(body.password || '');
+      if (!email || !password) {
+        return sendJson(res, 400, { ok: false, error: 'Enter your email and password.' });
+      }
       let users = loadUsers();
       let found = users.find((u) => u.email === email) || null;
       // If disk reset on Render Free tier, automatically recover the account from Stripe by email!
       if (!found) {
         found = await restoreUserFromStripe({ email });
       }
-      if (!found || !found.passwordHash || !verifyPassword(password, found.passwordHash)) {
-        return sendJson(res, 401, { ok: false, error: 'Incorrect email or password.' });
+      if (!found) {
+        return sendJson(res, 401, { ok: false, error: 'No account found for that email — click "Start 3-Day Free Trial" to create your account.' });
+      }
+      // Legacy Stripe customer created before password backup existed -> claim password once & save to Stripe!
+      if (!found.passwordHash) {
+        if (password.length < 6) {
+          return sendJson(res, 400, { ok: false, error: 'Password must be at least 6 characters.' });
+        }
+        found.passwordHash = hashPassword(password);
+        users = loadUsers();
+        const uIdx = users.findIndex((u) => u.id === found.id || u.email === found.email);
+        if (uIdx >= 0) users[uIdx] = found;
+        else users.push(found);
+        saveUsers(users);
+        await backupUserToStripe(found);
+      } else if (!verifyPassword(password, found.passwordHash)) {
+        return sendJson(res, 401, { ok: false, error: 'Incorrect password. Double-check your password and try again.' });
       }
       // Refresh live subscription status from Stripe if customer exists
       if (found.stripeCustomerId) {
@@ -2629,7 +2682,7 @@ async function handleRequest(req, res) {
         if (refreshed) found = refreshed;
       }
       const token = createSessionToken(found);
-      setSessionCookie(res, token);
+      setSessionCookie(res, token, req);
       return sendJson(res, 200, {
         ok: true,
         user: sanitizeUser(found),
@@ -2827,7 +2880,7 @@ async function handleRequest(req, res) {
         if (sess.subscription) target.stripeSubscriptionId = typeof sess.subscription === 'string' ? sess.subscription : sess.subscription.id;
         saveUsers(users);
         backupUserToStripe(target).catch(() => {});
-        setSessionCookie(res, createSessionToken(target));
+        setSessionCookie(res, createSessionToken(target), req);
         return sendJson(res, 200, { ok: true, user: sanitizeUser(target), billing: computeBillingSummary(target, isLocalRequest(req)) });
       }
       return sendJson(res, 404, { ok: false, error: 'Matching account not found.' });

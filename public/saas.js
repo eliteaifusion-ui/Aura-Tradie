@@ -176,6 +176,22 @@ export function initSaasPlatform(ctx) {
 
   $('pw-tab-signup')?.addEventListener('click', () => setPaywallAuthMode('signup'));
   $('pw-tab-login')?.addEventListener('click', () => setPaywallAuthMode('login'));
+  ['pw-email', 'pw-password'].forEach((id) => {
+    $(id)?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        $('pw-auth-submit')?.click();
+      }
+    });
+  });
+  ['auth-email', 'auth-password'].forEach((id) => {
+    $(id)?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        $('auth-submit-btn')?.click();
+      }
+    });
+  });
 
   $('pw-auth-submit')?.addEventListener('click', async () => {
     const email = $('pw-email')?.value.trim();
