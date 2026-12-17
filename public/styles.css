@@ -141,6 +141,26 @@ body.paywall-locked {
   gap: 11px;
 }
 
+/* Top-right Sign Out Icon Button */
+.signout-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.signout-icon-btn:hover {
+  background: var(--danger-bg);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+
 /* Plan Pills & Sidebar Billing Card */
 .plan-pill {
   border-radius: 999px;

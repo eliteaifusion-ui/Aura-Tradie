@@ -161,6 +161,12 @@ function userFromStripeCustomer(cust) {
     phone: cust.phone || meta.phone || '',
     plan: hasAccessSub ? (['solo', 'pro', 'crew'].includes(subPlan) ? subPlan : 'pro') : 'none',
     subscriptionStatus: activeSub?.status || 'card_required',
+    cancelAtPeriodEnd: Boolean(activeSub?.cancel_at_period_end),
+    currentPeriodEnd: activeSub?.current_period_end
+      ? new Date(Number(activeSub.current_period_end) * 1000).toISOString()
+      : activeSub?.trial_end
+        ? new Date(Number(activeSub.trial_end) * 1000).toISOString()
+        : null,
     hadTrial: Boolean(activeSub || meta.had_trial === '1'),
     trialEndsAt: activeSub?.trial_end ? new Date(Number(activeSub.trial_end) * 1000).toISOString() : null,
     stripeCustomerId: cust.id,
@@ -281,6 +287,8 @@ async function restoreUserFromStripe({ email = '', customerId = '' }) {
         subscriptionStatus: ['active', 'trialing'].includes(restored.subscriptionStatus)
           ? restored.subscriptionStatus
           : users[idx].subscriptionStatus,
+        cancelAtPeriodEnd: restored.cancelAtPeriodEnd !== undefined ? Boolean(restored.cancelAtPeriodEnd) : Boolean(users[idx].cancelAtPeriodEnd),
+        currentPeriodEnd: restored.currentPeriodEnd || users[idx].currentPeriodEnd || null,
         hadTrial: Boolean(users[idx].hadTrial || restored.hadTrial),
         trialEndsAt: restored.trialEndsAt || users[idx].trialEndsAt,
       };
@@ -440,8 +448,15 @@ function setSessionCookie(res, token, req = null) {
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
-function clearSessionCookie(res) {
-  res.setHeader('Set-Cookie', 'auratradie_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+function clearSessionCookie(res, req = null) {
+  const isLocal = req ? isLocalRequest(req) : false;
+  const isHttps =
+    !isLocal &&
+    (String(req?.headers?.['x-forwarded-proto'] || '').includes('https') ||
+      Boolean(process.env.PUBLIC_BASE_URL && process.env.PUBLIC_BASE_URL.startsWith('https://')));
+  const parts = ['auratradie_session=', 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  if (isHttps) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
 }
 
 function sanitizeUser(u) {
@@ -466,6 +481,9 @@ function computeBillingSummary(user, isLocal = false) {
       removeBrandingAllowed: true,
       stripeConfigured,
       hasCustomerPortal: Boolean(user?.stripeCustomerId && stripeConfigured),
+      cancelAtPeriodEnd: Boolean(user?.cancelAtPeriodEnd),
+      currentPeriodEnd: user?.currentPeriodEnd || null,
+      canCancel: Boolean(user?.stripeSubscriptionId || user?.stripeCustomerId),
       plans: SAAS_PLANS,
     };
   }
@@ -482,12 +500,16 @@ function computeBillingSummary(user, isLocal = false) {
       removeBrandingAllowed: false,
       stripeConfigured: true,
       hasCustomerPortal: false,
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: null,
+      canCancel: false,
       plans: SAAS_PLANS,
     };
   }
   const hasPaidOrStripeTrial =
     ['solo', 'pro', 'crew'].includes(user.plan) &&
     ['active', 'trialing'].includes(user.subscriptionStatus || '');
+  const paymentFailed = ['past_due', 'unpaid', 'incomplete_expired'].includes(user.subscriptionStatus || '');
   const trialEnds = user.trialEndsAt ? new Date(user.trialEndsAt).getTime() : 0;
   const trialDaysLeft =
     user.subscriptionStatus === 'trialing' && trialEnds > now
@@ -495,21 +517,29 @@ function computeBillingSummary(user, isLocal = false) {
       : 0;
   const planObj = SAAS_PLANS.find((p) => p.id === user.plan);
   const statusLabel =
-    user.subscriptionStatus === 'trialing'
-      ? `${planObj?.name || 'Pro'} · 3-Day Free Trial`
-      : hasPaidOrStripeTrial && planObj
-        ? `${planObj.name} ($${planObj.priceAud}/mo AUD)`
-        : 'Card Required — Start 3-Day Free Trial';
+    paymentFailed
+      ? 'Payment Failed — Update Card on Web'
+      : user.cancelAtPeriodEnd && hasPaidOrStripeTrial
+        ? `${planObj?.name || 'Plan'} (Cancelling — No Future Charges)`
+        : user.subscriptionStatus === 'trialing'
+          ? `${planObj?.name || 'Pro'} · 3-Day Free Trial`
+          : hasPaidOrStripeTrial && planObj
+            ? `${planObj.name} ($${planObj.priceAud}/mo AUD)`
+            : 'Card Required — Start 3-Day Free Trial';
   return {
     plan: hasPaidOrStripeTrial ? user.plan : 'none',
     planName: statusLabel,
     status: hasPaidOrStripeTrial ? user.subscriptionStatus : (user.subscriptionStatus || 'card_required'),
     hasAccess: hasPaidOrStripeTrial,
     requiresCard: !hasPaidOrStripeTrial,
+    paymentFailed,
     hadTrial: Boolean(user.hadTrial),
     trialDaysLeft,
     trialEndsAt: user.trialEndsAt || null,
     trialExpired: !hasPaidOrStripeTrial && Boolean(user.hadTrial),
+    cancelAtPeriodEnd: Boolean(user.cancelAtPeriodEnd),
+    currentPeriodEnd: user.currentPeriodEnd || user.trialEndsAt || null,
+    canCancel: Boolean(hasPaidOrStripeTrial && (user.stripeSubscriptionId || user.stripeCustomerId)),
     removeBrandingAllowed: hasPaidOrStripeTrial && (user.plan === 'pro' || user.plan === 'crew'),
     stripeConfigured: true,
     hasCustomerPortal: Boolean(user.stripeCustomerId),
@@ -566,6 +596,13 @@ function buildViralFooterHtml(profile = {}, dark = false) {
   return `<div style="margin:22px auto 6px; max-width:920px; padding-top:14px; border-top:1px solid ${border}; text-align:center; font-size:12px; color:${fg}; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
     ⚡ Powered by <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; font-weight:800; text-decoration:none">AuraTradie</a> — Send job photos, quotes &amp; invoices in 15 seconds · <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; text-decoration:underline">Start 3-day free trial</a>
   </div>`;
+}
+
+function isNativeAppRequest(req) {
+  const ua = String(req?.headers?.['user-agent'] || '');
+  const hdr = String(req?.headers?.['x-auratradie-native'] || '');
+  const ref = String(req?.headers?.referer || '');
+  return hdr === '1' || /AuraTradieNative/i.test(ua) || /[?&]native=1/.test(ref);
 }
 
 function isLocalRequest(req) {
@@ -2694,7 +2731,7 @@ async function handleRequest(req, res) {
   }
 
   if (req.method === 'POST' && urlPath === '/api/auth/logout') {
-    clearSessionCookie(res);
+    clearSessionCookie(res, req);
     return sendJson(res, 200, { ok: true });
   }
 
@@ -2730,6 +2767,18 @@ async function handleRequest(req, res) {
   // =========================================================================
   // WEB-ONLY STRIPE SUBSCRIPTION BILLING (0% APPLE / GOOGLE APP STORE CUT)
   // =========================================================================
+  if (
+    req.method === 'POST' &&
+    ['/api/billing/checkout', '/api/billing/portal', '/api/billing/cancel', '/api/billing/resume'].includes(urlPath) &&
+    isNativeAppRequest(req)
+  ) {
+    return sendJson(res, 403, {
+      ok: false,
+      code: 'WEB_BILLING_ONLY',
+      error: 'Subscriptions and payments can only be managed on the AuraTradie web app.',
+    });
+  }
+
   if (req.method === 'GET' && urlPath === '/api/billing/status') {
     const u = getActiveUser();
     return sendJson(res, 200, { ok: true, billing: computeBillingSummary(u, isLocalRequest(req)), user: sanitizeUser(u) });
@@ -2878,6 +2927,10 @@ async function handleRequest(req, res) {
         }
         if (sess.customer) target.stripeCustomerId = typeof sess.customer === 'string' ? sess.customer : sess.customer.id;
         if (sess.subscription) target.stripeSubscriptionId = typeof sess.subscription === 'string' ? sess.subscription : sess.subscription.id;
+        target.cancelAtPeriodEnd = Boolean(subObj?.cancel_at_period_end);
+        if (subObj?.current_period_end) {
+          target.currentPeriodEnd = new Date(Number(subObj.current_period_end) * 1000).toISOString();
+        }
         saveUsers(users);
         backupUserToStripe(target).catch(() => {});
         setSessionCookie(res, createSessionToken(target), req);
@@ -2886,6 +2939,124 @@ async function handleRequest(req, res) {
       return sendJson(res, 404, { ok: false, error: 'Matching account not found.' });
     } catch (err) {
       return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  // DIRECT 1-CLICK STRIPE SUBSCRIPTION CANCEL (Stops ALL recurring monthly charges immediately!)
+  if (req.method === 'POST' && urlPath === '/api/billing/cancel') {
+    try {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const immediate = Boolean(body.immediate);
+      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+      const active = getActiveUser();
+      if (!active) return sendJson(res, 401, { ok: false, error: 'Sign in first to manage your plan.' });
+      if (!stripeKey) return sendJson(res, 400, { ok: false, error: 'Stripe is not configured.' });
+
+      // Find EVERY active/trialing subscription on this customer (prevents any stray duplicate sub from charging!)
+      const subIds = new Set();
+      if (active.stripeSubscriptionId) subIds.add(active.stripeSubscriptionId);
+      if (active.stripeCustomerId) {
+        const listRes = await fetch(
+          `https://api.stripe.com/v1/subscriptions?customer=${encodeURIComponent(active.stripeCustomerId)}&status=all&limit=20`,
+          { headers: { Authorization: `Bearer ${stripeKey}` } }
+        );
+        const listData = await listRes.json().catch(() => ({}));
+        if (listRes.ok && Array.isArray(listData?.data)) {
+          listData.data.forEach((s) => {
+            if (['active', 'trialing', 'past_due', 'incomplete'].includes(s.status)) subIds.add(s.id);
+          });
+        }
+      }
+
+      if (!subIds.size) {
+        return sendJson(res, 400, { ok: false, error: 'No active Stripe subscription found to cancel.' });
+      }
+
+      let accessUntil = null;
+      let canceledCount = 0;
+      for (const sid of subIds) {
+        if (immediate) {
+          const delRes = await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(sid)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${stripeKey}` },
+          });
+          if (delRes.ok) canceledCount++;
+        } else {
+          const updRes = await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(sid)}`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${stripeKey}`,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams({ cancel_at_period_end: 'true' }),
+          });
+          const updData = await updRes.json().catch(() => ({}));
+          if (!updRes.ok) {
+            throw new Error(updData.error?.message || 'Stripe could not cancel subscription.');
+          }
+          canceledCount++;
+          const endTs = updData.current_period_end || updData.trial_end;
+          if (endTs) accessUntil = new Date(Number(endTs) * 1000).toISOString();
+        }
+      }
+
+      const users = loadUsers();
+      const target = users.find((u) => u.id === active.id);
+      if (target) {
+        if (immediate) {
+          target.plan = 'none';
+          target.subscriptionStatus = 'canceled';
+          target.cancelAtPeriodEnd = false;
+        } else {
+          target.cancelAtPeriodEnd = true;
+          if (accessUntil) target.currentPeriodEnd = accessUntil;
+        }
+        saveUsers(users);
+        backupUserToStripe(target).catch(() => {});
+        return sendJson(res, 200, {
+          ok: true,
+          canceledCount,
+          immediate,
+          accessUntil: target.currentPeriodEnd || target.trialEndsAt || null,
+          user: sanitizeUser(target),
+          billing: computeBillingSummary(target, isLocalRequest(req)),
+        });
+      }
+      return sendJson(res, 200, { ok: true, canceledCount, immediate, accessUntil });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  // Undo scheduled cancellation (resume auto-renew on Stripe)
+  if (req.method === 'POST' && urlPath === '/api/billing/resume') {
+    try {
+      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+      const active = getActiveUser();
+      if (!active?.stripeSubscriptionId || !stripeKey) {
+        return sendJson(res, 400, { ok: false, error: 'No subscription found to resume.' });
+      }
+      const r = await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(active.stripeSubscriptionId)}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ cancel_at_period_end: 'false' }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error?.message || 'Could not resume subscription.');
+      const users = loadUsers();
+      const target = users.find((u) => u.id === active.id);
+      if (target) {
+        target.cancelAtPeriodEnd = false;
+        if (d.status) target.subscriptionStatus = d.status;
+        saveUsers(users);
+        return sendJson(res, 200, { ok: true, user: sanitizeUser(target), billing: computeBillingSummary(target, isLocalRequest(req)) });
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
     }
   }
 
@@ -2929,10 +3100,25 @@ async function handleRequest(req, res) {
           if (obj.subscription) target.stripeSubscriptionId = obj.subscription;
           changed = true;
         }
+      } else if (event.type === 'invoice.payment_failed') {
+        const target = users.find((u) => u.stripeCustomerId === obj.customer || u.stripeSubscriptionId === obj.subscription);
+        if (target) {
+          target.subscriptionStatus = 'past_due';
+          changed = true;
+        }
+      } else if (event.type === 'invoice.paid') {
+        const target = users.find((u) => u.stripeCustomerId === obj.customer || u.stripeSubscriptionId === obj.subscription);
+        if (target && obj.subscription) {
+          target.subscriptionStatus = 'active';
+          if (target.plan === 'none') target.plan = 'pro';
+          changed = true;
+        }
       } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
         const target = users.find((u) => u.stripeCustomerId === obj.customer || u.stripeSubscriptionId === obj.id);
         if (target) {
           target.subscriptionStatus = event.type === 'customer.subscription.deleted' ? 'canceled' : (obj.status || 'active');
+          target.cancelAtPeriodEnd = event.type === 'customer.subscription.deleted' ? false : Boolean(obj.cancel_at_period_end);
+          if (obj.current_period_end) target.currentPeriodEnd = new Date(Number(obj.current_period_end) * 1000).toISOString();
           if (obj.metadata?.planId) target.plan = obj.metadata.planId;
           if (obj.trial_end) target.trialEndsAt = new Date(Number(obj.trial_end) * 1000).toISOString();
           if (event.type === 'customer.subscription.deleted') target.plan = 'none';

@@ -15,11 +15,17 @@ export function initSaasPlatform(ctx) {
     openInvoiceFromJob,
   } = ctx;
 
-  const isNativeApp = Boolean(
+  const detectedNative = Boolean(
     window.Capacitor?.isNativePlatform?.() ||
       /[?&]native=1/.test(location.search) ||
       /AuraTradieNative/i.test(navigator.userAgent || '')
   );
+  if (detectedNative) {
+    try { sessionStorage.setItem('auratradie_native', '1'); } catch { /* ignore */ }
+  }
+  const isNativeApp = detectedNative || (() => {
+    try { return sessionStorage.getItem('auratradie_native') === '1'; } catch { return false; }
+  })();
 
   if (isNativeApp) {
     document.body.classList.add('native-app-mode');
@@ -88,6 +94,7 @@ export function initSaasPlatform(ctx) {
   // =========================================================================
   function renderAccountAndPlanBadges() {
     const acctBtn = $('btn-account-pill');
+    const signoutIconBtn = $('btn-topbar-signout');
     const planPill = $('btn-plan-pill');
     const sidebarPlanBox = $('sidebar-plan-box');
     const brandingToggle = $('set-remove-branding');
@@ -102,6 +109,9 @@ export function initSaasPlatform(ctx) {
         acctBtn.textContent = '👤 Sign Up / Login';
         acctBtn.title = 'Create your AuraTradie account or sign in';
       }
+    }
+    if (signoutIconBtn) {
+      signoutIconBtn.style.display = currentUser ? 'inline-flex' : 'none';
     }
 
     const b = currentBilling;
@@ -239,14 +249,23 @@ export function initSaasPlatform(ctx) {
     }
   });
 
-  $('pw-signout-btn')?.addEventListener('click', async () => {
+  async function performSignOut() {
     await fetch('/api/auth/logout', { method: 'POST' });
     currentUser = null;
+    authModal?.classList.remove('open');
     await syncAuthState();
+    await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
     showToast('Signed out');
-  });
+  }
+
+  $('pw-signout-btn')?.addEventListener('click', performSignOut);
+  $('btn-topbar-signout')?.addEventListener('click', performSignOut);
 
   async function startStripeCheckout(planId, btnEl) {
+    if (isNativeApp) {
+      showToast('Payments are web-only — open AuraTradie in your web browser.');
+      return;
+    }
     if (!currentUser) {
       showToast('Create an account or sign in first.');
       return;
@@ -291,6 +310,12 @@ export function initSaasPlatform(ctx) {
       if (signoutBtn) signoutBtn.style.display = 'none';
       if (stepAuth) stepAuth.style.display = 'grid';
       if (stepPlans) stepPlans.style.display = 'none';
+      if (isNativeApp) {
+        setPaywallAuthMode('login');
+        if ($('pw-step1-kicker')) $('pw-step1-kicker').textContent = 'MOBILE COMPANION APP';
+        if ($('pw-step1-title')) $('pw-step1-title').textContent = 'Sign In to AuraTradie';
+        if ($('pw-step1-sub')) $('pw-step1-sub').textContent = 'Use your existing AuraTradie web account to access your jobs, calendar, invoices, and vault.';
+      }
       return;
     }
 
@@ -299,16 +324,42 @@ export function initSaasPlatform(ctx) {
     if (stepPlans) stepPlans.style.display = 'grid';
     if ($('pw-signedin-email')) $('pw-signedin-email').textContent = currentUser.email;
 
+    const isPaymentFailed = Boolean(b?.paymentFailed);
     const isReturning = Boolean(b?.hadTrial);
+
+    if (isNativeApp) {
+      if ($('pw-native-title')) {
+        $('pw-native-title').textContent = isPaymentFailed
+          ? 'Payment Failed — Update on Web App'
+          : 'Active Web Membership Required';
+      }
+      if ($('pw-native-msg')) {
+        $('pw-native-msg').textContent = isPaymentFailed
+          ? 'Your recent subscription payment did not go through. Payments cannot be processed inside the mobile app — please sign in on the AuraTradie web app in your browser to update your card, then tap Refresh below.'
+          : 'Subscriptions and renewals are managed on the AuraTradie web app only and cannot be purchased inside the mobile app. Sign in on the AuraTradie web app in your browser to continue your plan, then tap Refresh below.';
+      }
+      return;
+    }
+
+    const failedBox = $('pw-payment-failed-box');
+    if (failedBox) failedBox.style.display = isPaymentFailed ? 'block' : 'none';
+    if ($('pw-update-card-btn')) {
+      $('pw-update-card-btn').style.display = b?.hasCustomerPortal ? 'inline-flex' : 'none';
+    }
+
     if ($('pw-step2-kicker')) {
-      $('pw-step2-kicker').textContent = isReturning
-        ? 'SUBSCRIPTION REQUIRED'
-        : 'STEP 2 OF 2 · $0 DUE TODAY FOR 3 DAYS';
+      $('pw-step2-kicker').textContent = isPaymentFailed
+        ? '⚠️ PAYMENT FAILED'
+        : isReturning
+          ? 'SUBSCRIPTION REQUIRED'
+          : 'STEP 2 OF 2 · $0 DUE TODAY FOR 3 DAYS';
     }
     if ($('pw-step2-title')) {
-      $('pw-step2-title').textContent = isReturning
-        ? 'Reactivate Your AuraTradie Plan'
-        : 'Add Your Card to Unlock Your 3-Day Free Trial';
+      $('pw-step2-title').textContent = isPaymentFailed
+        ? 'Update Your Card to Continue Using AuraTradie'
+        : isReturning
+          ? 'Reactivate Your AuraTradie Plan'
+          : 'Add Your Card to Unlock Your 3-Day Free Trial';
     }
 
     const grid = $('pw-plans-grid');
@@ -569,6 +620,11 @@ export function initSaasPlatform(ctx) {
       $('auth-user-email').textContent = currentUser.email;
       $('auth-user-biz').textContent = currentUser.businessName || 'Not set yet';
       $('auth-user-plan').textContent = currentBilling?.planName || '3-Day Free Trial';
+      const authCancelBtn = $('auth-cancel-plan-btn');
+      if (authCancelBtn) {
+        authCancelBtn.style.display =
+          !isNativeApp && currentBilling?.canCancel && !currentBilling?.cancelAtPeriodEnd ? 'inline-flex' : 'none';
+      }
     } else {
       $('auth-guest-view').style.display = 'grid';
       $('auth-signedin-view').style.display = 'none';
@@ -719,6 +775,8 @@ export function initSaasPlatform(ctx) {
     const grid = $('billing-plans-grid');
     const statusBanner = $('billing-status-banner');
     const portalBtn = $('btn-open-stripe-portal');
+    const cancelBtn = $('btn-cancel-subscription');
+    const resumeBtn = $('btn-resume-subscription');
     if (grid) grid.innerHTML = '<div style="color:var(--text-muted); font-size:13px">Loading plans...</div>';
 
     try {
@@ -729,11 +787,20 @@ export function initSaasPlatform(ctx) {
       const b = data.billing;
 
       if (statusBanner) {
-        statusBanner.innerHTML = b.stripeConfigured
-          ? `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · Web checkout secured by Stripe (AUD, cancel anytime) · 🎟️ Promo codes can be entered at Stripe Checkout.`
-          : `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · <span style="color:#fde68a">Live Stripe checkout ready once you add <code>STRIPE_SECRET_KEY</code> to <code>.env</code> (zero fake/mock payments).</span>`;
+        if (b.cancelAtPeriodEnd && b.hasAccess) {
+          const endDate = b.currentPeriodEnd
+            ? new Date(b.currentPeriodEnd).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
+            : 'the end of this billing period';
+          statusBanner.innerHTML = `<strong style="color:#fde68a">✅ Subscription Cancelled — You will NOT be charged again.</strong> You keep full access until <strong>${escapeHtml(endDate)}</strong>.`;
+        } else {
+          statusBanner.innerHTML = b.stripeConfigured
+            ? `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · Web checkout secured by Stripe (AUD, cancel anytime with 1 click) · 🎟️ Promo codes accepted at Stripe Checkout.`
+            : `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · <span style="color:#fde68a">Live Stripe checkout ready once you add <code>STRIPE_SECRET_KEY</code> to <code>.env</code> (zero fake/mock payments).</span>`;
+        }
       }
       if (portalBtn) portalBtn.style.display = b.hasCustomerPortal ? 'inline-flex' : 'none';
+      if (cancelBtn) cancelBtn.style.display = b.canCancel && !b.cancelAtPeriodEnd ? 'inline-flex' : 'none';
+      if (resumeBtn) resumeBtn.style.display = b.canCancel && b.cancelAtPeriodEnd ? 'inline-flex' : 'none';
 
       if (grid) {
         grid.innerHTML = (b.plans || [])
@@ -764,6 +831,107 @@ export function initSaasPlatform(ctx) {
       if (grid) grid.innerHTML = `<div style="color:var(--danger)">${escapeHtml(err.message)}</div>`;
     }
   }
+
+  async function handleCancelSubscription(triggerBtn) {
+    const ok = confirm(
+      'Cancel your AuraTradie subscription?\n\n• You will NOT be charged again.\n• You keep access until the end of your current trial or paid period.\n• You can re-subscribe anytime.'
+    );
+    if (!ok) return;
+    const orig = triggerBtn?.textContent || '❌ Cancel Plan';
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = 'Cancelling on Stripe...';
+    }
+    try {
+      const r = await fetch('/api/billing/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ immediate: false }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Could not cancel subscription.');
+      if (d.user) currentUser = d.user;
+      if (d.billing) currentBilling = d.billing;
+      renderAccountAndPlanBadges();
+      if (authModal?.classList.contains('open')) openAuthModal('account');
+      if (billingModal?.classList.contains('open')) await openBillingModal();
+      const endStr = d.accessUntil
+        ? new Date(d.accessUntil).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
+        : 'end of current period';
+      showToast(`✅ Cancelled on Stripe — you will NOT be charged again (access until ${endStr}).`);
+    } catch (err) {
+      showToast(`⚠️ ${err.message}`);
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = orig;
+      }
+    }
+  }
+
+  $('pw-native-refresh')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Checking status...';
+    try {
+      await syncAuthState();
+      if (currentBilling?.hasAccess) {
+        await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
+        showToast('✅ Membership active — welcome back!');
+      } else {
+        showToast('Still waiting on web payment update — complete it on the web app, then tap Refresh again.');
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🔄 I've Updated on Web — Refresh";
+    }
+  });
+
+  $('pw-update-card-btn')?.addEventListener('click', async (e) => {
+    if (isNativeApp) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Opening Stripe...';
+    try {
+      const r = await fetch('/api/billing/portal', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.url) window.location.href = d.url;
+      else showToast(`⚠️ ${d.error || 'Could not open payment update page — pick a plan below instead.'}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '💳 Update Payment Method';
+    }
+  });
+
+  $('btn-cancel-subscription')?.addEventListener('click', (e) => {
+    if (isNativeApp) return;
+    handleCancelSubscription(e.currentTarget);
+  });
+  $('auth-cancel-plan-btn')?.addEventListener('click', (e) => {
+    if (isNativeApp) return;
+    handleCancelSubscription(e.currentTarget);
+  });
+
+  $('btn-resume-subscription')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Resuming...';
+    try {
+      const r = await fetch('/api/billing/resume', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Could not resume subscription.');
+      if (d.user) currentUser = d.user;
+      if (d.billing) currentBilling = d.billing;
+      renderAccountAndPlanBadges();
+      await openBillingModal();
+      showToast('✅ Subscription resumed — your plan stays active!');
+    } catch (err) {
+      showToast(`⚠️ ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '↺ Keep Plan';
+    }
+  });
 
   $('btn-plan-pill')?.addEventListener('click', openBillingModal);
   $('billing-close')?.addEventListener('click', () => billingModal?.classList.remove('open'));
