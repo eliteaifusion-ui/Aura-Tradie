@@ -11,7 +11,9 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
   <title>AuraTradie — Australian Trade Office Suite</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="stylesheet" href="/styles.css" />
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 </head>
 <body>
   <div class="mobile-drawer-backdrop" id="mobile-drawer-backdrop"></div>
@@ -252,6 +254,7 @@
                 <button class="subtab-btn active" type="button" data-calview="month">📆 Month</button>
                 <button class="subtab-btn" type="button" data-calview="week">📋 Week</button>
                 <button class="subtab-btn" type="button" data-calview="dispatch">🚐 Dispatch</button>
+                <button class="subtab-btn" type="button" data-calview="map">🗺️ GPS Map</button>
                 <button class="subtab-btn" type="button" data-calview="day">☀️ Day Run</button>
               </div>
 
@@ -1180,7 +1183,9 @@
           <button class="btn btn-success btn-sm" type="button" id="cal-act-omw">💬 On My Way SMS</button>
           <button class="btn btn-secondary btn-sm" type="button" id="cal-act-remind">🔔 Reminder SMS</button>
           <button class="btn btn-success btn-sm" type="button" id="cal-act-gmail">📧 Email via Gmail</button>
-          <a class="btn btn-secondary btn-sm" id="cal-act-maps" href="#" target="_blank" rel="noopener">🗺️ Maps</a>
+          <a class="btn btn-secondary btn-sm" id="cal-act-maps" href="#" target="_blank" rel="noopener">🗺️ Google Maps</a>
+          <a class="btn btn-secondary btn-sm" id="cal-act-apple-maps" href="#" target="_blank" rel="noopener">🍎 Apple Maps</a>
+          <a class="btn btn-secondary btn-sm" id="cal-act-waze" href="#" target="_blank" rel="noopener">🚗 Waze</a>
           <button class="btn btn-secondary btn-sm" type="button" id="cal-act-ics">⬇️ .ics</button>
           <button class="btn btn-primary btn-sm" type="button" id="cal-act-report">📋 Job Report</button>
           <button class="btn btn-primary btn-sm" type="button" id="cal-act-invoice">🧾 Create Invoice</button>

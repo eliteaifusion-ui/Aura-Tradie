@@ -71,18 +71,71 @@ function statusMeta(st) {
   return { icon: '🔵', label: 'Booked' };
 }
 
-function buildGoogleMapsUrl(ev) {
-  const dest = [ev.address, ev.suburb, 'Australia'].filter(Boolean).join(', ');
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(dest || ev.title || '')}`;
+function buildGoogleMapsUrl(ev, originGps = null) {
+  const dest = Number.isFinite(ev?.lat) && Number.isFinite(ev?.lng)
+    ? `${ev.lat},${ev.lng}`
+    : [ev.address, ev.suburb, 'Australia'].filter(Boolean).join(', ');
+  if (originGps && Number.isFinite(originGps.lat) && Number.isFinite(originGps.lng)) {
+    return `https://www.google.com/maps/dir/?api=1&origin=${originGps.lat},${originGps.lng}&destination=${encodeURIComponent(dest || ev.title || '')}&travelmode=driving`;
+  }
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest || ev.title || '')}&travelmode=driving`;
 }
 
-function buildMultiStopMapsUrl(jobs) {
-  const addrs = jobs.map((j) => [j.address, j.suburb, 'Australia'].filter(Boolean).join(', ')).filter((a) => a.length > 10);
+function buildAppleMapsUrl(ev) {
+  const dest = [ev.address, ev.suburb, 'Australia'].filter(Boolean).join(', ');
+  if (Number.isFinite(ev?.lat) && Number.isFinite(ev?.lng)) {
+    return `https://maps.apple.com/?daddr=${ev.lat},${ev.lng}&dirflg=d`;
+  }
+  return `https://maps.apple.com/?daddr=${encodeURIComponent(dest || ev.title || '')}&dirflg=d`;
+}
+
+function buildWazeUrl(ev) {
+  if (Number.isFinite(ev?.lat) && Number.isFinite(ev?.lng)) {
+    return `https://waze.com/ul?ll=${ev.lat},${ev.lng}&navigate=yes`;
+  }
+  const dest = [ev.address, ev.suburb, 'Australia'].filter(Boolean).join(', ');
+  return `https://waze.com/ul?q=${encodeURIComponent(dest || ev.title || '')}&navigate=yes`;
+}
+
+function buildMultiStopMapsUrl(jobs, originGps = null) {
+  const addrs = jobs
+    .map((j) =>
+      Number.isFinite(j?.lat) && Number.isFinite(j?.lng)
+        ? `${j.lat},${j.lng}`
+        : [j.address, j.suburb, 'Australia'].filter(Boolean).join(', ')
+    )
+    .filter((a) => a.length > 5);
   if (!addrs.length) return '';
-  if (addrs.length === 1) return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addrs[0])}`;
+  const originPart = originGps && Number.isFinite(originGps.lat) ? `&origin=${originGps.lat},${originGps.lng}` : '';
+  if (addrs.length === 1) {
+    return `https://www.google.com/maps/dir/?api=1${originPart}&destination=${encodeURIComponent(addrs[0])}&travelmode=driving`;
+  }
   const destination = addrs[addrs.length - 1];
   const waypoints = addrs.slice(0, -1).join('|');
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&waypoints=${encodeURIComponent(waypoints)}`;
+  return `https://www.google.com/maps/dir/?api=1${originPart}&destination=${encodeURIComponent(destination)}&waypoints=${encodeURIComponent(waypoints)}&travelmode=driving`;
+}
+
+function calcDriveInfo(from, to) {
+  if (!from || !to || !Number.isFinite(from.lat) || !Number.isFinite(to.lat)) return null;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(to.lat - from.lat);
+  const dLng = toRad(to.lng - from.lng);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(from.lat)) * Math.cos(toRad(to.lat)) * Math.sin(dLng / 2) ** 2;
+  const straightKm = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const roadKm = Math.max(0.5, straightKm * 1.28); // urban road factor
+  const etaMins = Math.max(3, Math.round((roadKm / 42) * 60)); // ~42 km/h AU metro avg
+  return { km: Number(roadKm.toFixed(1)), etaMins };
+}
+
+function pinColor(status) {
+  if (status === 'urgent') return '#ef4444';
+  if (status === 'in_progress') return '#f59e0b';
+  if (status === 'completed') return '#10b981';
+  if (status === 'quoted') return '#8b5cf6';
+  return '#0284c7';
 }
 
 function buildIcsContent(events, bizName = 'AuraTradie') {
@@ -135,7 +188,7 @@ export function initSmartCalendar({
   const $ = (id) => document.getElementById(id);
 
   let events = [];
-  let view = 'month'; // 'month' | 'week' | 'dispatch' | 'day'
+  let view = 'month'; // 'month' | 'week' | 'dispatch' | 'map' | 'day'
   let anchorDate = new Date();
   let selectedDate = toIsoDate(new Date());
   let crewFilter = 'all';
@@ -144,6 +197,11 @@ export function initSmartCalendar({
   let aiImages = [];
   let editingEvent = null;
   let draggedEventId = null;
+  let vanGps = null; // { lat, lng } from navigator.geolocation
+  let mapScope = 'day'; // 'day' | 'week'
+  let sortNearest = false;
+  let leafletMap = null;
+  const clientGeoCache = {};
 
   // Live 1-second timer updater for any active on-site timer pills
   setInterval(() => {
@@ -367,7 +425,9 @@ export function initSmartCalendar({
     if (actBar) {
       actBar.style.display = isEdit ? 'flex' : 'none';
       if (isEdit) {
-        $('cal-act-maps').href = buildGoogleMapsUrl(ev);
+        $('cal-act-maps').href = buildGoogleMapsUrl(ev, vanGps);
+        if ($('cal-act-apple-maps')) $('cal-act-apple-maps').href = buildAppleMapsUrl(ev);
+        if ($('cal-act-waze')) $('cal-act-waze').href = buildWazeUrl(ev);
         const callBtn = $('cal-act-call');
         if (callBtn) {
           if (ev.phone) {
@@ -812,13 +872,294 @@ export function initSmartCalendar({
     stage.appendChild(wrap);
   }
 
+  // =========================================================================
+  // VIEW 5: LIVE GPS JOB MAP (Leaflet + Real Van GPS + Distance/ETA + Multi-App Nav)
+  // =========================================================================
+  function destroyLeafletMap() {
+    if (leafletMap) {
+      try { leafletMap.remove(); } catch { /* ignore */ }
+      leafletMap = null;
+    }
+  }
+
+  function requestVanGps(onLocated) {
+    if (!navigator.geolocation) {
+      showToast('GPS location is not supported on this browser.');
+      return;
+    }
+    showToast('📡 Locking onto your live GPS position...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        vanGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        showToast('📍 Live Van GPS locked! Distances & ETAs updated.');
+        onLocated?.(vanGps);
+      },
+      (err) => {
+        showToast(`⚠️ GPS permission needed (${err.message || 'allow Location in browser'}).`);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
+  }
+
+  async function renderMapView(list) {
+    destroyLeafletMap();
+    const d = parseIsoDate(selectedDate);
+    const scopeEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 6);
+    const scopeEndIso = toIsoDate(scopeEnd);
+
+    let mapJobs =
+      mapScope === 'week'
+        ? list.filter((e) => e.date >= selectedDate && e.date <= scopeEndIso)
+        : list.filter((e) => e.date === selectedDate);
+
+    mapJobs = mapJobs.slice().sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
+
+    $('cal-period-label').textContent =
+      mapScope === 'week'
+        ? `🗺️ GPS Map · 7 Days from ${d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}`
+        : `🗺️ GPS Map · ${d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}`;
+
+    renderKpis(mapJobs);
+
+    const stage = $('cal-stage');
+    stage.innerHTML = `
+      <div class="card cal-map-toolbar">
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center">
+          <button class="btn btn-primary btn-sm" type="button" id="map-btn-locate">${vanGps ? '📍 Refresh Van GPS' : '📍 Locate My Van (Live GPS)'}</button>
+          <div class="subtabs">
+            <button class="subtab-btn ${mapScope === 'day' ? 'active' : ''}" type="button" id="map-scope-day">Selected Day (${list.filter((e) => e.date === selectedDate).length})</button>
+            <button class="subtab-btn ${mapScope === 'week' ? 'active' : ''}" type="button" id="map-scope-week">Next 7 Days</button>
+          </div>
+          <button class="btn ${sortNearest ? 'btn-success' : 'btn-secondary'} btn-sm" type="button" id="map-btn-nearest">🧭 ${sortNearest ? 'Sorted: Nearest First' : 'Sort Nearest to Van'}</button>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center">
+          <a class="btn btn-success btn-sm" id="map-btn-full-nav" href="#" target="_blank" rel="noopener" style="display:none">🚀 Navigate Full Route</a>
+        </div>
+      </div>
+      <div class="cal-map-layout">
+        <div id="cal-leaflet-map" class="cal-map-canvas"></div>
+        <div id="cal-map-stops" class="cal-map-sidebar">
+          <div class="card" style="padding:14px; font-size:12.5px; color:var(--text-muted)">📡 Locating job addresses on map...</div>
+        </div>
+      </div>
+    `;
+
+    $('map-btn-locate')?.addEventListener('click', () => {
+      requestVanGps(() => renderMapView(list));
+    });
+    $('map-scope-day')?.addEventListener('click', () => {
+      mapScope = 'day';
+      renderMapView(list);
+    });
+    $('map-scope-week')?.addEventListener('click', () => {
+      mapScope = 'week';
+      renderMapView(list);
+    });
+    $('map-btn-nearest')?.addEventListener('click', () => {
+      if (!vanGps) {
+        sortNearest = true;
+        requestVanGps(() => renderMapView(list));
+      } else {
+        sortNearest = !sortNearest;
+        renderMapView(list);
+      }
+    });
+
+    // Geocode any jobs lacking lat/lng via cached server endpoint
+    const needGeo = [];
+    mapJobs.forEach((j) => {
+      if (Number.isFinite(j.lat) && Number.isFinite(j.lng)) {
+        clientGeoCache[j.id] = { lat: j.lat, lng: j.lng };
+      } else if (!clientGeoCache[j.id] && (j.address || j.suburb)) {
+        needGeo.push({ id: j.id, address: j.address || '', suburb: j.suburb || '' });
+      }
+    });
+
+    if (needGeo.length) {
+      try {
+        const res = await fetch('/api/tools/calendar/geocode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ queries: needGeo }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok && data.results) {
+          Object.entries(data.results).forEach(([id, pt]) => {
+            clientGeoCache[id] = pt;
+            const match = events.find((e) => e.id === id);
+            if (match && pt) {
+              match.lat = pt.lat;
+              match.lng = pt.lng;
+            }
+          });
+        }
+      } catch { /* ignore */ }
+    }
+
+    // If user switched tabs/views while geocoding was in flight, abort cleanly
+    if (view !== 'map' || !$('cal-leaflet-map')) return;
+
+    const enriched = mapJobs.map((j) => {
+      const pt = Number.isFinite(j.lat) && Number.isFinite(j.lng) ? { lat: j.lat, lng: j.lng } : (clientGeoCache[j.id] || null);
+      const drive = vanGps && pt ? calcDriveInfo(vanGps, pt) : null;
+      return { ...j, lat: pt?.lat ?? null, lng: pt?.lng ?? null, drive };
+    });
+
+    if (sortNearest && vanGps) {
+      enriched.sort((a, b) => (a.drive?.km ?? 9999) - (b.drive?.km ?? 9999));
+    }
+
+    const fullNavUrl = buildMultiStopMapsUrl(enriched, vanGps);
+    const fullNavBtn = $('map-btn-full-nav');
+    if (fullNavBtn && fullNavUrl) {
+      fullNavBtn.href = fullNavUrl;
+      fullNavBtn.style.display = 'inline-flex';
+    }
+
+    // Render interactive Leaflet Map
+    const L = window.L;
+    const markersById = {};
+    if (L && $('cal-leaflet-map')) {
+      const defaultCenter = vanGps ? [vanGps.lat, vanGps.lng] : [-34.9285, 138.6007]; // Australia default (Adelaide)
+      leafletMap = L.map('cal-leaflet-map', { zoomControl: true }).setView(defaultCenter, vanGps ? 12 : 5);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors',
+      }).addTo(leafletMap);
+
+      const boundsPts = [];
+      const routePts = [];
+
+      if (vanGps) {
+        const vanIcon = L.divIcon({
+          className: '',
+          html: `<div class="cal-van-beacon" title="Your Van (Live GPS)"></div>`,
+          iconSize: [20, 20],
+          iconAnchor: [10, 10],
+        });
+        L.marker([vanGps.lat, vanGps.lng], { icon: vanIcon })
+          .addTo(leafletMap)
+          .bindPopup(`<strong>🚐 Your Van (Live GPS)</strong><div style="font-size:11.5px; color:#98a8bc; margin-top:3px">Real-time distances &amp; ETAs calculated from here.</div>`);
+        boundsPts.push([vanGps.lat, vanGps.lng]);
+        routePts.push([vanGps.lat, vanGps.lng]);
+      }
+
+      enriched.forEach((ev, idx) => {
+        if (!Number.isFinite(ev.lat) || !Number.isFinite(ev.lng)) return;
+        const color = pinColor(ev.status);
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="cal-pin-badge" style="background:${color}"><span>${idx + 1}</span></div>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 30],
+          popupAnchor: [0, -28],
+        });
+        const etaLine = ev.drive ? `<div style="color:#6ee7b7; font-weight:700; font-size:12px; margin:4px 0">🚗 ${ev.drive.km} km • ~${ev.drive.etaMins} min drive from your van</div>` : '';
+        const popupHtml = `
+          <div style="min-width:215px; display:grid; gap:4px">
+            <strong style="font-size:13.5px">#${idx + 1} ${escapeHtml(ev.title)}</strong>
+            <div style="font-size:12px; color:#fbbf24; font-weight:700">${ev.date} • ${fmt12h(ev.startTime)} • ${escapeHtml(ev.crew)}</div>
+            <div style="font-size:12px; color:#cbd5e1">${escapeHtml([ev.clientName, ev.address, ev.suburb].filter(Boolean).join(' • '))}</div>
+            ${etaLine}
+            <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px">
+              <a class="btn btn-primary btn-sm" href="${escapeHtml(buildGoogleMapsUrl(ev, vanGps))}" target="_blank" rel="noopener" style="padding:4px 8px; font-size:11px">🗺️ Google</a>
+              <a class="btn btn-secondary btn-sm" href="${escapeHtml(buildAppleMapsUrl(ev))}" target="_blank" rel="noopener" style="padding:4px 8px; font-size:11px">🍎 Apple</a>
+              <a class="btn btn-secondary btn-sm" href="${escapeHtml(buildWazeUrl(ev))}" target="_blank" rel="noopener" style="padding:4px 8px; font-size:11px">🚗 Waze</a>
+            </div>
+          </div>
+        `;
+        const marker = L.marker([ev.lat, ev.lng], { icon }).addTo(leafletMap).bindPopup(popupHtml);
+        markersById[ev.id] = marker;
+        boundsPts.push([ev.lat, ev.lng]);
+        routePts.push([ev.lat, ev.lng]);
+      });
+
+      if (routePts.length >= 2) {
+        L.polyline(routePts, { color: '#f59e0b', weight: 4, opacity: 0.85, dashArray: '8, 8' }).addTo(leafletMap);
+      }
+      if (boundsPts.length === 1) {
+        leafletMap.setView(boundsPts[0], 13);
+      } else if (boundsPts.length > 1) {
+        leafletMap.fitBounds(boundsPts, { padding: [36, 36], maxZoom: 14 });
+      }
+      setTimeout(() => { try { leafletMap?.invalidateSize(); } catch { /* ignore */ } }, 150);
+    } else if ($('cal-leaflet-map')) {
+      $('cal-leaflet-map').innerHTML = `<div style="padding:28px; text-align:center; color:var(--text-muted)">Map tiles require an internet connection — use the 1-click Google Maps / Apple Maps / Waze buttons on the right!</div>`;
+    }
+
+    // Render Right-Side Live Stop List
+    const stopsBox = $('cal-map-stops');
+    if (!stopsBox) return;
+    if (!enriched.length) {
+      stopsBox.innerHTML = `
+        <div class="card empty-state" style="padding:24px 14px">
+          <div style="font-size:32px; margin-bottom:6px">🗺️</div>
+          <strong style="color:var(--text)">No jobs booked ${mapScope === 'week' ? 'in this 7-day window' : `on ${selectedDate}`}</strong>
+          <p style="font-size:12.5px; margin:6px 0 12px">Book a job with a street address or suburb and it will appear right on your GPS map.</p>
+          <button class="btn btn-primary btn-sm" type="button" id="map-empty-book">➕ Schedule Job</button>
+        </div>`;
+      $('map-empty-book')?.addEventListener('click', () => openJobModal(null, selectedDate));
+      return;
+    }
+
+    stopsBox.innerHTML = '';
+    enriched.forEach((ev, idx) => {
+      const sm = statusMeta(ev.status);
+      const hasPin = Number.isFinite(ev.lat) && Number.isFinite(ev.lng);
+      const card = document.createElement('div');
+      card.className = `cal-map-stop-card ${ev.status || 'booked'}`;
+      card.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px">
+          <strong style="font-size:13px">#${idx + 1} ${escapeHtml(ev.title)}</strong>
+          <span class="step-tag" style="font-size:10.5px">${sm.icon} ${fmt12h(ev.startTime)}</span>
+        </div>
+        <div style="font-size:12px; color:var(--text-muted)">
+          ${ev.clientName ? `👤 ${escapeHtml(ev.clientName)} • ` : ''}📍 ${escapeHtml([ev.address, ev.suburb].filter(Boolean).join(', ') || 'No address yet')}
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; font-size:11.5px">
+          <span style="color:#7dd3fc">🚐 ${escapeHtml(ev.crew)}${mapScope === 'week' ? ` • ${ev.date}` : ''}</span>
+          ${ev.drive ? `<strong style="color:#6ee7b7">🚗 ${ev.drive.km} km · ~${ev.drive.etaMins} min</strong>` : hasPin ? `<span style="color:#6ee7b7">📍 Pinned</span>` : `<span style="color:#fde68a">Add suburb to pin</span>`}
+        </div>
+        <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:4px">
+          <a class="btn btn-primary btn-sm map-stop-g" href="${escapeHtml(buildGoogleMapsUrl(ev, vanGps))}" target="_blank" rel="noopener" style="padding:4px 8px; font-size:11px">🗺️ Go</a>
+          <a class="btn btn-secondary btn-sm map-stop-a" href="${escapeHtml(buildAppleMapsUrl(ev))}" target="_blank" rel="noopener" style="padding:4px 8px; font-size:11px">🍎 Apple</a>
+          <a class="btn btn-secondary btn-sm map-stop-w" href="${escapeHtml(buildWazeUrl(ev))}" target="_blank" rel="noopener" style="padding:4px 8px; font-size:11px">🚗 Waze</a>
+          <button class="btn btn-success btn-sm map-stop-eta" type="button" style="padding:4px 8px; font-size:11px">💬 ETA SMS</button>
+          <button class="btn btn-ghost btn-sm map-stop-edit" type="button" style="padding:4px 8px; font-size:11px; margin-left:auto">✏️</button>
+        </div>
+      `;
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('a, button')) return;
+        const m = markersById[ev.id];
+        if (m && leafletMap) {
+          leafletMap.flyTo([ev.lat, ev.lng], 14, { duration: 0.6 });
+          m.openPopup();
+        } else {
+          openJobModal(ev);
+        }
+      });
+      card.querySelector('.map-stop-eta')?.addEventListener('click', async () => {
+        const p = getProfile();
+        const who = p.techName ? `${p.techName} from ${p.businessName || 'our team'}` : (p.businessName || 'your tradie');
+        const etaTxt = ev.drive ? `${ev.drive.etaMins} mins (${ev.drive.km} km away)` : 'approx. 20 mins';
+        const sms = `Hi ${ev.clientName || 'there'}, it's ${who} — I'm on my way to ${[ev.address, ev.suburb].filter(Boolean).join(', ') || 'your property'} now, live GPS ETA ${etaTxt}. See you soon!`;
+        await navigator.clipboard.writeText(sms);
+        showToast(`💬 Copied live GPS ETA SMS (${etaTxt})!`);
+      });
+      card.querySelector('.map-stop-edit')?.addEventListener('click', () => openJobModal(ev));
+      stopsBox.appendChild(card);
+    });
+  }
+
   function renderCalendar() {
     updateCrewDropdown();
     updateTodayBadge();
     const list = filteredEvents();
+    if (view !== 'map') destroyLeafletMap();
     if (view === 'month') renderMonthView(list);
     else if (view === 'week') renderWeekView(list);
     else if (view === 'dispatch') renderDispatchView(list);
+    else if (view === 'map') renderMapView(list);
     else renderDayView(list);
   }
 

@@ -4138,6 +4138,82 @@ Return ONLY valid JSON:
     }
   }
 
+  // Australian GPS Geocoder with Permanent Disk Cache (zero paid map API bills!)
+  if (req.method === 'POST' && urlPath === '/api/tools/calendar/geocode') {
+    try {
+      const body = await readJsonBody(req);
+      const queries = Array.isArray(body.queries) ? body.queries.slice(0, 25) : [];
+      const cacheFile = path.join(DATA_DIR, 'geocode-cache.json');
+      const cache = loadJsonFile(cacheFile, {});
+      let cacheDirty = false;
+      const results = {};
+
+      const lookupOne = async (qStr) => {
+        const key = qStr.trim().toLowerCase();
+        if (!key) return null;
+        if (cache[key]) return cache[key];
+        try {
+          const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=au&limit=1&q=${encodeURIComponent(qStr)}`;
+          const r = await fetch(url, {
+            headers: {
+              'User-Agent': 'AuraTradie/2.0 (https://www.auratradie.com)',
+              Accept: 'application/json',
+            },
+          });
+          if (!r.ok) return null;
+          const arr = await r.json();
+          if (Array.isArray(arr) && arr[0]?.lat && arr[0]?.lon) {
+            const hit = {
+              lat: Number(arr[0].lat),
+              lng: Number(arr[0].lon),
+              displayName: String(arr[0].display_name || qStr),
+            };
+            cache[key] = hit;
+            cacheDirty = true;
+            return hit;
+          }
+        } catch { /* ignore network hiccup */ }
+        return null;
+      };
+
+      const events = loadCalendarEvents();
+      let eventsDirty = false;
+
+      for (const item of queries) {
+        const id = String(item.id || '').trim();
+        const addr = String(item.address || '').trim();
+        const sub = String(item.suburb || '').trim();
+        if (!id || (!addr && !sub)) continue;
+
+        const existingEv = events.find((e) => e.id === id);
+        if (existingEv && Number.isFinite(existingEv.lat) && Number.isFinite(existingEv.lng)) {
+          results[id] = { lat: existingEv.lat, lng: existingEv.lng, displayName: `${addr} ${sub}`.trim() };
+          continue;
+        }
+
+        const fullQ = [addr, sub, 'Australia'].filter(Boolean).join(', ');
+        let hit = await lookupOne(fullQ);
+        if (!hit && sub) {
+          hit = await lookupOne(`${sub}, Australia`);
+        }
+        if (hit) {
+          results[id] = hit;
+          if (existingEv) {
+            existingEv.lat = hit.lat;
+            existingEv.lng = hit.lng;
+            eventsDirty = true;
+          }
+        }
+      }
+
+      if (cacheDirty) saveJsonFile(cacheFile, cache);
+      if (eventsDirty) saveCalendarEvents(events);
+      return sendJson(res, 200, { ok: true, results });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
   // AI Natural-Language & Screenshot Job Scheduler (detects clashes + books 1 or multiple jobs!)
   if (req.method === 'POST' && urlPath === '/api/tools/calendar/ai-schedule') {
     try {
