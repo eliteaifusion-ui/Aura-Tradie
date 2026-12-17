@@ -34,6 +34,95 @@ export function initSaasPlatform(ctx) {
   let currentUser = null;
   let currentBilling = null;
   let deferredInstallPrompt = null;
+  let landingAuthRequested = false;
+
+  // =========================================================================
+  // 0. PUBLIC LANDING PAGE (Interactive Demo Tabs, ROI Calculator & CTAs)
+  // =========================================================================
+  const LP_DEMOS = {
+    voice: {
+      input: '🎤 <strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour + $110 kitchen mixer tap, make a folder called Sarah Norwood, and save the invoice inside."</strong>',
+      steps: [
+        ['📁 Created Vault Folder: Sarah Norwood', '0.4 sec'],
+        ['🧾 Branded A4 PDF Invoice ($396.00 inc GST · PayID & BSB)', 'Ready'],
+        ['💚 1-Click Push to Xero Draft + 📧 Email via Gmail', 'Synced'],
+        ['🔐 Filed Permanently Inside Client Folder', 'Saved'],
+      ],
+    },
+    link: {
+      input: '🔗 <strong>Sent to customer via SMS/WhatsApp:</strong> <code>https://www.auratradie.com/apex-plumbing/request/sarah-x9k2a1</code>',
+      steps: [
+        ['📸 Customer Uploaded 4 Photos + Job Description', 'No 45-min drive'],
+        ['🤖 Private AI Review & Ballpark Price for Your Eyes First', 'Tradie approves'],
+        ['💰 1-Click Convert to 3-Tier Quote or Calendar Booking', 'Instant'],
+        ['🔐 Photos & Link Stay Saved Forever in Job Vault', 'Permanent'],
+      ],
+    },
+    paper: {
+      input: '📸 <strong>Snapped photo of crumpled Reece receipt + handwritten job card on ute dash.</strong>',
+      steps: [
+        ['✨ AI Deciphered Every Line Item, Qty & Cost', '100% clean'],
+        ['📄 Generated Spotless Branded A4 PDF Document', 'Downloadable'],
+        ['🧾 1-Click Turn Into Client Invoice with Markup + 10% GST', 'No missed parts'],
+        ['🔐 Filed Into Client Vault Folder', 'Saved'],
+      ],
+    },
+    gps: {
+      input: '🗺️ <strong>Live Van GPS Map + Multi-Crew Hourly Dispatch Board (6 AM – 7 PM).</strong>',
+      steps: [
+        ['📍 Live Blue Van Beacon + Real Drive Distance & ETA', '8.2 km · ~14 min'],
+        ['⚡ Smart Slot Finder: Matched Existing Norwood Run', 'Saves 35 min'],
+        ['🚀 1-Tap Google Maps, Apple Maps or Waze Turn-by-Turn', 'Hands-free'],
+        ['💬 Copied "On My Way" SMS With Live GPS ETA', '1 tap'],
+      ],
+    },
+  };
+
+  document.querySelectorAll('#lp-demo-tabs .lp-demo-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.demo;
+      const d = LP_DEMOS[key];
+      if (!d) return;
+      document.querySelectorAll('#lp-demo-tabs .lp-demo-tab').forEach((b) => b.classList.toggle('active', b === btn));
+      if ($('lp-demo-input')) $('lp-demo-input').innerHTML = d.input;
+      if ($('lp-demo-results')) {
+        $('lp-demo-results').innerHTML = d.steps
+          .map(([label, tag]) => `<div class="lp-demo-step"><strong>${label}</strong><span>${tag}</span></div>`)
+          .join('');
+      }
+    });
+  });
+
+  function updateRoiCalc() {
+    const hrs = Number($('lp-roi-hrs')?.value || 8);
+    const rate = Number($('lp-roi-rate')?.value || 125);
+    const monthlyHrs = Math.round(hrs * 4.33);
+    const monthlyVal = Math.round(hrs * rate * 4.33);
+    if ($('lp-roi-hrs-val')) $('lp-roi-hrs-val').textContent = `${hrs} hrs/week`;
+    if ($('lp-roi-rate-val')) $('lp-roi-rate-val').textContent = `$${rate}/hr`;
+    if ($('lp-roi-monthly')) $('lp-roi-monthly').textContent = `$${monthlyVal.toLocaleString('en-AU')}/mo`;
+    if ($('lp-roi-sub')) {
+      $('lp-roi-sub').innerHTML = `That's <strong>${monthlyHrs} hours/month</strong> off the tools or away from family — vs <strong>$99/mo</strong> for AuraTradie Pro AI.`;
+    }
+  }
+  $('lp-roi-hrs')?.addEventListener('input', updateRoiCalc);
+  $('lp-roi-rate')?.addEventListener('input', updateRoiCalc);
+  updateRoiCalc();
+
+  document.querySelectorAll('[data-lp-action]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const act = btn.dataset.lpAction;
+      landingAuthRequested = true;
+      setPaywallAuthMode(act === 'login' ? 'login' : 'signup');
+      renderPaywallGate();
+      setTimeout(() => ($('pw-email') || $('pw-biz'))?.focus(), 60);
+    });
+  });
+
+  $('pw-back-landing-btn')?.addEventListener('click', () => {
+    landingAuthRequested = false;
+    renderPaywallGate();
+  });
 
   // =========================================================================
   // 1. PWA SERVICE WORKER + INSTALL PROMPT
@@ -252,6 +341,7 @@ export function initSaasPlatform(ctx) {
   async function performSignOut() {
     await fetch('/api/auth/logout', { method: 'POST' });
     currentUser = null;
+    landingAuthRequested = false;
     authModal?.classList.remove('open');
     await syncAuthState();
     await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
@@ -295,19 +385,32 @@ export function initSaasPlatform(ctx) {
 
   function renderPaywallGate() {
     const gate = $('trial-paywall-gate');
+    const landing = $('public-landing-page');
     if (!gate) return;
     const b = currentBilling;
     const mustLock = Boolean(b?.stripeConfigured && !b?.hasAccess);
-    gate.style.display = mustLock ? 'flex' : 'none';
-    document.body.classList.toggle('paywall-locked', mustLock);
-    if (!mustLock) return;
+    const showLanding = Boolean(
+      landing && !isNativeApp && !currentUser && (mustLock || /[?&]landing=1/.test(location.search)) && !landingAuthRequested
+    );
+
+    if (landing) {
+      landing.style.display = showLanding ? 'block' : 'none';
+    }
+    document.body.classList.toggle('landing-active', showLanding);
+
+    const showGate = mustLock && !showLanding;
+    gate.style.display = showGate ? 'flex' : 'none';
+    document.body.classList.toggle('paywall-locked', showGate);
+    if (!showGate) return;
 
     const signoutBtn = $('pw-signout-btn');
+    const backLandingBtn = $('pw-back-landing-btn');
     const stepAuth = $('pw-step-auth');
     const stepPlans = $('pw-step-plans');
 
     if (!currentUser) {
       if (signoutBtn) signoutBtn.style.display = 'none';
+      if (backLandingBtn) backLandingBtn.style.display = !isNativeApp ? 'inline-flex' : 'none';
       if (stepAuth) stepAuth.style.display = 'grid';
       if (stepPlans) stepPlans.style.display = 'none';
       if (isNativeApp) {
@@ -319,6 +422,7 @@ export function initSaasPlatform(ctx) {
       return;
     }
 
+    if (backLandingBtn) backLandingBtn.style.display = 'none';
     if (signoutBtn) signoutBtn.style.display = 'inline-flex';
     if (stepAuth) stepAuth.style.display = 'none';
     if (stepPlans) stepPlans.style.display = 'grid';
