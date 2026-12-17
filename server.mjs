@@ -57,6 +57,11 @@ function getSessionSecret() {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
     return process.env.SESSION_SECRET.trim();
   }
+  // Stable deterministic secret across Render redeploys so users stay signed in!
+  const envSeed = `${process.env.STRIPE_SECRET_KEY || ''}|${process.env.GEMINI_API_KEY || ''}|auratradie-v2`;
+  if (envSeed.length > 30) {
+    return crypto.createHash('sha256').update(envSeed).digest('hex');
+  }
   try {
     if (fs.existsSync(SESSION_SECRET_FILE)) {
       const existing = fs.readFileSync(SESSION_SECRET_FILE, 'utf8').trim();
@@ -71,6 +76,193 @@ function getSessionSecret() {
 }
 
 const SESSION_SECRET = getSessionSecret();
+
+// =========================================================================
+// CLOUD PERSISTENCE (Upstash Redis REST + Stripe Customer Account Backup)
+// Ensures user accounts & data NEVER vanish on Render Free tier redeploys!
+// =========================================================================
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+const CLOUD_KV_ENABLED = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
+
+async function upstashCmd(args) {
+  if (!CLOUD_KV_ENABLED) return null;
+  try {
+    const r = await fetch(UPSTASH_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${UPSTASH_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(args),
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d?.result ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function toCloudKey(filePath) {
+  const rel = path.relative(DATA_DIR, filePath).replace(/\\/g, '/');
+  if (!rel || rel.startsWith('..')) return null;
+  return `auratradie:file:${rel}`;
+}
+
+function syncFileToCloudAsync(filePath, jsonText) {
+  if (!CLOUD_KV_ENABLED) return;
+  const key = toCloudKey(filePath);
+  if (!key) return;
+  const rel = path.relative(DATA_DIR, filePath).replace(/\\/g, '/');
+  upstashCmd(['SET', key, jsonText]).catch(() => {});
+  upstashCmd(['SADD', 'auratradie:manifest', rel]).catch(() => {});
+}
+
+async function hydrateDataFromCloud() {
+  if (!CLOUD_KV_ENABLED) return;
+  try {
+    const files = await upstashCmd(['SMEMBERS', 'auratradie:manifest']);
+    if (!Array.isArray(files) || !files.length) return;
+    let restored = 0;
+    for (const rel of files) {
+      if (typeof rel !== 'string' || rel.includes('..')) continue;
+      const targetPath = path.resolve(DATA_DIR, rel);
+      if (!targetPath.startsWith(DATA_DIR)) continue;
+      const raw = await upstashCmd(['GET', `auratradie:file:${rel}`]);
+      if (typeof raw === 'string' && raw.length) {
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        fs.writeFileSync(targetPath, raw, 'utf8');
+        restored++;
+      }
+    }
+    if (restored) console.log(`Hydrated ${restored} data file(s) from Upstash Cloud KV.`);
+  } catch (err) {
+    console.error('Cloud hydration error:', err.message);
+  }
+}
+
+function userFromStripeCustomer(cust) {
+  if (!cust?.id || !cust.email) return null;
+  const meta = cust.metadata || {};
+  const subs = Array.isArray(cust.subscriptions?.data) ? cust.subscriptions.data : [];
+  const activeSub =
+    subs.find((s) => ['active', 'trialing'].includes(s.status)) ||
+    subs[0] ||
+    null;
+  const subPlan = activeSub?.metadata?.planId || meta.plan || '';
+  const hasAccessSub = Boolean(activeSub && ['active', 'trialing'].includes(activeSub.status));
+  return {
+    id: meta.auratradie_id || `trd_${cust.id.replace(/^cus_/, '').toLowerCase()}`,
+    email: String(cust.email).trim().toLowerCase(),
+    passwordHash: meta.pw_hash || '',
+    businessName: meta.biz || cust.name || '',
+    tradeType: meta.trade || 'Plumbing & Gas',
+    phone: cust.phone || meta.phone || '',
+    plan: hasAccessSub ? (['solo', 'pro', 'crew'].includes(subPlan) ? subPlan : 'pro') : 'none',
+    subscriptionStatus: activeSub?.status || 'card_required',
+    hadTrial: Boolean(activeSub || meta.had_trial === '1'),
+    trialEndsAt: activeSub?.trial_end ? new Date(Number(activeSub.trial_end) * 1000).toISOString() : null,
+    stripeCustomerId: cust.id,
+    stripeSubscriptionId: activeSub?.id || '',
+    onboardingDone: Boolean(meta.biz || cust.name),
+    profile: {
+      businessName: meta.biz || cust.name || '',
+      tradeType: meta.trade || 'Plumbing & Gas',
+      phone: cust.phone || meta.phone || '',
+      email: String(cust.email).trim().toLowerCase(),
+      removeBranding: false,
+    },
+    createdAt: cust.created ? new Date(Number(cust.created) * 1000).toISOString() : new Date().toISOString(),
+  };
+}
+
+async function backupUserToStripe(user) {
+  const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+  if (!stripeKey || !user?.email) return user?.stripeCustomerId || '';
+  try {
+    const params = new URLSearchParams({
+      email: user.email,
+      name: user.businessName || user.email.split('@')[0],
+      'metadata[auratradie_id]': user.id,
+      'metadata[pw_hash]': String(user.passwordHash || '').slice(0, 490),
+      'metadata[biz]': String(user.businessName || '').slice(0, 120),
+      'metadata[trade]': String(user.tradeType || '').slice(0, 80),
+      'metadata[phone]': String(user.phone || '').slice(0, 40),
+      'metadata[plan]': String(user.plan || 'none'),
+      'metadata[had_trial]': user.hadTrial ? '1' : '0',
+    });
+    if (user.phone) params.set('phone', user.phone);
+    const endpoint = user.stripeCustomerId
+      ? `https://api.stripe.com/v1/customers/${encodeURIComponent(user.stripeCustomerId)}`
+      : 'https://api.stripe.com/v1/customers';
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${stripeKey}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: params,
+    });
+    const data = await res.json();
+    if (res.ok && data?.id) return data.id;
+  } catch { /* ignore */ }
+  return user?.stripeCustomerId || '';
+}
+
+async function restoreUserFromStripe({ email = '', customerId = '' }) {
+  const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+  if (!stripeKey) return null;
+  try {
+    let cust = null;
+    if (customerId) {
+      const r = await fetch(`https://api.stripe.com/v1/customers/${encodeURIComponent(customerId)}?expand[]=subscriptions`, {
+        headers: { Authorization: `Bearer ${stripeKey}` },
+      });
+      const d = await r.json();
+      if (r.ok && d?.id && !d.deleted) cust = d;
+    }
+    if (!cust && email) {
+      const r = await fetch(
+        `https://api.stripe.com/v1/customers?email=${encodeURIComponent(email.trim().toLowerCase())}&limit=5&expand[]=data.subscriptions`,
+        { headers: { Authorization: `Bearer ${stripeKey}` } }
+      );
+      const d = await r.json();
+      if (r.ok && Array.isArray(d?.data) && d.data.length) {
+        // Prefer customer with password hash or active subscription
+        cust =
+          d.data.find((c) => c.metadata?.pw_hash && c.subscriptions?.data?.some((s) => ['active', 'trialing'].includes(s.status))) ||
+          d.data.find((c) => c.metadata?.pw_hash) ||
+          d.data[0];
+      }
+    }
+    const restored = userFromStripeCustomer(cust);
+    if (!restored) return null;
+    const users = loadUsers();
+    const idx = users.findIndex((u) => u.id === restored.id || u.email === restored.email);
+    if (idx >= 0) {
+      users[idx] = {
+        ...restored,
+        ...users[idx],
+        passwordHash: users[idx].passwordHash || restored.passwordHash,
+        stripeCustomerId: restored.stripeCustomerId || users[idx].stripeCustomerId,
+        plan: ['solo', 'pro', 'crew'].includes(restored.plan) ? restored.plan : users[idx].plan,
+        subscriptionStatus: ['active', 'trialing'].includes(restored.subscriptionStatus)
+          ? restored.subscriptionStatus
+          : users[idx].subscriptionStatus,
+        hadTrial: Boolean(users[idx].hadTrial || restored.hadTrial),
+        trialEndsAt: restored.trialEndsAt || users[idx].trialEndsAt,
+      };
+    } else {
+      users.push(restored);
+    }
+    saveUsers(users);
+    fs.mkdirSync(path.join(ACCOUNTS_DIR, restored.id, 'vault', 'folders'), { recursive: true });
+    return idx >= 0 ? users[idx] : restored;
+  } catch {
+    return null;
+  }
+}
 
 // =========================================================================
 // MULTI-TRADIE ACCOUNTS, AUTH & WEB-ONLY STRIPE SUBSCRIPTION PLANS (AUD)
@@ -156,16 +348,16 @@ function verifyPassword(password, stored) {
   return crypto.timingSafeEqual(derived, expected);
 }
 
-function createSessionToken(userId) {
-  const payload = Buffer.from(
-    JSON.stringify({ uid: userId, exp: Date.now() + 30 * 24 * 60 * 60 * 1000 }),
-    'utf8'
-  ).toString('base64url');
+function createSessionToken(userOrId) {
+  const obj = typeof userOrId === 'object' && userOrId
+    ? { uid: userOrId.id, cid: userOrId.stripeCustomerId || '', email: userOrId.email || '', exp: Date.now() + 30 * 24 * 60 * 60 * 1000 }
+    : { uid: String(userOrId), cid: '', email: '', exp: Date.now() + 30 * 24 * 60 * 60 * 1000 };
+  const payload = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 
-function verifySessionToken(token) {
+function verifySessionPayload(token) {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -177,10 +369,14 @@ function verifySessionToken(token) {
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!parsed?.uid || (parsed.exp && Date.now() > parsed.exp)) return null;
-    return parsed.uid;
+    return parsed;
   } catch {
     return null;
   }
+}
+
+function verifySessionToken(token) {
+  return verifySessionPayload(token)?.uid || null;
 }
 
 function parseCookies(req) {
@@ -397,7 +593,10 @@ function loadJsonFile(filePath, fallback) {
 
 function saveJsonFile(filePath, data) {
   try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+    const text = JSON.stringify(data, null, 2);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, text, 'utf8');
+    syncFileToCloudAsync(filePath, text);
   } catch (err) {
     console.error(`Failed saving ${path.basename(filePath)}:`, err.message);
   }
@@ -2280,16 +2479,25 @@ function serveStatic(req, res) {
   });
 }
 
-const server = http.createServer((req, res) => {
-  const cookies = parseCookies(req);
-  const uid = verifySessionToken(cookies.auratradie_session || '');
-  const user = uid ? loadUsers().find((u) => u.id === uid) || null : null;
-  requestContext.run({ userId: user?.id || '', user }, () => {
-    handleRequest(req, res).catch((err) => {
-      console.error('Unhandled request error:', err);
-      if (!res.headersSent) sendJson(res, 500, { ok: false, error: err?.message || 'Internal server error' });
+const server = http.createServer(async (req, res) => {
+  try {
+    const cookies = parseCookies(req);
+    const sess = verifySessionPayload(cookies.auratradie_session || '');
+    let user = sess?.uid ? loadUsers().find((u) => u.id === sess.uid) || null : null;
+    // Auto-recover user from Stripe if container disk reset (e.g. Render Free tier redeploy)
+    if (!user && sess && (sess.cid || sess.email)) {
+      user = await restoreUserFromStripe({ customerId: sess.cid, email: sess.email });
+    }
+    requestContext.run({ userId: user?.id || '', user }, () => {
+      handleRequest(req, res).catch((err) => {
+        console.error('Unhandled request error:', err);
+        if (!res.headersSent) sendJson(res, 500, { ok: false, error: err?.message || 'Internal server error' });
+      });
     });
-  });
+  } catch (err) {
+    console.error('Request bootstrap error:', err);
+    if (!res.headersSent) sendJson(res, 500, { ok: false, error: err?.message || 'Internal server error' });
+  }
 });
 
 async function handleRequest(req, res) {
@@ -2302,6 +2510,7 @@ async function handleRequest(req, res) {
       version: '2.0-saas',
       ready: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY),
       stripeConfigured: Boolean((process.env.STRIPE_SECRET_KEY || '').trim()),
+      cloudKvConfigured: CLOUD_KV_ENABLED,
       publicBaseUrl: PUBLIC_BASE_URL,
     });
   }
@@ -2339,42 +2548,61 @@ async function handleRequest(req, res) {
         return sendJson(res, 409, { ok: false, error: 'An account with this email already exists. Log in instead.' });
       }
 
-      const id = `trd_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+      // Check Stripe backup first so accounts from previous deploys are recognised & never lose paid trials!
       const stripeOn = Boolean((process.env.STRIPE_SECRET_KEY || '').trim());
-      const trialEndsAt = stripeOn ? null : new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+      const existingStripeUser = stripeOn ? await restoreUserFromStripe({ email }) : null;
+      if (existingStripeUser && existingStripeUser.passwordHash) {
+        return sendJson(res, 409, { ok: false, error: 'An account with this email already exists. Sign in instead!' });
+      }
+
+      const id = existingStripeUser?.id || `trd_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+      const trialEndsAt = existingStripeUser?.trialEndsAt || (stripeOn ? null : new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString());
       const newUser = {
+        ...(existingStripeUser || {}),
         id,
         email,
         passwordHash: hashPassword(password),
-        businessName,
-        tradeType,
-        phone,
-        plan: stripeOn ? 'none' : 'trial',
-        subscriptionStatus: stripeOn ? 'card_required' : 'trialing',
-        hadTrial: false,
+        businessName: businessName || existingStripeUser?.businessName || '',
+        tradeType: tradeType || existingStripeUser?.tradeType || 'Plumbing & Gas',
+        phone: phone || existingStripeUser?.phone || '',
+        plan: existingStripeUser?.plan && existingStripeUser.plan !== 'none' ? existingStripeUser.plan : (stripeOn ? 'none' : 'trial'),
+        subscriptionStatus:
+          existingStripeUser?.subscriptionStatus && ['active', 'trialing'].includes(existingStripeUser.subscriptionStatus)
+            ? existingStripeUser.subscriptionStatus
+            : (stripeOn ? 'card_required' : 'trialing'),
+        hadTrial: Boolean(existingStripeUser?.hadTrial),
         trialEndsAt,
-        stripeCustomerId: '',
-        stripeSubscriptionId: '',
-        onboardingDone: Boolean(businessName),
+        stripeCustomerId: existingStripeUser?.stripeCustomerId || '',
+        stripeSubscriptionId: existingStripeUser?.stripeSubscriptionId || '',
+        onboardingDone: Boolean(businessName || existingStripeUser?.businessName),
         profile: {
-          businessName,
-          tradeType,
-          phone,
+          businessName: businessName || existingStripeUser?.businessName || '',
+          tradeType: tradeType || existingStripeUser?.tradeType || 'Plumbing & Gas',
+          phone: phone || existingStripeUser?.phone || '',
           email,
           removeBranding: false,
         },
-        createdAt: new Date().toISOString(),
+        createdAt: existingStripeUser?.createdAt || new Date().toISOString(),
       };
-      users.push(newUser);
-      saveUsers(users);
+
+      // Back up account & password hash permanently to Stripe Customer metadata
+      if (stripeOn) {
+        newUser.stripeCustomerId = await backupUserToStripe(newUser);
+      }
+
+      const latestUsers = loadUsers();
+      const exIdx = latestUsers.findIndex((u) => u.id === newUser.id || u.email === newUser.email);
+      if (exIdx >= 0) latestUsers[exIdx] = newUser;
+      else latestUsers.push(newUser);
+      saveUsers(latestUsers);
       fs.mkdirSync(path.join(ACCOUNTS_DIR, id, 'vault', 'folders'), { recursive: true });
 
-      const token = createSessionToken(id);
+      const token = createSessionToken(newUser);
       setSessionCookie(res, token);
       return sendJson(res, 200, {
         ok: true,
         user: sanitizeUser(newUser),
-        billing: computeBillingSummary(newUser),
+        billing: computeBillingSummary(newUser, isLocalRequest(req)),
       });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
@@ -2386,17 +2614,26 @@ async function handleRequest(req, res) {
       const body = await readJsonBody(req);
       const email = String(body.email || '').trim().toLowerCase();
       const password = String(body.password || '');
-      const users = loadUsers();
-      const found = users.find((u) => u.email === email);
-      if (!found || !verifyPassword(password, found.passwordHash)) {
+      let users = loadUsers();
+      let found = users.find((u) => u.email === email) || null;
+      // If disk reset on Render Free tier, automatically recover the account from Stripe by email!
+      if (!found) {
+        found = await restoreUserFromStripe({ email });
+      }
+      if (!found || !found.passwordHash || !verifyPassword(password, found.passwordHash)) {
         return sendJson(res, 401, { ok: false, error: 'Incorrect email or password.' });
       }
-      const token = createSessionToken(found.id);
+      // Refresh live subscription status from Stripe if customer exists
+      if (found.stripeCustomerId) {
+        const refreshed = await restoreUserFromStripe({ customerId: found.stripeCustomerId, email: found.email });
+        if (refreshed) found = refreshed;
+      }
+      const token = createSessionToken(found);
       setSessionCookie(res, token);
       return sendJson(res, 200, {
         ok: true,
         user: sanitizeUser(found),
-        billing: computeBillingSummary(found),
+        billing: computeBillingSummary(found, isLocalRequest(req)),
       });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
@@ -2426,10 +2663,11 @@ async function handleRequest(req, res) {
       target.onboardingDone = true;
       target.updatedAt = new Date().toISOString();
       saveUsers(users);
+      backupUserToStripe(target).catch(() => {});
       return sendJson(res, 200, {
         ok: true,
         user: sanitizeUser(target),
-        billing: computeBillingSummary(target),
+        billing: computeBillingSummary(target, isLocalRequest(req)),
       });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
@@ -2588,7 +2826,9 @@ async function handleRequest(req, res) {
         if (sess.customer) target.stripeCustomerId = typeof sess.customer === 'string' ? sess.customer : sess.customer.id;
         if (sess.subscription) target.stripeSubscriptionId = typeof sess.subscription === 'string' ? sess.subscription : sess.subscription.id;
         saveUsers(users);
-        return sendJson(res, 200, { ok: true, user: sanitizeUser(target), billing: computeBillingSummary(target) });
+        backupUserToStripe(target).catch(() => {});
+        setSessionCookie(res, createSessionToken(target));
+        return sendJson(res, 200, { ok: true, user: sanitizeUser(target), billing: computeBillingSummary(target, isLocalRequest(req)) });
       }
       return sendJson(res, 404, { ok: false, error: 'Matching account not found.' });
     } catch (err) {
@@ -5959,6 +6199,8 @@ Return ONLY valid JSON:
   return serveStatic(req, res);
 }
 
-server.listen(PORT, HOST, () => {
-  console.log(`AuraTradie (auratradie.com) running at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
+hydrateDataFromCloud().finally(() => {
+  server.listen(PORT, HOST, () => {
+    console.log(`AuraTradie (auratradie.com) running at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
+  });
 });
