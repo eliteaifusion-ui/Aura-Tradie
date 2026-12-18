@@ -689,7 +689,8 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             await refreshCustomerLinks();
             await refreshIntakeLeads();
             refreshVault?.();
-            showToast('🗑️ Customer link deleted & closed!');
+            window.__refreshRecycleBin?.();
+            showToast('🗑️ Customer link moved to Recycle Bin (restore anytime)');
           }
         });
       });
@@ -878,7 +879,8 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           const r = await fetch(`/api/intake/leads/${encodeURIComponent(id)}`, { method: 'DELETE' });
           if (r.ok) {
             await refreshIntakeLeads();
-            showToast('🗑️ Deleted customer submission');
+            window.__refreshRecycleBin?.();
+            showToast('🗑️ Customer submission moved to Recycle Bin (restore anytime)');
           }
         });
       });

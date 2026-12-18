@@ -22,6 +22,7 @@ const VARIATIONS_FILE = path.join(DATA_DIR, 'variations.json');
 const INTAKE_FILE = path.join(DATA_DIR, 'intake-leads.json');
 const CUSTOM_SUPPLIERS_FILE = path.join(DATA_DIR, 'custom-suppliers.json');
 const CALENDAR_FILE = path.join(DATA_DIR, 'calendar-events.json');
+const RECYCLE_BIN_FILE = path.join(DATA_DIR, 'recycle-bin.json');
 const CONNECTIONS_FILE = path.join(DATA_DIR, 'connections.json');
 const requestContext = new AsyncLocalStorage();
 
@@ -559,6 +560,7 @@ function getScopedDirs() {
       vaultIndexFile: VAULT_INDEX_FILE,
       vaultFoldersFile: VAULT_FOLDERS_FILE,
       calendarFile: CALENDAR_FILE,
+      recycleBinFile: RECYCLE_BIN_FILE,
       connectionsFile: CONNECTIONS_FILE,
       customSuppliersFile: CUSTOM_SUPPLIERS_FILE,
       mediaPrefix: '/vault-media',
@@ -577,6 +579,7 @@ function getScopedDirs() {
     vaultIndexFile: path.join(baseDir, 'vault-index.json'),
     vaultFoldersFile: path.join(baseDir, 'vault-folders.json'),
     calendarFile: path.join(baseDir, 'calendar-events.json'),
+    recycleBinFile: path.join(baseDir, 'recycle-bin.json'),
     connectionsFile: path.join(baseDir, 'connections.json'),
     customSuppliersFile: path.join(baseDir, 'custom-suppliers.json'),
     mediaPrefix: `/vault-media/u_${uid}`,
@@ -690,6 +693,52 @@ function loadVaultFolders() {
 
 function saveVaultFolders(list) {
   saveJsonFile(getScopedDirs().vaultFoldersFile, list);
+}
+
+function loadRecycleBin() {
+  const list = loadJsonFile(getScopedDirs().recycleBinFile, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function saveRecycleBin(list) {
+  saveJsonFile(getScopedDirs().recycleBinFile, list);
+}
+
+function moveToRecycleBin({ binType, title, subtitle = '', category = 'Item', icon = '📄', originalId = '', payload }) {
+  const list = loadRecycleBin();
+  const entry = {
+    binId: `bin-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`,
+    binType,
+    title: String(title || 'Deleted Item'),
+    subtitle: String(subtitle || ''),
+    category: String(category || 'Item'),
+    icon: String(icon || '📄'),
+    originalId: String(originalId || ''),
+    deletedAt: new Date().toISOString(),
+    payload,
+  };
+  list.unshift(entry);
+  saveRecycleBin(list);
+  return entry;
+}
+
+function permanentlyPurgeBinEntryFiles(entry) {
+  if (!entry || entry.binType !== 'vault_item') return;
+  const scoped = getScopedDirs();
+  const item = entry.payload?.item;
+  if (!item) return;
+  const safeId = String(item.id || '').replace(/[^a-zA-Z0-9-_]/g, '_');
+  [...(item.files || []), ...(item.photos || [])].forEach((f) => {
+    if (f?.url && f.url.startsWith(scoped.filesPrefix + '/')) {
+      const fp = path.resolve(scoped.vaultDir, decodeURIComponent(f.url.slice((scoped.filesPrefix + '/').length)));
+      if (fp.startsWith(scoped.vaultDir) && fs.existsSync(fp) && !fs.statSync(fp).isDirectory()) {
+        try { fs.unlinkSync(fp); } catch { /* ignore */ }
+      }
+    }
+  });
+  if (safeId) {
+    try { fs.rmSync(path.join(scoped.vaultDir, safeId), { recursive: true, force: true }); } catch { /* ignore */ }
+  }
 }
 
 function loadCalendarEvents() {
@@ -3893,12 +3942,25 @@ Return ONLY valid JSON:
   if (req.method === 'DELETE' && delLinkMatch) {
     const linkId = decodeURIComponent(delLinkMatch[1]);
     const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    const removedLink = store.links?.[linkId] || null;
+    const removedLeads = (store.leads || []).filter((l) => l.linkId === linkId);
     if (store.links && store.links[linkId]) {
       delete store.links[linkId];
     }
     store.leads = (store.leads || []).filter((l) => l.linkId !== linkId);
     saveJsonFile(INTAKE_FILE, store);
-    // NEVER auto-delete from Job Vault — keep all saved Vault photos & records until the tradie deletes them in Vault
+    if (removedLink) {
+      moveToRecycleBin({
+        binType: 'intake_link',
+        title: removedLink.label || `Customer Link (${linkId})`,
+        subtitle: [removedLink.businessName, removedLeads.length ? `${removedLeads.length} submission(s)` : ''].filter(Boolean).join(' • '),
+        category: 'Customer Link',
+        icon: '🔗',
+        originalId: linkId,
+        payload: { linkId, link: removedLink, leads: removedLeads },
+      });
+    }
+    // Keep saved Vault record intact until tradie deletes it in Vault
     const vList = loadVaultIndex();
     const vItem = vList.find((x) => x.id === linkId);
     if (vItem) {
@@ -3906,16 +3968,28 @@ Return ONLY valid JSON:
       vItem.updatedAt = new Date().toISOString();
       saveVaultIndex(vList);
     }
-    return sendJson(res, 200, { ok: true, deleted: linkId });
+    return sendJson(res, 200, { ok: true, deleted: linkId, movedToBin: Boolean(removedLink) });
   }
 
   const delLeadMatch = urlPath.match(/^\/api\/intake\/leads\/([^/]+)$/);
   if (req.method === 'DELETE' && delLeadMatch) {
     const leadId = decodeURIComponent(delLeadMatch[1]);
     const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    const removedLead = (store.leads || []).find((l) => l.id === leadId) || null;
     store.leads = (store.leads || []).filter((l) => l.id !== leadId);
     saveJsonFile(INTAKE_FILE, store);
-    return sendJson(res, 200, { ok: true, deleted: leadId });
+    if (removedLead) {
+      moveToRecycleBin({
+        binType: 'intake_lead',
+        title: `${removedLead.clientName || 'Customer'} — ${removedLead.address || 'Job Request'}`,
+        subtitle: (removedLead.description || '').slice(0, 110),
+        category: 'Customer Request',
+        icon: '📥',
+        originalId: leadId,
+        payload: { lead: removedLead },
+      });
+    }
+    return sendJson(res, 200, { ok: true, deleted: leadId, movedToBin: Boolean(removedLead) });
   }
 
   // Per-job customer link where customer photos & text stay saved inside the link: /:bizSlug/request/:linkId
@@ -4596,12 +4670,28 @@ Return ONLY valid JSON:
     const scope = parsed.searchParams.get('scope') || 'single';
     const all = loadCalendarEvents();
     const target = all.find((x) => x.id === id);
+    const removed =
+      scope === 'series' && target?.seriesId
+        ? all.filter((x) => x.seriesId === target.seriesId)
+        : all.filter((x) => x.id === id);
     const next =
       scope === 'series' && target?.seriesId
         ? all.filter((x) => x.seriesId !== target.seriesId)
         : all.filter((x) => x.id !== id);
     saveCalendarEvents(next);
-    return sendJson(res, 200, { ok: true, deleted: id, scope, events: next });
+    if (removed.length) {
+      const first = target || removed[0];
+      moveToRecycleBin({
+        binType: 'calendar_event',
+        title: removed.length > 1 ? `${first.title || 'Recurring Job'} (${removed.length} bookings)` : (first.title || 'Calendar Job'),
+        subtitle: [first.clientName, first.address || first.suburb, `${first.date || ''} ${first.startTime || ''}`.trim(), first.crew].filter(Boolean).join(' • '),
+        category: removed.length > 1 ? 'Calendar Series' : 'Calendar Job',
+        icon: '📅',
+        originalId: id,
+        payload: { events: removed },
+      });
+    }
+    return sendJson(res, 200, { ok: true, deleted: id, scope, movedToBin: removed.length > 0, events: next });
   }
 
   // Smart Open-Slot & Urgent Callout Finder (scans next 14 days, scores suburb proximity!)
@@ -6202,12 +6292,27 @@ Return ONLY valid JSON:
 
   if (req.method === 'DELETE' && folderIdMatch) {
     const fid = decodeURIComponent(folderIdMatch[1]);
-    const folders = loadVaultFolders().filter((f) => f.id !== fid);
+    const allFolders = loadVaultFolders();
+    const doomedFolder = allFolders.find((f) => f.id === fid) || null;
+    const folders = allFolders.filter((f) => f.id !== fid);
     saveVaultFolders(folders);
-    // NEVER delete items/files inside — safely move them to Unfiled until the tradie deletes them
-    const items = loadVaultIndex().map((item) => (item.folderId === fid ? { ...item, folderId: '' } : item));
+    const allItems = loadVaultIndex();
+    const memberItemIds = allItems.filter((item) => item.folderId === fid).map((item) => item.id);
+    // Keep items safely in Unfiled while folder sits in Recycle Bin
+    const items = allItems.map((item) => (item.folderId === fid ? { ...item, folderId: '' } : item));
     saveVaultIndex(items);
-    return sendJson(res, 200, { ok: true, folders });
+    if (doomedFolder) {
+      moveToRecycleBin({
+        binType: 'vault_folder',
+        title: doomedFolder.name || 'Vault Folder',
+        subtitle: memberItemIds.length ? `${memberItemIds.length} item(s) will return to this folder if restored` : 'Empty folder',
+        category: 'Vault Folder',
+        icon: '📁',
+        originalId: fid,
+        payload: { folder: doomedFolder, memberItemIds },
+      });
+    }
+    return sendJson(res, 200, { ok: true, folders, movedToBin: Boolean(doomedFolder) });
   }
 
   // Upload ANY file type (PDF, plan, receipt, doc, spreadsheet, photo, video, etc.) permanently into a Vault folder
@@ -6397,33 +6502,150 @@ Return ONLY valid JSON:
 
   const vaultDelMatch = urlPath.match(/^\/api\/vault\/([^/]+)$/);
   if (req.method === 'DELETE' && vaultDelMatch) {
-    const scoped = getScopedDirs();
     const id = decodeURIComponent(vaultDelMatch[1]);
-    const safeId = id.replace(/[^a-zA-Z0-9-_]/g, '_');
     const allItems = loadVaultIndex();
     const doomed = allItems.find((x) => x.id === id);
-    if (doomed) {
-      // Remove any individual files that belonged strictly to this deleted Vault item
-      [...(doomed.files || []), ...(doomed.photos || [])].forEach((f) => {
-        if (f?.url && f.url.startsWith(scoped.filesPrefix + '/')) {
-          const fp = path.resolve(scoped.vaultDir, decodeURIComponent(f.url.slice((scoped.filesPrefix + '/').length)));
-          if (fp.startsWith(scoped.vaultDir) && fs.existsSync(fp) && !fs.statSync(fp).isDirectory()) {
-            try { fs.unlinkSync(fp); } catch { /* ignore */ }
-          }
-        }
-      });
-    }
     const next = allItems.filter((x) => x.id !== id);
     saveVaultIndex(next);
-    fs.rmSync(path.join(scoped.vaultDir, safeId), { recursive: true, force: true });
-    // If this Vault entry was a Customer Link, also deactivate/remove it from intake-leads.json
+
+    // If this Vault entry was a Customer Link, temporarily deactivate it and snapshot into Recycle Bin so restore brings it right back!
     const intakeStore = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+    let linkedIntake = null;
+    let linkedLeads = [];
     if (intakeStore.links && intakeStore.links[id]) {
+      linkedIntake = intakeStore.links[id];
+      linkedLeads = (intakeStore.leads || []).filter((l) => l.linkId === id);
       delete intakeStore.links[id];
       intakeStore.leads = (intakeStore.leads || []).filter((l) => l.linkId !== id);
       saveJsonFile(INTAKE_FILE, intakeStore);
     }
-    return sendJson(res, 200, { ok: true });
+
+    if (doomed) {
+      const kindLabels = {
+        completed_job: { label: 'Job Report', icon: '📋' },
+        cleaned_doc: { label: 'Cleaned Paperwork', icon: '✨' },
+        invoice: { label: 'Invoice', icon: '🧾' },
+        quote: { label: '3-Tier Quote', icon: '💰' },
+        variation: { label: 'Variation', icon: '🛡️' },
+        customer_link: { label: 'Customer Link', icon: '🔗' },
+        customer_submission: { label: 'Customer Photos', icon: '📥' },
+        file: { label: 'Vault File', icon: '📎' },
+        note: { label: 'Note', icon: '📝' },
+        link: { label: 'Saved Link', icon: '🌐' },
+        logo: { label: 'Business Logo', icon: '🎨' },
+      };
+      const km = kindLabels[doomed.kind] || { label: 'Vault Item', icon: '📄' };
+      moveToRecycleBin({
+        binType: 'vault_item',
+        title: doomed.title || 'Vault Item',
+        subtitle: [doomed.clientName, doomed.address, doomed.amount, doomed.ref].filter(Boolean).join(' • ') || (doomed.summary || '').slice(0, 110),
+        category: km.label,
+        icon: km.icon,
+        originalId: id,
+        payload: { item: doomed, linkedIntake, linkedLeads },
+      });
+    }
+    return sendJson(res, 200, { ok: true, movedToBin: Boolean(doomed) });
+  }
+
+  // =========================================================================
+  // RECYCLE BIN — LIST, RESTORE, PERMANENT DELETE SINGLE, EMPTY BIN
+  // =========================================================================
+  if (req.method === 'GET' && urlPath === '/api/recycle-bin') {
+    const items = loadRecycleBin();
+    return sendJson(res, 200, { ok: true, items });
+  }
+
+  const binRestoreMatch = urlPath.match(/^\/api\/recycle-bin\/([^/]+)\/restore$/);
+  if (req.method === 'POST' && binRestoreMatch) {
+    const binId = decodeURIComponent(binRestoreMatch[1]);
+    const bin = loadRecycleBin();
+    const entry = bin.find((x) => x.binId === binId);
+    if (!entry) return sendJson(res, 404, { ok: false, error: 'Item not found in Recycle Bin.' });
+
+    if (entry.binType === 'vault_item' && entry.payload?.item) {
+      const restoredItem = { ...entry.payload.item, updatedAt: new Date().toISOString() };
+      // If its old folder was also deleted and not yet restored, safely place in Unfiled
+      const folders = loadVaultFolders();
+      if (restoredItem.folderId && !folders.some((f) => f.id === restoredItem.folderId)) {
+        restoredItem.folderId = '';
+      }
+      const list = loadVaultIndex().filter((x) => x.id !== restoredItem.id);
+      list.unshift(restoredItem);
+      saveVaultIndex(list);
+      if (entry.payload.linkedIntake) {
+        const intakeStore = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+        intakeStore.links = intakeStore.links || {};
+        intakeStore.links[restoredItem.id] = entry.payload.linkedIntake;
+        if (Array.isArray(entry.payload.linkedLeads) && entry.payload.linkedLeads.length) {
+          const existingIds = new Set((intakeStore.leads || []).map((l) => l.id));
+          intakeStore.leads = [...entry.payload.linkedLeads.filter((l) => !existingIds.has(l.id)), ...(intakeStore.leads || [])];
+        }
+        saveJsonFile(INTAKE_FILE, intakeStore);
+      }
+    } else if (entry.binType === 'vault_folder' && entry.payload?.folder) {
+      const folder = entry.payload.folder;
+      const folders = loadVaultFolders();
+      if (!folders.some((f) => f.id === folder.id)) {
+        folders.push(folder);
+        saveVaultFolders(folders);
+      }
+      const memberSet = new Set(entry.payload.memberItemIds || []);
+      if (memberSet.size) {
+        const items = loadVaultIndex().map((it) => (memberSet.has(it.id) && !it.folderId ? { ...it, folderId: folder.id } : it));
+        saveVaultIndex(items);
+      }
+    } else if (entry.binType === 'calendar_event' && Array.isArray(entry.payload?.events)) {
+      const events = loadCalendarEvents();
+      const existingIds = new Set(events.map((e) => e.id));
+      const toRestore = entry.payload.events.filter((e) => e && !existingIds.has(e.id));
+      saveCalendarEvents([...toRestore, ...events]);
+    } else if (entry.binType === 'intake_link' && entry.payload?.link) {
+      const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+      store.links = store.links || {};
+      store.links[entry.payload.linkId] = entry.payload.link;
+      if (Array.isArray(entry.payload.leads) && entry.payload.leads.length) {
+        const existingIds = new Set((store.leads || []).map((l) => l.id));
+        store.leads = [...entry.payload.leads.filter((l) => !existingIds.has(l.id)), ...(store.leads || [])];
+      }
+      saveJsonFile(INTAKE_FILE, store);
+      const vList = loadVaultIndex();
+      const vItem = vList.find((x) => x.id === entry.payload.linkId);
+      if (vItem) {
+        vItem.status = 'Active Link';
+        vItem.updatedAt = new Date().toISOString();
+        saveVaultIndex(vList);
+      }
+    } else if (entry.binType === 'intake_lead' && entry.payload?.lead) {
+      const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+      const lead = entry.payload.lead;
+      if (!(store.leads || []).some((l) => l.id === lead.id)) {
+        store.leads = [lead, ...(store.leads || [])];
+        saveJsonFile(INTAKE_FILE, store);
+      }
+    }
+
+    const remaining = bin.filter((x) => x.binId !== binId);
+    saveRecycleBin(remaining);
+    return sendJson(res, 200, { ok: true, restored: entry, items: remaining });
+  }
+
+  const binDelMatch = urlPath.match(/^\/api\/recycle-bin\/([^/]+)$/);
+  if (req.method === 'DELETE' && binDelMatch) {
+    const binId = decodeURIComponent(binDelMatch[1]);
+    const bin = loadRecycleBin();
+    const doomed = bin.find((x) => x.binId === binId);
+    if (doomed) permanentlyPurgeBinEntryFiles(doomed);
+    const remaining = bin.filter((x) => x.binId !== binId);
+    saveRecycleBin(remaining);
+    return sendJson(res, 200, { ok: true, permanentlyDeleted: binId, items: remaining });
+  }
+
+  if (req.method === 'DELETE' && urlPath === '/api/recycle-bin') {
+    const bin = loadRecycleBin();
+    bin.forEach((entry) => permanentlyPurgeBinEntryFiles(entry));
+    saveRecycleBin([]);
+    return sendJson(res, 200, { ok: true, emptied: bin.length, items: [] });
   }
 
   // Serve ANY saved Vault file securely (supports both root and per-account /vault-files/u_<uid>/...)

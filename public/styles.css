@@ -1783,7 +1783,7 @@ body.paywall-locked {
   .sidebar, .topbar, .pane-stack, .agent-trace-bar, .copilot-bar, .share-strip,
   .output-toolbar, .toast, .modal-backdrop, .photo-markup-btn, .mobile-bottom-nav,
   #tab-home, #tab-agent, #tab-calendar, #tab-cleaner, #tab-quotes, #tab-invoices, #tab-runsheets, #tab-takeoff, #tab-suppliers, #tab-variations, #tab-intake, #tab-chaser,
-  #tab-batch, #tab-vault, #tab-settings,
+  #tab-batch, #tab-vault, #tab-recycle, #tab-settings,
   #subpanel-profit, #subpanel-email, #subpanel-sms, #subpanel-social, #subpanel-paperwork, .no-print {
     display: none !important;
   }

@@ -403,6 +403,10 @@
           <span>🔐 Job Vault</span>
           <span class="nav-badge" id="vault-badge" style="display:none">0</span>
         </button>
+        <button class="nav-btn" type="button" data-tab="recycle">
+          <span>🗑️ Recycle Bin</span>
+          <span class="nav-badge" id="bin-badge" style="display:none">0</span>
+        </button>
         <button class="nav-btn" type="button" data-tab="settings"><span>⚙️ Business Profile</span></button>
       </nav>
 
@@ -673,6 +677,7 @@
             <button class="subtab-btn" type="button" data-tab="vault">🔐 Folders &amp; Files</button>
             <button class="subtab-btn" type="button" data-tab="cleaner">📸 Clean Paperwork</button>
             <button class="subtab-btn active" type="button" data-tab="workspace">📋 Job Report</button>
+            <button class="subtab-btn" type="button" data-tab="recycle">🗑️ Recycle Bin</button>
           </div>
           <div class="workspace-split">
             <div class="pane-stack">
@@ -1000,6 +1005,7 @@
             <button class="subtab-btn" type="button" data-tab="vault">🔐 Folders &amp; Files</button>
             <button class="subtab-btn active" type="button" data-tab="cleaner">📸 Clean Paperwork</button>
             <button class="subtab-btn" type="button" data-tab="workspace">📋 Job Report</button>
+            <button class="subtab-btn" type="button" data-tab="recycle">🗑️ Recycle Bin</button>
           </div>
           <div class="workspace-split">
             <div class="pane-stack">
@@ -1287,6 +1293,7 @@
             <button class="subtab-btn active" type="button" data-tab="vault">🔐 Folders &amp; Files</button>
             <button class="subtab-btn" type="button" data-tab="cleaner">📸 Clean Paperwork</button>
             <button class="subtab-btn" type="button" data-tab="workspace">📋 Job Report</button>
+            <button class="subtab-btn" type="button" data-tab="recycle">🗑️ Recycle Bin <span id="vault-bin-count-inline" style="margin-left:3px; opacity:0.85"></span></button>
           </div>
           <div class="card" style="margin-bottom:16px">
             <div class="vault-toolbar" style="margin-bottom:0">
@@ -1373,6 +1380,40 @@
           </div>
 
           <div id="vault-content"></div>
+        </section>
+
+        <!-- TAB 9: RECYCLE BIN (RESTORE OR PERMANENTLY DELETE) -->
+        <section id="tab-recycle" class="tab-panel">
+          <div class="subtabs" style="margin-bottom:14px; width:fit-content">
+            <button class="subtab-btn" type="button" data-tab="vault">🔐 Folders &amp; Files</button>
+            <button class="subtab-btn" type="button" data-tab="cleaner">📸 Clean Paperwork</button>
+            <button class="subtab-btn" type="button" data-tab="workspace">📋 Job Report</button>
+            <button class="subtab-btn active" type="button" data-tab="recycle">🗑️ Recycle Bin</button>
+          </div>
+          <div class="card" style="margin-bottom:16px">
+            <div class="vault-toolbar" style="margin-bottom:12px">
+              <div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                  <h2 class="card-title">🗑️ Recycle Bin</h2>
+                  <span style="font-size:11.5px; font-weight:700; color:#fde68a; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.38); border-radius:999px; padding:2px 9px">♻️ Restore anytime — or delete permanently inside here</span>
+                </div>
+                <p class="card-desc">Anything you delete from Job Vault, Folders, Calendar, or Customer Links lands safely here first. Click <strong>♻️ Restore</strong> to bring it back, or <strong>🗑️ Delete Permanently</strong> to remove it forever.</p>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+                <input type="search" id="bin-search" class="field-input" placeholder="Search deleted items..." style="width:210px" />
+                <button class="btn btn-secondary btn-sm" type="button" id="btn-refresh-bin">🔄 Refresh</button>
+                <button class="btn btn-danger btn-sm" type="button" id="btn-empty-bin" style="display:none">🔥 Empty Recycle Bin</button>
+              </div>
+            </div>
+            <div class="subtabs" style="width:fit-content" id="bin-filters">
+              <button class="subtab-btn active" type="button" data-bfilter="all">All Deleted</button>
+              <button class="subtab-btn" type="button" data-bfilter="vault_item">🔐 Vault Items</button>
+              <button class="subtab-btn" type="button" data-bfilter="vault_folder">📁 Folders</button>
+              <button class="subtab-btn" type="button" data-bfilter="calendar_event">📅 Calendar Jobs</button>
+              <button class="subtab-btn" type="button" data-bfilter="intake">🔗 Customer Links</button>
+            </div>
+          </div>
+          <div id="bin-content"></div>
         </section>
 
         <!-- TAB 10: BUSINESS PROFILE & RATES -->

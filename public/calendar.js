@@ -1358,27 +1358,29 @@ export function initSmartCalendar({
 
   $('cal-modal-delete')?.addEventListener('click', async () => {
     if (!editingEvent?.id) return;
-    if (!confirm(`Delete "${editingEvent.title}" from your Calendar?`)) return;
+    if (!confirm(`Move "${editingEvent.title}" to the Recycle Bin? You can restore it anytime.`)) return;
     const res = await fetch(`/api/calendar/events/${encodeURIComponent(editingEvent.id)}`, { method: 'DELETE' });
     const data = await res.json();
     if (res.ok && data.ok) {
       events = data.events || events.filter((x) => x.id !== editingEvent.id);
       closeJobModal();
       renderCalendar();
-      showToast('🗑️ Booking deleted from Calendar');
+      window.__refreshRecycleBin?.();
+      showToast('🗑️ Booking moved to Recycle Bin (restore anytime)');
     }
   });
 
   $('cal-modal-delete-series')?.addEventListener('click', async () => {
     if (!editingEvent?.id || !editingEvent?.seriesId) return;
-    if (!confirm(`Delete ALL recurring bookings in the "${editingEvent.title}" series?`)) return;
+    if (!confirm(`Move ALL recurring bookings in the "${editingEvent.title}" series to the Recycle Bin?`)) return;
     const res = await fetch(`/api/calendar/events/${encodeURIComponent(editingEvent.id)}?scope=series`, { method: 'DELETE' });
     const data = await res.json();
     if (res.ok && data.ok) {
       events = data.events || events;
       closeJobModal();
       renderCalendar();
-      showToast('🗑️ Deleted entire recurring series');
+      window.__refreshRecycleBin?.();
+      showToast('🗑️ Recurring series moved to Recycle Bin (restore anytime)');
     }
   });
 

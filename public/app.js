@@ -42,6 +42,8 @@ const state = {
   vaultFolders: [],
   vaultFolderId: 'all',
   vaultFilter: 'all',
+  recycleBinItems: [],
+  binFilter: 'all',
   currentJob: null,
   batchQueue: [],
   batchResults: [],
@@ -161,6 +163,7 @@ const TAB_TITLES = {
   variations: 'On-Site Variation Sign-Off',
   chaser: 'Overdue Invoice Chaser',
   vault: 'Job Vault — Past Jobs, Sent Links & Saved Photos',
+  recycle: 'Recycle Bin — Restore or Permanently Delete',
   batch: '5 PM Batch Dump',
   settings: 'Business Profile & Rates',
 };
@@ -184,6 +187,7 @@ function switchTab(tabName) {
   $('topbar-title').textContent = TAB_TITLES[tabName] || 'AuraTradie';
   if (tabName === 'home') window.__tradieSnapSaas?.refreshHomeDashboard?.();
   if (tabName === 'vault') fetchVault();
+  if (tabName === 'recycle') fetchRecycleBin();
   if (tabName === 'calendar') window.__sitesnapCalendar?.refreshCalendar?.();
 }
 
@@ -722,7 +726,7 @@ async function renameVaultFolder(folder) {
 
 async function deleteVaultFolder(folder) {
   if (!folder) return;
-  if (!confirm(`Delete folder "${folder.name}"?\n\nNothing inside will be deleted — all jobs, files, links & photos stay safe in your Vault until you delete them yourself.`)) return;
+  if (!confirm(`Move folder "${folder.name}" to the Recycle Bin?\n\nYou can restore it anytime from the Recycle Bin, and all items inside stay safe in your Vault.`)) return;
   const r = await fetch(`/api/vault/folders/${encodeURIComponent(folder.id)}`, { method: 'DELETE' });
   const d = await r.json();
   if (r.ok && d.ok) {
@@ -730,7 +734,8 @@ async function deleteVaultFolder(folder) {
     state.vaultItems = state.vaultItems.map((it) => (it.folderId === folder.id ? { ...it, folderId: '' } : it));
     if (state.vaultFolderId === folder.id) state.vaultFolderId = 'all';
     renderVault();
-    showToast(`Deleted folder "${folder.name}" (all files kept safe)`);
+    fetchRecycleBin();
+    showToast(`🗑️ Folder "${folder.name}" moved to Recycle Bin (restore anytime)`);
   }
 }
 
@@ -1899,14 +1904,137 @@ function renderVault() {
       });
     });
     card.querySelector('.vault-del-btn')?.addEventListener('click', async () => {
-      if (!confirm(`Permanently delete "${item.title || 'this item'}" from your Vault?`)) return;
+      if (!confirm(`Move "${item.title || 'this item'}" to the Recycle Bin?\n\nYou can retrieve it anytime from the Recycle Bin, or permanently delete it there.`)) return;
       const r = await fetch(`/api/vault/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
       if (r.ok) {
         state.vaultItems = state.vaultItems.filter((x) => x.id !== item.id);
         renderVault();
         updateSidebarStats();
+        fetchRecycleBin();
         window.__sitesnapTools?.refreshCustomerLinks?.();
-        showToast('Deleted from Vault');
+        showToast('🗑️ Moved to Recycle Bin (restore anytime)');
+      }
+    });
+
+    listWrap.appendChild(card);
+  });
+
+  container.innerHTML = '';
+  container.appendChild(listWrap);
+}
+
+function updateBinBadge() {
+  const count = state.recycleBinItems.length;
+  const sideBadge = $('bin-badge');
+  if (sideBadge) {
+    sideBadge.textContent = String(count);
+    sideBadge.style.display = count > 0 ? 'inline-block' : 'none';
+  }
+  const inlineCount = $('vault-bin-count-inline');
+  if (inlineCount) inlineCount.textContent = count > 0 ? `(${count})` : '';
+  const emptyBtn = $('btn-empty-bin');
+  if (emptyBtn) emptyBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+}
+
+async function fetchRecycleBin() {
+  try {
+    const res = await fetch('/api/recycle-bin');
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      state.recycleBinItems = Array.isArray(data.items) ? data.items : [];
+      updateBinBadge();
+      renderRecycleBin();
+    }
+  } catch { /* ignore */ }
+}
+
+function formatDeletedWhen(iso) {
+  if (!iso) return '';
+  try {
+    const dt = new Date(iso);
+    return dt.toLocaleString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return String(iso).slice(0, 16);
+  }
+}
+
+function renderRecycleBin() {
+  const container = $('bin-content');
+  if (!container) return;
+  updateBinBadge();
+
+  const q = ($('bin-search')?.value || '').trim().toLowerCase();
+  const filtered = state.recycleBinItems.filter((entry) => {
+    if (state.binFilter === 'intake') {
+      if (entry.binType !== 'intake_link' && entry.binType !== 'intake_lead') return false;
+    } else if (state.binFilter !== 'all' && entry.binType !== state.binFilter) {
+      return false;
+    }
+    if (!q) return true;
+    const hay = `${entry.title || ''} ${entry.subtitle || ''} ${entry.category || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = `
+      <div class="card empty-state">
+        <div style="font-size:40px">🗑️</div>
+        <h3 style="color:var(--text)">${state.recycleBinItems.length ? 'No matching deleted items' : 'Recycle Bin is empty'}</h3>
+        <p>${state.recycleBinItems.length ? 'Try clearing your search or switching filters.' : 'Anything you delete from Job Vault, Folders, Calendar, or Customer Links will land safely here so you can restore it anytime — or permanently delete it when you are sure.'}</p>
+      </div>
+    `;
+    return;
+  }
+
+  const listWrap = document.createElement('div');
+  listWrap.style.display = 'grid';
+  listWrap.style.gap = '10px';
+
+  filtered.forEach((entry) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.padding = '14px 16px';
+    card.innerHTML = `
+      <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap">
+        <div style="min-width:0; flex:1">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+            <span class="step-tag" style="color:#fde68a">${escapeHtml(entry.icon || '📄')} ${escapeHtml(entry.category || 'Deleted Item')}</span>
+            <strong style="font-size:15px">${escapeHtml(entry.title || 'Deleted Item')}</strong>
+          </div>
+          ${entry.subtitle ? `<div style="font-size:12.5px; color:var(--text-muted); margin-top:5px">${escapeHtml(entry.subtitle)}</div>` : ''}
+          <div style="font-size:11.5px; color:var(--text-dim); margin-top:6px">🗑️ Deleted ${escapeHtml(formatDeletedWhen(entry.deletedAt))}</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; flex-shrink:0">
+          <button class="btn btn-success btn-sm bin-restore-btn" type="button">♻️ Restore</button>
+          <button class="btn btn-danger btn-sm bin-perm-del-btn" type="button">🗑️ Delete Permanently</button>
+        </div>
+      </div>
+    `;
+
+    card.querySelector('.bin-restore-btn')?.addEventListener('click', async () => {
+      const r = await fetch(`/api/recycle-bin/${encodeURIComponent(entry.binId)}/restore`, { method: 'POST' });
+      const d = await r.json();
+      if (r.ok && d.ok) {
+        state.recycleBinItems = d.items || state.recycleBinItems.filter((x) => x.binId !== entry.binId);
+        renderRecycleBin();
+        await fetchVault();
+        window.__sitesnapCalendar?.refreshCalendar?.();
+        window.__sitesnapTools?.refreshCustomerLinks?.();
+        window.__tradieSnapSaas?.refreshHomeDashboard?.();
+        showToast(`♻️ Restored "${entry.title || 'item'}"!`);
+      } else {
+        showToast(d.error || 'Could not restore item');
+      }
+    });
+
+    card.querySelector('.bin-perm-del-btn')?.addEventListener('click', async () => {
+      if (!confirm(`PERMANENTLY delete "${entry.title || 'this item'}"?\n\nThis will erase it forever and cannot be undone.`)) return;
+      const r = await fetch(`/api/recycle-bin/${encodeURIComponent(entry.binId)}`, { method: 'DELETE' });
+      const d = await r.json();
+      if (r.ok && d.ok) {
+        state.recycleBinItems = d.items || state.recycleBinItems.filter((x) => x.binId !== entry.binId);
+        renderRecycleBin();
+        showToast('🔥 Permanently deleted');
       }
     });
 
@@ -2255,6 +2383,34 @@ async function init() {
     });
   });
 
+  // Recycle Bin controls
+  $('bin-search')?.addEventListener('input', renderRecycleBin);
+  $('btn-refresh-bin')?.addEventListener('click', async () => {
+    await fetchRecycleBin();
+    showToast('Recycle Bin refreshed');
+  });
+  $('btn-empty-bin')?.addEventListener('click', async () => {
+    const n = state.recycleBinItems.length;
+    if (!n) return;
+    if (!confirm(`PERMANENTLY delete all ${n} item(s) in your Recycle Bin?\n\nEverything in the Recycle Bin will be erased forever and cannot be undone.`)) return;
+    const r = await fetch('/api/recycle-bin', { method: 'DELETE' });
+    if (r.ok) {
+      state.recycleBinItems = [];
+      renderRecycleBin();
+      showToast('🔥 Recycle Bin emptied permanently');
+    }
+  });
+  document.querySelectorAll('#bin-filters [data-bfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.binFilter = btn.dataset.bfilter;
+      document.querySelectorAll('#bin-filters [data-bfilter]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderRecycleBin();
+    });
+  });
+  window.__refreshRecycleBin = fetchRecycleBin;
+
   $('btn-save-settings').addEventListener('click', () => {
     state.profile = {
       ...state.profile,
@@ -2391,6 +2547,7 @@ async function init() {
     history.replaceState({}, '', '/');
   }
   await fetchVault();
+  await fetchRecycleBin();
   if ($('batch-list')) renderBatchQueue();
   window.__sitesnapTools = initTradeTools({
     getAiConfig: () => ({}),
@@ -2413,7 +2570,7 @@ async function init() {
     showToast,
     escapeHtml,
     switchTab,
-    refreshVault: fetchVault,
+    refreshVault: () => Promise.all([fetchVault(), fetchRecycleBin()]),
     chooseVaultFolder,
     openVaultFolder(folderId) {
       state.vaultFolderId = folderId || 'all';
@@ -2445,7 +2602,7 @@ async function init() {
     escapeHtml,
     switchTab,
     chooseVaultFolder,
-    refreshVault: fetchVault,
+    refreshVault: () => Promise.all([fetchVault(), fetchRecycleBin()]),
     loadIntoJobReport({ photos = [], note = '' }) {
       state.sitePhotos = photos;
       state.voiceNote = note;
@@ -2473,7 +2630,7 @@ async function init() {
     switchTab,
     showToast,
     escapeHtml,
-    refreshVault: fetchVault,
+    refreshVault: () => Promise.all([fetchVault(), fetchRecycleBin()]),
     refreshCalendar: () => window.__sitesnapCalendar?.refreshCalendar?.(),
     refreshConnectionStatus,
     openInvoiceFromJob(ev) {
