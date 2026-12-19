@@ -391,34 +391,31 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       </div>
 
       <div class="card" style="margin-bottom:14px; padding:0; overflow:hidden; border:1px solid rgba(245,158,11,0.35)">
-        <!-- BRANDED QUOTE BANNER (FULL-WIDTH CLEAN ROWS — NEVER SQUISHED!) -->
-        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%); padding:18px 20px; border-bottom:4px solid ${escapeHtml(accent)}; display:grid; gap:14px">
-          <div style="display:flex; align-items:flex-start; gap:14px; width:100%">
-            ${p.logoDataUrl ? `<img src="${p.logoDataUrl}" alt="Logo" style="width:52px; height:52px; object-fit:contain; border-radius:10px; background:#fff; padding:4px; flex-shrink:0" />` : ''}
-            <div style="flex:1; min-width:0; display:grid; gap:6px">
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:#94a3b8; line-height:1.4">
-                <span class="step-tag" style="background:rgba(245,158,11,0.2); color:#fde68a; border-color:rgba(245,158,11,0.45); white-space:nowrap">${escapeHtml(q.quoteRef || 'QUOTE')}</span>
-                <span style="white-space:nowrap">Valid <span contenteditable="true" class="editable" id="q-ed-valid" style="color:#fff; padding:0 2px">${escapeHtml(String(q.validDays || 14))}</span> days • ${escapeHtml(q.date || '')}</span>
-                <span style="white-space:nowrap">⏱️ <span contenteditable="true" class="editable" id="q-ed-time">${escapeHtml(q.estimatedTime || 'TBC')}</span></span>
-                <span>🛡️ <span contenteditable="true" class="editable" id="q-ed-war">${escapeHtml(q.warranty || 'Workmanship Guarantee')}</span></span>
-              </div>
-              <h2 contenteditable="true" class="editable" id="q-ed-title" style="margin:0; font-size:19px; font-weight:800; color:#fff; letter-spacing:-0.015em; line-height:1.3; word-break:normal; overflow-wrap:break-word">${escapeHtml(q.jobTitle || 'Your Custom Quote')}</h2>
-              <div style="font-size:12.5px; color:#cbd5e1; line-height:1.4">Prepared for <strong contenteditable="true" class="editable" id="q-ed-client" style="color:#fff">${escapeHtml(q.clientName || 'Valued Client')}</strong> • <span contenteditable="true" class="editable" id="q-ed-address">${escapeHtml(q.propertyAddress || 'To be confirmed')}</span></div>
-            </div>
+        <!-- BRANDED QUOTE BANNER (BLOCK LAYOUT — NEVER SQUISHED, NORMAL TEXT SIZE) -->
+        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%); padding:16px 18px; border-bottom:4px solid ${escapeHtml(accent)}; display:block">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px">
+            ${p.logoDataUrl ? `<img src="${p.logoDataUrl}" alt="Logo" style="width:42px; height:42px; object-fit:contain; border-radius:8px; background:#fff; padding:3px; flex:0 0 42px" />` : ''}
+            <span class="step-tag" style="background:rgba(245,158,11,0.2); color:#fde68a; border-color:rgba(245,158,11,0.45); font-size:11.5px; white-space:nowrap">${escapeHtml(q.quoteRef || 'QUOTE')}</span>
+            <span style="font-size:12px; color:#94a3b8">Valid <span contenteditable="true" class="editable" id="q-ed-valid" style="color:#fff; padding:0 2px">${escapeHtml(String(q.validDays || 14))}</span> days • ${escapeHtml(q.date || '')}</span>
+            <span style="font-size:12px; color:#cbd5e1">• ⏱️ <span contenteditable="true" class="editable" id="q-ed-time">${escapeHtml(q.estimatedTime || 'TBC')}</span></span>
+            <span style="font-size:12px; color:#cbd5e1">• 🛡️ <span contenteditable="true" class="editable" id="q-ed-war">${escapeHtml(q.warranty || 'Workmanship Guarantee')}</span></span>
           </div>
-          <div style="display:flex; gap:7px; flex-wrap:wrap; padding-top:12px; border-top:1px solid rgba(255,255,255,0.12)">
-            <button class="btn btn-secondary btn-sm" type="button" id="q-copy-full">📋 Copy Quote</button>
-            <button class="btn btn-primary btn-sm" type="button" id="q-to-invoice">🧾 Convert to Invoice</button>
+          <h2 contenteditable="true" class="editable" id="q-ed-title" style="display:block; width:100%; margin:0 0 6px; font-size:16px; font-weight:700; color:#fff; line-height:1.4; white-space:normal">${escapeHtml(q.jobTitle || 'Your Custom Quote')}</h2>
+          <div style="display:block; width:100%; font-size:12.5px; color:#cbd5e1; line-height:1.45; margin-bottom:12px">Prepared for <strong contenteditable="true" class="editable" id="q-ed-client" style="color:#fff">${escapeHtml(q.clientName || 'Valued Client')}</strong> • <span contenteditable="true" class="editable" id="q-ed-address">${escapeHtml(q.propertyAddress || 'To be confirmed')}</span></div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; padding-top:10px; border-top:1px solid rgba(255,255,255,0.12)">
+            <button class="btn btn-primary btn-sm" type="button" id="q-copy-sms-top">💬 Copy SMS Quote</button>
+            <button class="btn btn-secondary btn-sm" type="button" id="q-copy-full">📋 Copy Full Quote</button>
+            <button class="btn btn-secondary btn-sm" type="button" id="q-to-invoice">🧾 Convert to Invoice</button>
             <button class="btn btn-success btn-sm" type="button" id="q-send-gmail">📧 Send via Gmail</button>
             <button class="btn btn-purple btn-sm" type="button" id="q-save-vault">🔐 Save to Vault</button>
             <button class="btn btn-secondary btn-sm" type="button" id="q-print-btn">🖨️ Save Quote PDF</button>
           </div>
         </div>
 
-        <div style="padding:18px 20px; display:grid; gap:16px">
+        <div style="padding:16px 18px; display:block">
           <!-- HERO PITCH + COST OF WAITING + BONUS -->
-          <div style="display:grid; gap:10px">
-            <p contenteditable="true" class="editable" id="q-ed-pitch" style="margin:0; font-size:14.5px; color:#f1f5f9; line-height:1.6">${escapeHtml(q.heroPitch)}</p>
+          <div style="display:grid; gap:9px; margin-bottom:14px">
+            <p contenteditable="true" class="editable" id="q-ed-pitch" style="margin:0; font-size:13.5px; color:#f1f5f9; line-height:1.55">${escapeHtml(q.heroPitch)}</p>
             <div style="background:rgba(245,158,11,0.09); border-left:3px solid #f59e0b; padding:9px 13px; border-radius:0 8px 8px 0; font-size:12.5px; color:#fde68a">
               <strong>⏱️ Why sort this sooner rather than later:</strong> <span contenteditable="true" class="editable" id="q-ed-wait">${escapeHtml(q.costOfWaiting || '')}</span>
             </div>
@@ -428,7 +425,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           </div>
 
           <!-- LIVE EDITABLE ITEMIZED QUOTE TABLE -->
-          <div style="background:var(--surface-2); border:1px solid var(--border-strong); border-radius:12px; padding:12px 14px">
+          <div style="background:var(--surface-2); border:1px solid var(--border-strong); border-radius:12px; padding:12px 14px; margin-bottom:14px">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap">
               <strong style="font-size:14px">📋 Itemized Scope &amp; Pricing (ex GST)</strong>
               <button class="btn btn-secondary btn-sm" type="button" id="btn-q-add-line">➕ Add Line Item</button>
@@ -457,7 +454,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
                   <span>GST (<input type="number" id="q-ed-tax" min="0" max="30" step="0.5" value="${q.taxRate}" style="width:46px; background:var(--surface); border:1px solid var(--border); color:#f8fafc; border-radius:4px; padding:1px 4px; text-align:right; font-size:12px" />%)</span>
                   <strong id="q-tot-gst" style="color:#6ee7b7">$0.00</strong>
                 </div>
-                <div style="display:flex; justify-content:space-between; font-size:18px; padding-top:6px; border-top:1px solid var(--border-strong); color:#fbbf24">
+                <div style="display:flex; justify-content:space-between; font-size:15.5px; padding-top:6px; border-top:1px solid var(--border-strong); color:#fbbf24">
                   <strong>TOTAL (inc GST)</strong>
                   <strong id="q-tot-inc">$0.00</strong>
                 </div>
@@ -467,7 +464,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
 
           <!-- WHY CHOOSE US TRUST STRIP -->
           ${q.whyUs.length ? `
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; margin-bottom:14px">
               ${q.whyUs.slice(0, 4).map((w, wi) => `
                 <div class="kv-card" style="padding:10px 12px">
                   <div style="font-weight:800; font-size:12.5px; color:#f8fafc; margin-bottom:3px">${escapeHtml(w.icon || '✅')} <span contenteditable="true" class="editable q-ed-why-title" data-wi="${wi}">${escapeHtml(w.title || '')}</span></div>
@@ -478,7 +475,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           ` : ''}
 
           <!-- GUARANTEE & NEXT STEP CTA -->
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px">
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; margin-bottom:14px">
             <div style="background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.35); border-radius:10px; padding:12px 14px">
               <div style="font-weight:800; font-size:13px; color:#7dd3fc; margin-bottom:4px">🛡️ <span contenteditable="true" class="editable" id="q-ed-guar-title">${escapeHtml(q.guaranteeTitle || 'Our Workmanship Guarantee')}</span></div>
               <div contenteditable="true" class="editable" id="q-ed-guar-text" style="font-size:12.5px; color:#e2e8f0; line-height:1.45">${escapeHtml(q.guaranteeText || 'Fixed-price transparency, spotless clean-up, and solid workmanship backing.')}</div>
@@ -503,15 +500,56 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         </div>
       </div>
 
-      <!-- READY-TO-SEND EMAIL + SMS + 48HR FOLLOW-UP (EDITABLE) -->
-      <div class="card" style="display:grid; gap:12px">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
-          <h3 class="card-title" style="margin:0">✉️ Ready-to-Send Closing Messages</h3>
-          <div style="display:flex; gap:6px; flex-wrap:wrap">
-            <button class="btn btn-secondary btn-sm" type="button" id="q-copy-email">📋 Copy Email</button>
-            <button class="btn btn-secondary btn-sm" type="button" id="q-copy-sms">💬 Copy Quote SMS</button>
-            <button class="btn btn-secondary btn-sm" type="button" id="q-copy-followup">⏰ Copy 48-Hr Nudge SMS</button>
+      <!-- 📱 SMS-FIRST CAN'T-RESIST QUOTE PACK (EDITABLE + 1-TAP COPY & TEXT!) -->
+      <div class="card" style="display:grid; gap:12px; margin-bottom:14px; border:1px solid rgba(245,158,11,0.42)">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
+          <div>
+            <h3 class="card-title" style="margin:0; font-size:15.5px">📱 Ready-to-Paste SMS Quotes</h3>
+            <div style="font-size:12px; color:var(--text-muted); margin-top:2px">Built to win the <strong>YES</strong> straight from your ute — copy &amp; paste into Messages or WhatsApp, or edit any word.</div>
           </div>
+          <button class="btn btn-secondary btn-sm" type="button" id="btn-q-sync-sms" title="Refresh SMS messages with your latest edited items &amp; price">🔄 Update SMS from My Edits</button>
+        </div>
+
+        <div style="background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.38); border-radius:10px; padding:12px 14px; display:grid; gap:8px">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px">
+            <strong style="font-size:13px; color:#fbbf24">🔥 Main Can't-Resist SMS Quote <span id="q-sms-main-chars" style="font-weight:500; font-size:11px; color:var(--text-muted); margin-left:4px"></span></strong>
+            <div style="display:flex; gap:6px; flex-wrap:wrap">
+              <button class="btn btn-primary btn-sm" type="button" id="q-copy-sms">📋 Copy SMS</button>
+              <a class="btn btn-success btn-sm" id="q-open-sms-main" href="#">💬 Open in Messages</a>
+            </div>
+          </div>
+          <textarea class="field-textarea" id="q-ed-sms" style="min-height:165px; font-size:13px; line-height:1.5; padding:10px 12px">${escapeHtml(q.clientSms || '')}</textarea>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:10px">
+          <div class="kv-card" style="display:grid; gap:7px">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap">
+              <small style="font-weight:800; color:#7dd3fc">⚡ Short "Fast Text" SMS <span id="q-sms-quick-chars" style="font-weight:500; color:var(--text-dim)"></span></small>
+              <div style="display:flex; gap:4px">
+                <button class="btn btn-secondary btn-sm" type="button" id="q-copy-quick-sms">📋 Copy</button>
+                <a class="btn btn-ghost btn-sm" id="q-open-sms-quick" href="#">💬 Text</a>
+              </div>
+            </div>
+            <textarea class="field-textarea" id="q-ed-quick-sms" style="min-height:110px; font-size:12.5px; line-height:1.45; padding:8px 10px">${escapeHtml(q.quickSms || '')}</textarea>
+          </div>
+          <div class="kv-card" style="display:grid; gap:7px">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap">
+              <small style="font-weight:800; color:#c4b5fd">⏰ 48-Hr Follow-Up SMS <span id="q-sms-fu-chars" style="font-weight:500; color:var(--text-dim)"></span></small>
+              <div style="display:flex; gap:4px">
+                <button class="btn btn-secondary btn-sm" type="button" id="q-copy-followup">📋 Copy</button>
+                <a class="btn btn-ghost btn-sm" id="q-open-sms-fu" href="#">💬 Text</a>
+              </div>
+            </div>
+            <textarea class="field-textarea" id="q-ed-followup" style="min-height:110px; font-size:12.5px; line-height:1.45; padding:8px 10px">${escapeHtml(q.followUpSms || '')}</textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- EMAIL VERSION -->
+      <div class="card" style="display:grid; gap:10px">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
+          <h3 class="card-title" style="margin:0; font-size:14.5px">✉️ Email Version (Optional)</h3>
+          <button class="btn btn-secondary btn-sm" type="button" id="q-copy-email">📋 Copy Email</button>
         </div>
         <div class="form-group">
           <label>Email Subject</label>
@@ -519,17 +557,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         </div>
         <div class="form-group">
           <label>Email Body</label>
-          <textarea class="field-textarea" id="q-ed-email-body" style="min-height:140px">${escapeHtml(q.clientEmail.body || '')}</textarea>
-        </div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px">
-          <div class="kv-card">
-            <small>💬 Instant Quote SMS</small>
-            <textarea class="field-textarea" id="q-ed-sms" style="min-height:76px; font-size:12.5px; margin-top:5px; padding:7px 9px">${escapeHtml(q.clientSms || '')}</textarea>
-          </div>
-          <div class="kv-card">
-            <small>⏰ 48-Hour Friendly Follow-Up SMS</small>
-            <textarea class="field-textarea" id="q-ed-followup" style="min-height:76px; font-size:12.5px; margin-top:5px; padding:7px 9px">${escapeHtml(q.followUpSms || '')}</textarea>
-          </div>
+          <textarea class="field-textarea" id="q-ed-email-body" style="min-height:125px">${escapeHtml(q.clientEmail.body || '')}</textarea>
         </div>
       </div>
     `;
@@ -562,8 +590,72 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     $('q-ed-exclusions')?.addEventListener('input', (e) => { q.exclusions = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean); });
     $('q-ed-email-subj')?.addEventListener('input', (e) => { q.clientEmail.subject = e.target.value; });
     $('q-ed-email-body')?.addEventListener('input', (e) => { q.clientEmail.body = e.target.value; });
-    $('q-ed-sms')?.addEventListener('input', (e) => { q.clientSms = e.target.value; });
-    $('q-ed-followup')?.addEventListener('input', (e) => { q.followUpSms = e.target.value; });
+    const buildSmsFromQuote = () => {
+      const totals = calcQuoteTotals();
+      const firstName = String(q.clientName || '').split(/\s+/)[0] || 'there';
+      const itemsLines = q.lineItems
+        .filter((li) => String(li.description || '').trim())
+        .map((li) => `✓ ${li.description}${li.unitPrice > 0 ? ` (${fmt(li.qty * li.unitPrice)})` : ''}`);
+      const signOff = [p.businessName, p.phone].filter(Boolean).join(' · ');
+      const mainSms = [
+        `Hi ${firstName === 'Valued' ? 'there' : firstName}, here's your fixed-price quote for ${q.jobTitle || 'your job'}:`,
+        '',
+        ...itemsLines,
+        '',
+        `Total: ${fmt(totals.subtotal)} ex GST (${fmt(totals.total)} inc GST)`,
+        q.bonusBanner ? `✓ ${q.bonusBanner}` : '',
+        q.warranty ? `✓ Backed by our ${q.warranty}` : '',
+        '',
+        q.nextStepCta || 'Reply YES to lock it in 👍',
+        signOff ? `— ${signOff}` : '',
+      ].filter((x) => x !== null && x !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
+      const quickSms = [
+        `Hi ${firstName === 'Valued' ? 'there' : firstName}, quote for ${q.jobTitle || 'your job'} is ${fmt(totals.total)} inc GST (${fmt(totals.subtotal)} ex GST)${q.warranty ? ` — includes ${q.warranty}` : ''}.`,
+        'Zero hidden extras & spotless clean-up.',
+        `Reply YES to lock it in${signOff ? ` — ${signOff}` : ' 👍'}`,
+      ].join('\n');
+
+      const followUpSms = q.followUpSms || `Hi ${firstName === 'Valued' ? 'there' : firstName}, just checking in on your quote for ${q.jobTitle || 'your job'} (${fmt(totals.total)} inc GST). Any questions at all, or want me to save a spot before next week fills up?${signOff ? ` — ${signOff}` : ''}`;
+      return { mainSms, quickSms, followUpSms };
+    };
+
+    const syncSmsMetaAndLinks = () => {
+      const mVal = q.clientSms || '';
+      const qVal = q.quickSms || '';
+      const fVal = q.followUpSms || '';
+      if ($('q-sms-main-chars')) $('q-sms-main-chars').textContent = `(${mVal.length} chars)`;
+      if ($('q-sms-quick-chars')) $('q-sms-quick-chars').textContent = `(${qVal.length} chars)`;
+      if ($('q-sms-fu-chars')) $('q-sms-fu-chars').textContent = `(${fVal.length} chars)`;
+      const smsHref = (txt) => `sms:?&body=${encodeURIComponent(txt)}`;
+      if ($('q-open-sms-main')) $('q-open-sms-main').href = smsHref(mVal);
+      if ($('q-open-sms-quick')) $('q-open-sms-quick').href = smsHref(qVal);
+      if ($('q-open-sms-fu')) $('q-open-sms-fu').href = smsHref(fVal);
+    };
+
+    // Auto-populate quickSms / clientSms on older Vault quotes if blank
+    if (!q.quickSms || !q.clientSms || !q.followUpSms) {
+      const built = buildSmsFromQuote();
+      if (!q.clientSms) { q.clientSms = built.mainSms; if ($('q-ed-sms')) $('q-ed-sms').value = q.clientSms; }
+      if (!q.quickSms) { q.quickSms = built.quickSms; if ($('q-ed-quick-sms')) $('q-ed-quick-sms').value = q.quickSms; }
+      if (!q.followUpSms) { q.followUpSms = built.followUpSms; if ($('q-ed-followup')) $('q-ed-followup').value = q.followUpSms; }
+    }
+    syncSmsMetaAndLinks();
+
+    $('q-ed-sms')?.addEventListener('input', (e) => { q.clientSms = e.target.value; syncSmsMetaAndLinks(); });
+    $('q-ed-quick-sms')?.addEventListener('input', (e) => { q.quickSms = e.target.value; syncSmsMetaAndLinks(); });
+    $('q-ed-followup')?.addEventListener('input', (e) => { q.followUpSms = e.target.value; syncSmsMetaAndLinks(); });
+    $('btn-q-sync-sms')?.addEventListener('click', () => {
+      const built = buildSmsFromQuote();
+      q.clientSms = built.mainSms;
+      q.quickSms = built.quickSms;
+      q.followUpSms = built.followUpSms;
+      if ($('q-ed-sms')) $('q-ed-sms').value = q.clientSms;
+      if ($('q-ed-quick-sms')) $('q-ed-quick-sms').value = q.quickSms;
+      if ($('q-ed-followup')) $('q-ed-followup').value = q.followUpSms;
+      syncSmsMetaAndLinks();
+      showToast('🔄 Updated all 3 SMS quotes with your latest edits & total!');
+    });
     out.querySelectorAll('.q-ed-why-title').forEach((el) => el.addEventListener('input', () => { q.whyUs[Number(el.dataset.wi)].title = el.textContent.trim(); }));
     out.querySelectorAll('.q-ed-why-detail').forEach((el) => el.addEventListener('input', () => { q.whyUs[Number(el.dataset.wi)].detail = el.textContent.trim(); }));
 
@@ -685,9 +777,15 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       await navigator.clipboard.writeText(`Subject: ${q.clientEmail?.subject}\n\n${q.clientEmail?.body}`);
       showToast('📋 Quote email copied!');
     });
-    $('q-copy-sms')?.addEventListener('click', async () => {
+    const copyMainSms = async () => {
       await navigator.clipboard.writeText(q.clientSms || '');
-      showToast('💬 Quote SMS copied!');
+      showToast('💬 Can\'t-Resist SMS Quote copied — paste straight into Messages!');
+    };
+    $('q-copy-sms')?.addEventListener('click', copyMainSms);
+    $('q-copy-sms-top')?.addEventListener('click', copyMainSms);
+    $('q-copy-quick-sms')?.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(q.quickSms || '');
+      showToast('⚡ Short Fast-Text SMS copied!');
     });
     $('q-copy-followup')?.addEventListener('click', async () => {
       await navigator.clipboard.writeText(q.followUpSms || '');
