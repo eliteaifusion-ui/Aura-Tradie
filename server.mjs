@@ -179,7 +179,6 @@ function userFromStripeCustomer(cust) {
       tradeType: meta.trade || 'Plumbing & Gas',
       phone: cust.phone || meta.phone || '',
       email: String(cust.email).trim().toLowerCase(),
-      removeBranding: false,
     },
     createdAt: cust.created ? new Date(Number(cust.created) * 1000).toISOString() : new Date().toISOString(),
   };
@@ -317,7 +316,6 @@ const SAAS_PLANS = [
     interval: 'month',
     tagline: 'For solo operators who want zero admin after 5pm.',
     badge: '',
-    removeBranding: false,
     stripePriceEnv: 'STRIPE_PRICE_SOLO',
     features: [
       '1 User / 1 Van — unlimited jobs & invoices',
@@ -333,16 +331,15 @@ const SAAS_PLANS = [
     priceAud: 99,
     unitAmountCents: 9900,
     interval: 'month',
-    tagline: 'Full Autonomous AI Assistant + White-Label Brand.',
+    tagline: 'Full Autonomous Voice AI Assistant + BAS GST Tracker.',
     badge: 'MOST POPULAR',
-    removeBranding: true,
     stripePriceEnv: 'STRIPE_PRICE_PRO',
     features: [
       'Everything in Solo Tradie',
-      'Autonomous AI Trade Assistant (speak or type multi-step jobs)',
+      'Autonomous Voice AI Trade Assistant (speak multi-step jobs)',
       'Live Voice-to-Text + Messy Paperwork AI Cleaner',
-      '27 Australian Trade Suppliers Hub + Material Takeoff',
-      'White-Label PDFs & Client Portals (remove AuraTradie branding)',
+      'SMS-First Can\'t-Resist Quotes + Overdue Invoice Chaser',
+      'Glovebox Receipt & BAS GST Tracker + Accountant CSV',
     ],
   },
   {
@@ -353,14 +350,13 @@ const SAAS_PLANS = [
     interval: 'month',
     tagline: 'Scale 2 to 20 vans without hiring an office manager.',
     badge: 'BEST FOR TEAMS',
-    removeBranding: true,
     stripePriceEnv: 'STRIPE_PRICE_CREW',
     features: [
       'Up to 5 Vans included (+$29 AUD/mo per extra van)',
       'Multi-Crew Calendar Dispatch & Double-Booking Guard',
-      'AI Suburb Route Optimizer + Google Maps Multi-Stop Run',
-      'Shared Job Vault across all field technicians',
-      'White-Label Branding + Priority AU Support',
+      'Live GPS Van Map + Smart Urgent Callout Slot Finder',
+      'Shared Job Vault & Recycle Bin across all field techs',
+      'Priority Australian Support',
     ],
   },
 ];
@@ -480,7 +476,6 @@ function computeBillingSummary(user, isLocal = false) {
       hadTrial: Boolean(user?.hadTrial),
       trialDaysLeft: 3,
       trialExpired: false,
-      removeBrandingAllowed: true,
       stripeConfigured,
       hasCustomerPortal: Boolean(user?.stripeCustomerId && stripeConfigured),
       cancelAtPeriodEnd: Boolean(user?.cancelAtPeriodEnd),
@@ -499,7 +494,6 @@ function computeBillingSummary(user, isLocal = false) {
       hadTrial: false,
       trialDaysLeft: 3,
       trialExpired: false,
-      removeBrandingAllowed: false,
       stripeConfigured: true,
       hasCustomerPortal: false,
       cancelAtPeriodEnd: false,
@@ -542,7 +536,6 @@ function computeBillingSummary(user, isLocal = false) {
     cancelAtPeriodEnd: Boolean(user.cancelAtPeriodEnd),
     currentPeriodEnd: user.currentPeriodEnd || user.trialEndsAt || null,
     canCancel: Boolean(hasPaidOrStripeTrial && (user.stripeSubscriptionId || user.stripeCustomerId)),
-    removeBrandingAllowed: hasPaidOrStripeTrial && (user.plan === 'pro' || user.plan === 'crew'),
     stripeConfigured: true,
     hasCustomerPortal: Boolean(user.stripeCustomerId),
     plans: SAAS_PLANS,
@@ -609,7 +602,6 @@ function belongsToActiveUser(ownerUserId) {
 }
 
 function buildViralFooterHtml(profile = {}, dark = false) {
-  if (profile?.removeBranding === true) return '';
   const fg = dark ? '#94a3b8' : '#64748b';
   const border = dark ? '#253344' : '#e2e8f0';
   const linkColor = dark ? '#fbbf24' : '#d97706';
@@ -1466,10 +1458,8 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
     });
   }
 
-  // Viral growth footer (removable on Pro AI / Crew plans)
-  if (!profile?.removeBranding) {
-    text('Powered by AuraTradie (auratradie.com) - Quotes, job photos & invoices in 15 seconds', M, 28, 7.8, false, [0.55, 0.6, 0.68]);
-  }
+  // Powered by AuraTradie footer (always shown)
+  text('Powered by AuraTradie (auratradie.com) - Quotes, job photos & invoices in 15 seconds', M, 28, 7.8, false, [0.55, 0.6, 0.68]);
 
   if (ops.length) pages.push(ops.join('\n'));
   return assemblePdf14({ pages, W, H, logoJpeg });
@@ -1658,9 +1648,7 @@ function buildCleanDocPdfBuffer(doc = {}, profile = {}) {
     });
   }
 
-  if (!profile?.removeBranding) {
-    text('Cleaned & formatted with AuraTradie (auratradie.com) - Australian Trade Office AI', M, 28, 7.8, false, [0.55, 0.6, 0.68]);
-  }
+  text('Cleaned & formatted with AuraTradie (auratradie.com) - Australian Trade Office AI', M, 28, 7.8, false, [0.55, 0.6, 0.68]);
 
   if (ops.length) pages.push(ops.join('\n'));
   return assemblePdf14({ pages, W, H, logoJpeg });
@@ -1731,19 +1719,19 @@ async function callNanoBanana3({ apiKey, promptText, images = [] }) {
     }),
   });
   if (!res.ok) {
-    throw new Error(`Nano Banana 3 (${res.status}): ${(await res.text()).slice(0, 300)}`);
+    console.error(`[AuraTradie AI Image ${res.status}]`, (await res.text()).slice(0, 300));
+    throw new Error(`AuraTradie Design Studio is temporarily busy (${res.status}). Please try again in a moment.`);
   }
   const data = await res.json();
   const resParts = data?.candidates?.[0]?.content?.parts || [];
   const imgPart = resParts.find((p) => p.inlineData?.data || p.inline_data?.data);
   if (!imgPart) {
     const fallbackText = resParts.map((p) => p.text).filter(Boolean).join(' ').slice(0, 200);
-    throw new Error(fallbackText || 'Nano Banana 3 did not return an image.');
+    throw new Error(fallbackText || 'AuraTradie Design Studio did not return an image. Please try adjusting your description.');
   }
   const inline = imgPart.inlineData || imgPart.inline_data;
   const mimeType = inline.mimeType || inline.mime_type || 'image/jpeg';
   return {
-    model: NANO_BANANA_MODEL,
     mimeType,
     dataUrl: `data:${mimeType};base64,${inline.data}`,
   };
@@ -1775,11 +1763,14 @@ async function callVisionJson({ provider, model, apiKey, ollamaUrl, promptText, 
         },
       }),
     });
-    if (!res.ok) throw new Error(`Gemini API (${res.status}): ${(await res.text()).slice(0, 320)}`);
+    if (!res.ok) {
+      console.error(`[AuraTradie AI ${res.status}]`, (await res.text()).slice(0, 320));
+      throw new Error(`AuraTradie AI is temporarily unavailable (${res.status}). Please try again in a moment.`);
+    }
     const data = await res.json();
     const resParts = data?.candidates?.[0]?.content?.parts || [];
     const text = resParts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim() || resParts[0]?.text;
-    if (!text) throw new Error('Gemini returned an empty response.');
+    if (!text) throw new Error('AuraTradie AI returned an empty response. Please try again.');
     return extractJsonObject(text);
   }
 
@@ -1803,10 +1794,13 @@ async function callVisionJson({ provider, model, apiKey, ollamaUrl, promptText, 
         messages: [{ role: 'user', content }],
       }),
     });
-    if (!res.ok) throw new Error(`OpenAI API (${res.status}): ${(await res.text()).slice(0, 320)}`);
+    if (!res.ok) {
+      console.error(`[AuraTradie AI ${res.status}]`, (await res.text()).slice(0, 320));
+      throw new Error(`AuraTradie AI is temporarily unavailable (${res.status}). Please try again in a moment.`);
+    }
     const data = await res.json();
     const text = data?.choices?.[0]?.message?.content;
-    if (!text) throw new Error('OpenAI returned an empty response.');
+    if (!text) throw new Error('AuraTradie AI returned an empty response. Please try again.');
     return extractJsonObject(text);
   }
 
@@ -1835,10 +1829,13 @@ async function callVisionJson({ provider, model, apiKey, ollamaUrl, promptText, 
         messages: [{ role: 'user', content }],
       }),
     });
-    if (!res.ok) throw new Error(`Anthropic API (${res.status}): ${(await res.text()).slice(0, 320)}`);
+    if (!res.ok) {
+      console.error(`[AuraTradie AI ${res.status}]`, (await res.text()).slice(0, 320));
+      throw new Error(`AuraTradie AI is temporarily unavailable (${res.status}). Please try again in a moment.`);
+    }
     const data = await res.json();
     const text = data?.content?.find((c) => c.type === 'text')?.text;
-    if (!text) throw new Error('Anthropic returned an empty response.');
+    if (!text) throw new Error('AuraTradie AI returned an empty response. Please try again.');
     return extractJsonObject(text);
   }
 
@@ -2845,7 +2842,6 @@ async function handleRequest(req, res) {
           tradeType: tradeType || existingStripeUser?.tradeType || 'Plumbing & Gas',
           phone: phone || existingStripeUser?.phone || '',
           email,
-          removeBranding: false,
         },
         createdAt: existingStripeUser?.createdAt || new Date().toISOString(),
       };
@@ -2989,7 +2985,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 400, {
           ok: false,
           code: 'STRIPE_NOT_CONFIGURED',
-          error: 'Add STRIPE_SECRET_KEY to your .env file to enable live web checkout.',
+          error: 'Online billing is not configured yet. Please contact support.',
         });
       }
 
@@ -3058,7 +3054,7 @@ async function handleRequest(req, res) {
     try {
       const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
       const active = getActiveUser();
-      if (!stripeKey) return sendJson(res, 400, { ok: false, error: 'STRIPE_SECRET_KEY is not configured.' });
+      if (!stripeKey) return sendJson(res, 400, { ok: false, error: 'Online billing is not configured yet. Please contact support.' });
       if (!active?.stripeCustomerId) {
         return sendJson(res, 400, { ok: false, error: 'No active Stripe billing profile found on this account yet.' });
       }
@@ -3428,9 +3424,7 @@ async function handleRequest(req, res) {
       });
       return sendJson(res, 200, {
         ok: true,
-        provider: aiConfig.provider,
-        model: aiConfig.model === 'auto-pro-router' ? 'Smart Router (3.8-Flash + 4-Neon)' : aiConfig.model,
-        reply: result.message || 'Live Vision AI is online',
+        reply: result.message || 'AuraTradie AI is online',
       });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
@@ -3833,7 +3827,7 @@ Return ONLY valid JSON:
 
       const formattedImgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `INQUIRY IMAGE #${i + 1} (${img.name || 'photo.jpg'})` }));
       const quote = await callVisionJson({ ...aiConfig, promptText, images: formattedImgs });
-      return sendJson(res, 200, { ok: true, model: aiConfig.model, quote });
+      return sendJson(res, 200, { ok: true, quote });
     } catch (err) {
       return sendJson(res, 502, { ok: false, error: err.message });
     }
@@ -3885,7 +3879,7 @@ Return ONLY valid JSON:
 }`;
       const formattedImgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `WORK ORDER #${i + 1} (${img.name || 'wo.jpg'})` }));
       const runsheet = await callVisionJson({ ...aiConfig, promptText, images: formattedImgs });
-      return sendJson(res, 200, { ok: true, model: aiConfig.model, runsheet });
+      return sendJson(res, 200, { ok: true, runsheet });
     } catch (err) {
       return sendJson(res, 502, { ok: false, error: err.message });
     }
@@ -3923,7 +3917,7 @@ Return ONLY valid JSON:
 }`;
       const formattedImgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `PLAN / SITE PHOTO #${i + 1} (${img.name || 'plan.jpg'})` }));
       const takeoff = await callVisionJson({ ...aiConfig, promptText, images: formattedImgs });
-      return sendJson(res, 200, { ok: true, model: aiConfig.model, takeoff });
+      return sendJson(res, 200, { ok: true, takeoff });
     } catch (err) {
       return sendJson(res, 502, { ok: false, error: err.message });
     }
@@ -5035,6 +5029,12 @@ Return ONLY valid JSON:
 
         const fullQ = [addr, sub, 'Australia'].filter(Boolean).join(', ');
         let hit = await lookupOne(fullQ);
+        if (!hit && addr) {
+          const cleanStreet = addr.replace(/^(?:unit|apt|suite|shop|lot|flat)\s*[a-z0-9-]+\s*[/,]?\s*/i, '').replace(/^[a-z0-9]+\s*\/\s*/i, '').trim();
+          if (cleanStreet && cleanStreet !== addr) {
+            hit = await lookupOne([cleanStreet, sub, 'Australia'].filter(Boolean).join(', '));
+          }
+        }
         if (!hit && sub) {
           hit = await lookupOne(`${sub}, Australia`);
         }
@@ -6388,7 +6388,7 @@ Return ONLY valid JSON:
   ]
 }`;
       const chase = await callVisionJson({ ...aiConfig, promptText, images: [] });
-      return sendJson(res, 200, { ok: true, model: aiConfig.model, chase });
+      return sendJson(res, 200, { ok: true, chase });
     } catch (err) {
       return sendJson(res, 502, { ok: false, error: err.message });
     }

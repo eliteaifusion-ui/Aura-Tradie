@@ -888,16 +888,24 @@ export function initSmartCalendar({
       return;
     }
     showToast('📡 Locking onto your live GPS position...');
+    const onSuccess = (pos) => {
+      vanGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      showToast('📍 Live Van GPS locked! Distances & ETAs updated.');
+      onLocated?.(vanGps);
+    };
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        vanGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        showToast('📍 Live Van GPS locked! Distances & ETAs updated.');
-        onLocated?.(vanGps);
+      onSuccess,
+      () => {
+        // Automatic fallback to standard/Wi-Fi accuracy (works smoothly on laptops & desktops too!)
+        navigator.geolocation.getCurrentPosition(
+          onSuccess,
+          (err2) => {
+            showToast(`⚠️ GPS permission needed (${err2.message || 'allow Location in browser'}).`);
+          },
+          { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
+        );
       },
-      (err) => {
-        showToast(`⚠️ GPS permission needed (${err.message || 'allow Location in browser'}).`);
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 }
     );
   }
 
@@ -1083,6 +1091,7 @@ export function initSmartCalendar({
         leafletMap.fitBounds(boundsPts, { padding: [36, 36], maxZoom: 14 });
       }
       setTimeout(() => { try { leafletMap?.invalidateSize(); } catch { /* ignore */ } }, 150);
+      setTimeout(() => { try { leafletMap?.invalidateSize(); } catch { /* ignore */ } }, 450);
     } else if ($('cal-leaflet-map')) {
       $('cal-leaflet-map').innerHTML = `<div style="padding:28px; text-align:center; color:var(--text-muted)">Map tiles require an internet connection — use the 1-click Google Maps / Apple Maps / Waze buttons on the right!</div>`;
     }

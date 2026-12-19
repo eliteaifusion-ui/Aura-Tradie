@@ -49,6 +49,24 @@ export function initSaasPlatform(ctx) {
         ['🔐 Filed Permanently Inside Client Folder', 'Saved'],
       ],
     },
+    smsquote: {
+      input: '📋 <strong>Box 1: "Replace gas line" &nbsp;·&nbsp; Box 2: "Installing 2 toilets" &nbsp;·&nbsp; Target: $1,450 ex GST</strong>',
+      steps: [
+        ['🔥 Built ONE Clean, Can\'t-Resist Quote With Every Box Itemized', 'Editable'],
+        ['💬 Generated 3 Ready-to-Paste SMS Quotes (Full · Fast · 48-Hr Nudge)', '1-tap copy'],
+        ['🧾 1-Click Convert Straight to Invoice With 10% AU GST', 'Zero retyping'],
+        ['🖨️ Branded A4 Quote PDF With Your Logo & Signature Line', 'Pro look'],
+      ],
+    },
+    bas: {
+      input: '🧤 <strong>Snapped faded Bunnings receipt + BP fuel docket right off the ute dashboard.</strong>',
+      steps: [
+        ['📸 Auto-Extracted Supplier, ABN, Date, Total &amp; 10% GST', 'BAS 1B ready'],
+        ['🔐 Saved Receipt Photo Permanently Into Your Tax Vault Folder', 'Never fades'],
+        ['📊 Live Australian FY Quarter Totals (Q1–Q4 G11 &amp; GST Credits)', 'Real-time'],
+        ['⬇️ 1-Click Export Excel-Ready Accountant / BAS CSV', 'Tax time done'],
+      ],
+    },
     link: {
       input: '🔗 <strong>Sent to customer via SMS/WhatsApp:</strong> <code>https://www.auratradie.com/apex-plumbing/request/sarah-x9k2a1</code>',
       steps: [
@@ -195,8 +213,6 @@ export function initSaasPlatform(ctx) {
     const signoutIconBtn = $('btn-topbar-signout');
     const planPill = $('btn-plan-pill');
     const sidebarPlanBox = $('sidebar-plan-box');
-    const brandingToggle = $('set-remove-branding');
-    const brandingHint = $('branding-plan-hint');
 
     if (acctBtn) {
       if (currentUser) {
@@ -244,17 +260,6 @@ export function initSaasPlatform(ctx) {
         </button>
       `;
       $('sidebar-upgrade-btn')?.addEventListener('click', openBillingModal);
-    }
-
-    if (brandingToggle) {
-      const allowed = Boolean(b?.removeBrandingAllowed);
-      brandingToggle.disabled = !allowed;
-      if (!allowed) brandingToggle.checked = false;
-      if (brandingHint) {
-        brandingHint.textContent = allowed
-          ? 'White-label enabled on your plan — hide "Powered by AuraTradie" on client portals & PDFs.'
-          : 'Upgrade to Pro AI ($99/mo) or Crew ($199/mo) on web to remove "Powered by AuraTradie" branding.';
-      }
     }
 
     renderPaywallGate();
@@ -515,7 +520,7 @@ export function initSaasPlatform(ctx) {
         const cur = getProfile();
         const merged = { ...cur };
         Object.entries(currentUser.profile).forEach(([k, v]) => {
-          if (v !== undefined && v !== '' && (!cur[k] || k === 'removeBranding')) merged[k] = v;
+          if (v !== undefined && v !== '' && !cur[k]) merged[k] = v;
         });
         applyProfilePatch(merged);
       }

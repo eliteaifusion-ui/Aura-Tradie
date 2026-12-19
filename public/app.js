@@ -29,7 +29,6 @@ const DEFAULT_PROFILE = {
   hourlyRate: 125,
   calloutFee: 95,
   logoDataUrl: '',
-  removeBranding: false,
 };
 
 const state = {
@@ -2091,7 +2090,6 @@ function hydrateSettingsForm() {
   $('set-hourly').value = p.hourlyRate ?? 125;
   $('set-callout').value = p.calloutFee ?? 95;
   $('set-color').value = p.accentColor || '#d97706';
-  if ($('set-remove-branding')) $('set-remove-branding').checked = Boolean(p.removeBranding);
   refreshLogoPreview();
 }
 
@@ -2461,7 +2459,6 @@ async function init() {
       hourlyRate: Number($('set-hourly').value || 125),
       calloutFee: Number($('set-callout').value || 95),
       accentColor: $('set-color').value || '#d97706',
-      removeBranding: Boolean($('set-remove-branding')?.checked),
     };
     localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
     fetch('/api/auth/onboarding', {
