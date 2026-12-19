@@ -2535,9 +2535,10 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
 
     $('cl-to-parts')?.addEventListener('click', () => {
       const partsTxt = (activeCleanDoc.lineItems || []).map((li) => `${li.qty || 1}x ${li.item}`).join(', ') || activeCleanDoc.cleanSummary || activeCleanDoc.title;
-      $('sup-query').value = partsTxt;
-      switchTab('suppliers');
-      showToast('🛒 Loaded items into Parts & Suppliers — click Identify Parts for buy links!');
+      if ($('agent-input')) $('agent-input').value = `Find Australian supplier parts & prices for: ${partsTxt}`;
+      switchTab('agent');
+      $('agent-input')?.focus();
+      showToast('🤖 Loaded items into AI Assistant — click ⚡ Send to source Australian parts!');
     });
 
     $('cl-to-report')?.addEventListener('click', () => {
@@ -2675,11 +2676,11 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             renderCleanDocOutput(act.data);
             switchTab('cleaner');
           } else if (act.kind === 'open_parts' && act.data) {
-            renderSupplyFinderOutput(act.data);
-            switchTab('suppliers');
+            switchTab('vault');
+            showToast('📦 Parts list saved in your Job Vault!');
           } else if (act.kind === 'open_takeoff' && act.data) {
-            renderTakeoffOutput(act.data);
-            switchTab('takeoff');
+            switchTab('vault');
+            showToast('📐 Material takeoff saved in your Job Vault!');
           } else if (act.kind === 'copy_text') {
             await navigator.clipboard.writeText(act.text || '');
             showToast('📋 Copied to clipboard!');
@@ -2854,17 +2855,13 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       switchTab('quotes');
       showToast(`Opened Quote ${qData.quoteRef || ''} from Vault`);
     },
-    openSavedTakeoff(tData) {
-      if (!tData) return;
-      renderTakeoffOutput(tData);
-      switchTab('takeoff');
-      showToast(`Opened Takeoff from Vault`);
+    openSavedTakeoff() {
+      switchTab('vault');
+      showToast('📐 Saved Takeoff is ready inside your Job Vault!');
     },
-    openSavedRunsheet(rsData) {
-      if (!rsData) return;
-      renderRunsheetOutput(rsData);
-      switchTab('runsheets');
-      showToast(`Opened Run Sheet from Vault`);
+    openSavedRunsheet() {
+      switchTab('calendar');
+      showToast('📅 Open Calendar to view your job schedule & crew runs!');
     },
   };
 }

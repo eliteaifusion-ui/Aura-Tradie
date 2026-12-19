@@ -1064,11 +1064,12 @@ async function refreshMarketingCanvas() {
   const beforePhoto = photos.find((p, i) => (labels[i]?.tag || p.tag || '').toLowerCase().includes('before')) || photos[0];
   const afterPhoto = photos.find((p, i) => (labels[i]?.tag || p.tag || '').toLowerCase().includes('after')) || photos[1];
 
+  if (!$('marketing-canvas')) return;
   await renderMarketingGraphic({
     canvasEl: $('marketing-canvas'),
     beforeSrc: photoSrc(beforePhoto),
     afterSrc: photoSrc(afterPhoto),
-    headline: $('social-headline').value || job.report?.socialPost?.headline || job.report?.jobTitle,
+    headline: $('social-headline')?.value || job.report?.socialPost?.headline || job.report?.jobTitle,
     suburb: job.report?.suburbOnly || 'Local Service Area',
     profile: state.profile,
   });
@@ -1170,9 +1171,11 @@ async function generateVisualAsset(kind, btnEl, { tweakExisting = false } = {}) 
     } else if (kind === 'social_ad' && state.currentJob) {
       state.currentJob.socialAdDataUrl = data.dataUrl;
       await saveJobToVault(state.currentJob);
-      $('marketing-canvas').style.display = 'none';
-      $('marketing-nb3-img').src = data.dataUrl;
-      $('marketing-nb3-img').style.display = 'block';
+      if ($('marketing-canvas')) $('marketing-canvas').style.display = 'none';
+      if ($('marketing-nb3-img')) {
+        $('marketing-nb3-img').src = data.dataUrl;
+        $('marketing-nb3-img').style.display = 'block';
+      }
       showToast('✨ Studio marketing ad ready & saved to Vault!');
     }
   } catch (err) {
@@ -1450,7 +1453,8 @@ function downloadStandaloneReport() {
 function renderBatchQueue() {
   const list = $('batch-list');
   const kpis = $('batch-summary-kpis');
-  $('btn-run-batch').disabled = state.batchQueue.length === 0;
+  if (!list || !kpis) return;
+  if ($('btn-run-batch')) $('btn-run-batch').disabled = state.batchQueue.length === 0;
   updateSidebarStats();
 
   if (state.batchResults.length > 0) {
@@ -1889,10 +1893,13 @@ function renderVault() {
       window.__sitesnapTools?.openSavedQuote?.(item.report);
     });
     card.querySelector('.vault-open-takeoff-btn')?.addEventListener('click', () => {
-      window.__sitesnapTools?.openSavedTakeoff?.(item.report);
+      switchTab('agent');
+      if ($('agent-input')) $('agent-input').value = `Show me a summary of my saved Material Takeoff "${item.title || ''}"`;
+      showToast('Opened AI Assistant for your saved Takeoff!');
     });
     card.querySelector('.vault-open-runsheet-btn')?.addEventListener('click', () => {
-      window.__sitesnapTools?.openSavedRunsheet?.(item.report);
+      switchTab('calendar');
+      showToast('Opened Calendar for your job schedule!');
     });
     card.querySelector('.vault-load-btn')?.addEventListener('click', () => {
       state.sitePhotos = (item.photos || []).map((p) => ({ id: uid('sp'), name: p.name || 'customer.jpg', tag: 'Before', url: p.url, dataUrl: p.url }));
