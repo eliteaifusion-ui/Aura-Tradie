@@ -83,7 +83,7 @@ body.native-app-mode .native-only-notice {
   display: block !important;
 }
 
-/* Full-Screen Card-Required 3-Day Free Trial Paywall Gate */
+/* Full-Screen Card-Required 7-Day Free Trial Paywall Gate */
 body.paywall-locked {
   overflow: hidden;
 }

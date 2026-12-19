@@ -24,6 +24,7 @@ const CUSTOM_SUPPLIERS_FILE = path.join(DATA_DIR, 'custom-suppliers.json');
 const CALENDAR_FILE = path.join(DATA_DIR, 'calendar-events.json');
 const EXPENSES_FILE = path.join(DATA_DIR, 'expenses.json');
 const RECYCLE_BIN_FILE = path.join(DATA_DIR, 'recycle-bin.json');
+const FEEDBACK_FILE = path.join(DATA_DIR, 'feedback.json');
 const CONNECTIONS_FILE = path.join(DATA_DIR, 'connections.json');
 const requestContext = new AsyncLocalStorage();
 
@@ -162,9 +163,7 @@ function userFromStripeCustomer(cust) {
     tradeType: meta.trade || 'Plumbing & Gas',
     phone: cust.phone || meta.phone || '',
     plan: hasAccessSub ? (['solo', 'pro', 'crew'].includes(subPlan) ? subPlan : 'solo') : 'none',
-    subscriptionStatus: activeSub?.status || (meta.sub_status === 'free_sandbox' ? 'free_sandbox' : 'free_sandbox'),
-    freeJobsUsed: Number(meta.free_jobs_used || 0),
-    freeJobsLimit: 3,
+    subscriptionStatus: activeSub?.status || 'card_required',
     cancelAtPeriodEnd: Boolean(activeSub?.cancel_at_period_end),
     currentPeriodEnd: activeSub?.current_period_end
       ? new Date(Number(activeSub.current_period_end) * 1000).toISOString()
@@ -200,8 +199,6 @@ async function backupUserToStripe(user) {
       'metadata[phone]': String(user.phone || '').slice(0, 40),
       'metadata[plan]': String(user.plan || 'none'),
       'metadata[had_trial]': user.hadTrial ? '1' : '0',
-      'metadata[free_jobs_used]': String(Number(user.freeJobsUsed || 0)),
-      'metadata[sub_status]': String(user.subscriptionStatus || 'free_sandbox'),
     });
     if (user.phone) params.set('phone', user.phone);
     const endpoint = user.stripeCustomerId
@@ -311,7 +308,7 @@ async function restoreUserFromStripe({ email = '', customerId = '' }) {
 // =========================================================================
 // MULTI-TRADIE ACCOUNTS, AUTH & WEB-ONLY STRIPE SUBSCRIPTION PLANS (AUD)
 // =========================================================================
-const FREE_JOBS_LIMIT = 3;
+const TRIAL_DAYS = 7;
 const FAIR_USE_MONTHLY_LIMITS = {
   jobs: 300,
   receipts: 250,
@@ -344,21 +341,8 @@ function getCurrentMonthKey() {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-function consumeFreeSandboxJob(req) {
-  const u = getActiveUser();
-  if (!u || isLocalRequest(req)) return null;
-  const hasPaid = ['solo', 'pro', 'crew'].includes(u.plan) && ['active', 'trialing'].includes(u.subscriptionStatus || '');
-  if (hasPaid) return computeBillingSummary(u, false);
-  const users = loadUsers();
-  const target = users.find((x) => x.id === u.id);
-  if (!target) return null;
-  target.freeJobsUsed = Number(target.freeJobsUsed || 0) + 1;
-  target.updatedAt = new Date().toISOString();
-  saveUsers(users);
-  if ((process.env.STRIPE_SECRET_KEY || '').trim()) {
-    backupUserToStripe(target).catch(() => {});
-  }
-  return computeBillingSummary(target, false);
+function consumeFreeSandboxJob() {
+  return null;
 }
 
 function checkAiFairUse(req, bucket = 'jobs') {
@@ -417,8 +401,8 @@ function renderLegalPageHtml(kind = 'privacy') {
       <p>${contactLine}</p>`
     : `
       <p>By using AuraTradie (<strong>auratradie.com</strong>), you agree to these Terms of Service.</p>
-      <h2>1. Free Sandbox &amp; Subscription Billing</h2>
-      <p>New accounts receive <strong>3 free jobs with no credit card required</strong>. Continued unlimited use costs <strong>$49 AUD/month</strong> billed securely via Stripe on the web app. Cancel anytime with 1 click inside AuraTradie — you will not be charged again and keep access through the end of your billing period.</p>
+      <h2>1. 7-Day Free Trial &amp; Subscription Billing</h2>
+      <p>New accounts receive a <strong>7-day free trial ($0 due today, credit card required upfront)</strong>. After 7 days, your plan continues at <strong>$49 AUD/month</strong> billed securely via Stripe on the web app. Cancel anytime with 1 click inside AuraTradie before day 7 to pay nothing — or anytime after to stop future charges.</p>
       <h2>2. Fair Use</h2>
       <p>AI invoice, quote, receipt scanning, and assistant features are included under generous monthly fair-use limits designed for solo Australian trade operators.</p>
       <h2>3. Draft Invoices &amp; Tax Summary Disclaimer</h2>
@@ -556,23 +540,15 @@ function sanitizeUser(u) {
 function computeBillingSummary(user, isLocal = false) {
   const now = Date.now();
   const stripeConfigured = Boolean((process.env.STRIPE_SECRET_KEY || '').trim());
-  const freeJobsUsed = Number(user?.freeJobsUsed || 0);
-  const freeJobsLimit = FREE_JOBS_LIMIT;
-  const freeJobsLeft = Math.max(0, freeJobsLimit - freeJobsUsed);
   if (!stripeConfigured || isLocal) {
     return {
-      plan: user?.plan && ['solo', 'pro', 'crew'].includes(user.plan) ? user.plan : 'free_sandbox',
-      planName: isLocal ? 'First 3 Jobs Free (Local Preview)' : 'First 3 Jobs Free',
-      status: 'free_sandbox',
-      isFreeSandbox: true,
-      freeJobsUsed,
-      freeJobsLimit,
-      freeJobsLeft,
-      sandboxExhausted: false,
+      plan: user?.plan && ['solo', 'pro', 'crew'].includes(user.plan) ? user.plan : 'trial',
+      planName: isLocal ? '7-Day Free Trial (Local Preview)' : '7-Day Free Trial (Local)',
+      status: 'trialing',
       hasAccess: true,
       requiresCard: false,
       hadTrial: Boolean(user?.hadTrial),
-      trialDaysLeft: 0,
+      trialDaysLeft: TRIAL_DAYS,
       trialExpired: false,
       stripeConfigured,
       hasCustomerPortal: Boolean(user?.stripeCustomerId && stripeConfigured),
@@ -585,17 +561,12 @@ function computeBillingSummary(user, isLocal = false) {
   if (!user) {
     return {
       plan: 'none',
-      planName: 'First 3 Jobs Free — No Card Required',
-      status: 'signed_out',
-      isFreeSandbox: false,
-      freeJobsUsed: 0,
-      freeJobsLimit,
-      freeJobsLeft: freeJobsLimit,
-      sandboxExhausted: false,
+      planName: 'Card Required for 7-Day Free Trial',
+      status: 'card_required',
       hasAccess: false,
-      requiresCard: false,
+      requiresCard: true,
       hadTrial: false,
-      trialDaysLeft: 0,
+      trialDaysLeft: TRIAL_DAYS,
       trialExpired: false,
       stripeConfigured: true,
       hasCustomerPortal: false,
@@ -609,8 +580,6 @@ function computeBillingSummary(user, isLocal = false) {
     ['solo', 'pro', 'crew'].includes(user.plan) &&
     ['active', 'trialing'].includes(user.subscriptionStatus || '');
   const paymentFailed = ['past_due', 'unpaid', 'incomplete_expired'].includes(user.subscriptionStatus || '');
-  const isFreeSandbox = !hasPaidOrStripeTrial && !paymentFailed && !user.hadTrial && freeJobsLeft > 0;
-  const sandboxExhausted = !hasPaidOrStripeTrial && !paymentFailed && freeJobsLeft <= 0 && !user.hadTrial;
   const trialEnds = user.trialEndsAt ? new Date(user.trialEndsAt).getTime() : 0;
   const trialDaysLeft =
     user.subscriptionStatus === 'trialing' && trialEnds > now
@@ -623,28 +592,21 @@ function computeBillingSummary(user, isLocal = false) {
       : user.cancelAtPeriodEnd && hasPaidOrStripeTrial
         ? `${planObj.name} (Cancelling — No Future Charges)`
         : user.subscriptionStatus === 'trialing'
-          ? `${planObj.name} · Active Trial`
+          ? `${planObj.name} · 7-Day Free Trial`
           : hasPaidOrStripeTrial
             ? `${planObj.name} ($${planObj.priceAud}/mo AUD)`
-            : isFreeSandbox
-              ? `Free Sandbox · ${freeJobsLeft} of ${freeJobsLimit} free job${freeJobsLeft === 1 ? '' : 's'} left`
-              : 'Free Sandbox Complete — Upgrade ($49/mo AUD)';
+            : 'Card Required — Start 7-Day Free Trial';
   return {
-    plan: hasPaidOrStripeTrial ? user.plan : (isFreeSandbox ? 'free_sandbox' : 'none'),
+    plan: hasPaidOrStripeTrial ? user.plan : 'none',
     planName: statusLabel,
-    status: hasPaidOrStripeTrial ? user.subscriptionStatus : (isFreeSandbox ? 'free_sandbox' : (user.subscriptionStatus || 'upgrade_required')),
-    isFreeSandbox,
-    freeJobsUsed,
-    freeJobsLimit,
-    freeJobsLeft,
-    sandboxExhausted,
-    hasAccess: hasPaidOrStripeTrial || isFreeSandbox,
-    requiresCard: !hasPaidOrStripeTrial && !isFreeSandbox,
+    status: hasPaidOrStripeTrial ? user.subscriptionStatus : (user.subscriptionStatus || 'card_required'),
+    hasAccess: hasPaidOrStripeTrial,
+    requiresCard: !hasPaidOrStripeTrial,
     paymentFailed,
     hadTrial: Boolean(user.hadTrial),
     trialDaysLeft,
     trialEndsAt: user.trialEndsAt || null,
-    trialExpired: !hasPaidOrStripeTrial && !isFreeSandbox,
+    trialExpired: !hasPaidOrStripeTrial && Boolean(user.hadTrial),
     cancelAtPeriodEnd: Boolean(user.cancelAtPeriodEnd),
     currentPeriodEnd: user.currentPeriodEnd || user.trialEndsAt || null,
     canCancel: Boolean(hasPaidOrStripeTrial && (user.stripeSubscriptionId || user.stripeCustomerId)),
@@ -718,7 +680,7 @@ function buildViralFooterHtml(profile = {}, dark = false) {
   const border = dark ? '#253344' : '#e2e8f0';
   const linkColor = dark ? '#fbbf24' : '#d97706';
   return `<div style="margin:22px auto 6px; max-width:920px; padding-top:14px; border-top:1px solid ${border}; text-align:center; font-size:12px; color:${fg}; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-    ⚡ Powered by <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; font-weight:800; text-decoration:none">AuraTradie</a> — Send job photos, quotes &amp; invoices in 15 seconds · <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; text-decoration:underline">Start 3-day free trial</a>
+    ⚡ Powered by <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; font-weight:800; text-decoration:none">AuraTradie</a> — Send job photos, quotes &amp; invoices in 15 seconds · <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; text-decoration:underline">Start 7-day free trial</a>
   </div>`;
 }
 
@@ -2899,6 +2861,61 @@ async function handleRequest(req, res) {
     return sendJson(res, 200, { ok: true, ...getPublicBusinessConfig() });
   }
 
+  // Real Early Access Tradie Feedback (pending approval before showing publicly)
+  if (req.method === 'GET' && urlPath === '/api/feedback/public') {
+    const all = loadJsonFile(FEEDBACK_FILE, []);
+    const approved = (Array.isArray(all) ? all : [])
+      .filter((item) => item && item.approved === true && item.allowPublic === true && String(item.quote || '').trim())
+      .slice(0, 12)
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        trade: item.trade,
+        suburb: item.suburb,
+        rating: item.rating,
+        quote: item.quote,
+        createdAt: item.createdAt,
+      }));
+    return sendJson(res, 200, { ok: true, items: approved });
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/feedback') {
+    try {
+      const active = getActiveUser();
+      const body = await readJsonBody(req);
+      const quote = String(body.quote || '').trim().slice(0, 320);
+      const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating) || 5)));
+      const name = String(body.name || active?.businessName || '').trim().slice(0, 60);
+      const trade = String(body.trade || active?.tradeType || '').trim().slice(0, 60);
+      const suburb = String(body.suburb || '').trim().slice(0, 60);
+      const allowPublic = Boolean(body.allowPublic);
+      if (quote.length < 10) {
+        return sendJson(res, 400, { ok: false, error: 'Please write at least a short sentence (10+ characters) so we can act on your feedback.' });
+      }
+      const entry = {
+        id: `fb_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+        userId: active?.id || '',
+        email: active?.email || '',
+        name: name || 'Australian Tradie',
+        trade: trade || 'Trade Operator',
+        suburb,
+        rating,
+        quote,
+        allowPublic,
+        approved: false,
+        createdAt: new Date().toISOString(),
+      };
+      const all = loadJsonFile(FEEDBACK_FILE, []);
+      const list = Array.isArray(all) ? all : [];
+      list.unshift(entry);
+      saveJsonFile(FEEDBACK_FILE, list.slice(0, 500));
+      console.log(`[AuraTradie Feedback] ${entry.rating}/5 from ${entry.name} (${entry.trade}): ${entry.quote}`);
+      return sendJson(res, 200, { ok: true, feedbackId: entry.id });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
   // =========================================================================
   // MULTI-TRADIE AUTH, NO-CARD 3-JOB FREE SANDBOX & 60-SECOND ONBOARDING
   // =========================================================================
@@ -2948,15 +2965,13 @@ async function handleRequest(req, res) {
         businessName: businessName || existingStripeUser?.businessName || '',
         tradeType: tradeType || existingStripeUser?.tradeType || 'Plumbing & Gas',
         phone: phone || existingStripeUser?.phone || '',
-        plan: existingStripeUser?.plan && existingStripeUser.plan !== 'none' ? existingStripeUser.plan : 'free_sandbox',
+        plan: existingStripeUser?.plan && existingStripeUser.plan !== 'none' ? existingStripeUser.plan : (stripeOn ? 'none' : 'trial'),
         subscriptionStatus:
           existingStripeUser?.subscriptionStatus && ['active', 'trialing'].includes(existingStripeUser.subscriptionStatus)
             ? existingStripeUser.subscriptionStatus
-            : 'free_sandbox',
-        freeJobsUsed: Number(existingStripeUser?.freeJobsUsed || 0),
-        freeJobsLimit: FREE_JOBS_LIMIT,
+            : (stripeOn ? 'card_required' : 'trialing'),
         hadTrial: Boolean(existingStripeUser?.hadTrial),
-        trialEndsAt: existingStripeUser?.trialEndsAt || null,
+        trialEndsAt: existingStripeUser?.trialEndsAt || (stripeOn ? null : new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString()),
         stripeCustomerId: existingStripeUser?.stripeCustomerId || '',
         stripeSubscriptionId: existingStripeUser?.stripeSubscriptionId || '',
         onboardingDone: false,
@@ -3008,7 +3023,7 @@ async function handleRequest(req, res) {
         found = await restoreUserFromStripe({ email });
       }
       if (!found) {
-        return sendJson(res, 401, { ok: false, error: 'No account found for that email — click "Try 3 Jobs Free" to create your account.' });
+        return sendJson(res, 401, { ok: false, error: 'No account found for that email — click "Start 7-Day Free Trial" to create your account.' });
       }
       // Legacy Stripe customer created before password backup existed -> claim password once & save to Stripe!
       if (!found.passwordHash) {
@@ -3115,7 +3130,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 401, {
           ok: false,
           code: 'AUTH_REQUIRED',
-          error: 'Create your free AuraTradie account (or sign in) first before upgrading.',
+          error: 'Create your AuraTradie account (or sign in) first before starting your 7-day free trial.',
         });
       }
       const baseUrl = getPublicBaseUrl(req);
@@ -3130,6 +3145,10 @@ async function handleRequest(req, res) {
         'subscription_data[metadata][userId]': active.id,
         allow_promotion_codes: 'true',
       });
+      // Give 7-day free trial (card required upfront) on first subscription
+      if (!active.hadTrial) {
+        params.set('subscription_data[trial_period_days]', String(TRIAL_DAYS));
+      }
       if (active.stripeCustomerId) {
         params.set('customer', active.stripeCustomerId);
       } else if (active.email || body.email) {
@@ -3229,7 +3248,7 @@ async function handleRequest(req, res) {
         if (subObj?.trial_end) {
           target.trialEndsAt = new Date(Number(subObj.trial_end) * 1000).toISOString();
         } else if (target.subscriptionStatus === 'trialing') {
-          target.trialEndsAt = new Date(Date.now() + 3 * 86400000).toISOString();
+          target.trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString();
         }
         if (sess.customer) target.stripeCustomerId = typeof sess.customer === 'string' ? sess.customer : sess.customer.id;
         if (sess.subscription) target.stripeSubscriptionId = typeof sess.subscription === 'string' ? sess.subscription : sess.subscription.id;
@@ -3411,7 +3430,7 @@ async function handleRequest(req, res) {
           target.subscriptionStatus = obj.payment_status === 'no_payment_required' ? 'trialing' : 'active';
           target.hadTrial = true;
           if (!target.trialEndsAt && target.subscriptionStatus === 'trialing') {
-            target.trialEndsAt = new Date(Date.now() + 3 * 86400000).toISOString();
+            target.trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString();
           }
           if (obj.customer) target.stripeCustomerId = obj.customer;
           if (obj.subscription) target.stripeSubscriptionId = obj.subscription;
@@ -3502,7 +3521,7 @@ async function handleRequest(req, res) {
   }
 
   // =========================================================================
-  // BACKEND ACCESS GUARD (3 Free Jobs Without Card, Then $49/mo Solo Plan)
+  // BACKEND ACCESS GUARD (Card Required for 7-Day Free Trial on Live Site)
   // =========================================================================
   if (
     Boolean((process.env.STRIPE_SECRET_KEY || '').trim()) &&
@@ -3510,6 +3529,7 @@ async function handleRequest(req, res) {
     urlPath.startsWith('/api/') &&
     !urlPath.startsWith('/api/health') &&
     !urlPath.startsWith('/api/public-config') &&
+    !urlPath.startsWith('/api/feedback/public') &&
     !urlPath.startsWith('/api/auth/') &&
     !urlPath.startsWith('/api/billing/') &&
     !urlPath.startsWith('/api/connect/status') &&
@@ -3522,10 +3542,8 @@ async function handleRequest(req, res) {
     if (!activeBilling.hasAccess) {
       return sendJson(res, 402, {
         ok: false,
-        code: activeBilling.sandboxExhausted ? 'SANDBOX_LIMIT_REACHED' : 'UPGRADE_REQUIRED',
-        error: activeBilling.sandboxExhausted
-          ? 'You have used your 3 free jobs! Upgrade to Solo Tradie ($49/mo AUD, cancel anytime) for unlimited jobs.'
-          : 'Sign up free (no credit card required) to try your first 3 jobs free.',
+        code: 'TRIAL_CARD_REQUIRED',
+        error: 'Add a credit card to start your 7-day free trial ($0 due today, cancel anytime in 1 click).',
       });
     }
   }
@@ -6083,7 +6101,7 @@ Return ONLY valid JSON: {"supplier":"","supplierAbn":"","date":"${today}","invoi
             icon: '🧤',
             label: `Logged receipt "${expEntry.supplier}" ($${expEntry.totalIncGst.toFixed(2)} inc GST • GST 1B: $${expEntry.gstAmount.toFixed(2)})${args.saveToVault !== false ? (targetFolder ? ` & saved to 📁 "${targetFolder.name}"` : ' & saved to Job Vault') : ''}`,
           });
-          openActions.push({ kind: 'open_expenses', label: '🧤 Open Receipts & BAS' });
+          openActions.push({ kind: 'open_expenses', label: '🧤 Open Receipts & GST' });
         } else if (type === 'export_bas_csv') {
           const period = String(args.period || 'fy_current').toLowerCase();
           const category = String(args.category || 'all').trim();
@@ -6108,7 +6126,7 @@ Return ONLY valid JSON: {"supplier":"","supplierAbn":"","date":"${today}","invoi
             label: `⬇️ Download BAS CSV (${period.toUpperCase()})`,
             url: `/api/expenses/export-csv?period=${encodeURIComponent(period)}&fy=${encodeURIComponent(nowFy.fyLabel)}&category=${encodeURIComponent(category)}`,
           });
-          openActions.push({ kind: 'open_expenses', label: '🧤 Open Receipts & BAS' });
+          openActions.push({ kind: 'open_expenses', label: '🧤 Open Receipts & GST' });
         } else if (type === 'move_to_bin') {
           const q = String(args.query || '').toLowerCase().trim();
           const tType = String(args.targetType || '').trim();
@@ -6221,7 +6239,7 @@ Return ONLY valid JSON: {"supplier":"","supplierAbn":"","date":"${today}","invoi
             }
             saveRecycleBin(curBin.filter((x) => x.binId !== bHit.binId));
             steps.push({ ok: true, icon: '♻️', label: `Restored "${bHit.title}" from the Recycle Bin!` });
-            if (bHit.binType === 'expense') openActions.push({ kind: 'open_expenses', label: '🧤 Open Receipts & BAS' });
+            if (bHit.binType === 'expense') openActions.push({ kind: 'open_expenses', label: '🧤 Open Receipts & GST' });
             else if (bHit.binType === 'calendar_event') openActions.push({ kind: 'open_calendar', label: '📅 Open Calendar' });
             else openActions.push({ kind: 'open_tab', tab: 'vault', label: '🔐 Open Job Vault' });
           } else {
@@ -7167,7 +7185,7 @@ Return ONLY valid JSON:
   }
 
   // =========================================================================
-  // GLOVEBOX RECEIPT & BAS GST TRACKER (AI SCAN, CRUD, CSV EXPORT)
+  // GLOVEBOX RECEIPT & GST SUMMARY (AI SCAN, CRUD, CSV EXPORT)
   // =========================================================================
   if (req.method === 'POST' && urlPath === '/api/expenses/scan') {
     try {

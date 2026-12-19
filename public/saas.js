@@ -159,6 +159,69 @@ export function initSaasPlatform(ctx) {
     })
     .catch(() => {});
 
+  // Load real owner-approved tradie feedback onto landing page (shows Founding Tradies invite when 0)
+  fetch('/api/feedback/public')
+    .then((r) => r.json())
+    .then((d) => {
+      const grid = $('lp-fb-grid');
+      if (!grid || !d?.ok || !Array.isArray(d.items) || !d.items.length) return;
+      grid.innerHTML = d.items
+        .map((it) => {
+          const stars = '★'.repeat(Math.min(5, Math.max(1, Number(it.rating) || 5)));
+          const author = [it.name, it.trade, it.suburb].filter(Boolean).join(' · ');
+          return `
+            <div class="lp-fb-card">
+              <div class="lp-fb-stars" aria-label="${it.rating} out of 5 stars">${stars}</div>
+              <p class="lp-fb-quote">"${escapeHtml(it.quote)}"</p>
+              <div class="lp-fb-author">${escapeHtml(author)}</div>
+            </div>`;
+        })
+        .join('');
+    })
+    .catch(() => {});
+
+  // Submit real Early Access Feedback from inside the app (#tab-home)
+  $('btn-fb-submit')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const msg = $('fb-status-msg');
+    const quote = $('fb-quote')?.value.trim() || '';
+    if (quote.length < 10) {
+      showToast('Write at least a short sentence (10+ characters) first.');
+      $('fb-quote')?.focus();
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+    if (msg) msg.style.display = 'none';
+    try {
+      const r = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: $('fb-name')?.value.trim() || '',
+          trade: $('fb-trade')?.value.trim() || '',
+          suburb: $('fb-suburb')?.value.trim() || '',
+          rating: Number($('fb-rating')?.value) || 5,
+          quote,
+          allowPublic: Boolean($('fb-allow-public')?.checked),
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Could not send feedback.');
+      if ($('fb-quote')) $('fb-quote').value = '';
+      if (msg) {
+        msg.textContent = 'Thanks! Your feedback was saved — really appreciate you helping shape AuraTradie.';
+        msg.style.display = 'block';
+      }
+      showToast('Feedback sent — thank you!');
+    } catch (err) {
+      showToast(err.message || 'Could not send feedback.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Send Feedback';
+    }
+  });
+
   document.querySelectorAll('[data-lp-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const act = btn.dataset.lpAction;
@@ -289,33 +352,33 @@ export function initSaasPlatform(ctx) {
 
     const b = currentBilling;
     if (planPill && !isNativeApp && b) {
-      if (b.status === 'active' || b.status === 'trialing') {
+      if (b.status === 'active') {
         planPill.textContent = 'Solo All-In';
         planPill.className = 'plan-pill active-plan web-only-billing';
-      } else if (b.isFreeSandbox) {
-        planPill.textContent = `Free · ${b.freeJobsLeft ?? 3} job${(b.freeJobsLeft ?? 3) === 1 ? '' : 's'} left`;
+      } else if (b.status === 'trialing' && b.hasAccess) {
+        planPill.textContent = `Trial · ${b.trialDaysLeft || 7}d left`;
         planPill.className = 'plan-pill trial-plan web-only-billing';
       } else {
-        planPill.textContent = 'Upgrade · $49/mo';
+        planPill.textContent = 'Start 7-Day Trial';
         planPill.className = 'plan-pill warn-plan web-only-billing';
       }
     }
 
     if (sidebarPlanBox && !isNativeApp && b) {
       const subText =
-        b.status === 'active' || b.status === 'trialing'
+        b.status === 'active'
           ? 'Solo Tradie ($49/mo AUD) · Active'
-          : b.isFreeSandbox
-            ? `${b.freeJobsLeft ?? 3} of ${b.freeJobsLimit ?? 3} free jobs left (no card)`
-            : 'Free sandbox complete — upgrade to continue';
+          : b.status === 'trialing' && b.hasAccess
+            ? `${b.trialDaysLeft || 7} day(s) left in 7-Day Free Trial`
+            : 'Add card to start 7-day free trial';
       sidebarPlanBox.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px">
-          <strong style="font-size:12px; color:var(--text)">${b.status === 'active' || b.status === 'trialing' ? 'Solo All-In' : 'Free Sandbox'}</strong>
-          <span style="font-size:10.5px; color:var(--accent); font-weight:800">${b.status === 'active' || b.status === 'trialing' ? 'ACTIVE' : b.isFreeSandbox ? `${b.freeJobsLeft ?? 3} LEFT` : '$49/MO'}</span>
+          <strong style="font-size:12px; color:var(--text)">${b.status === 'active' ? 'Solo All-In' : '7-Day Free Trial'}</strong>
+          <span style="font-size:10.5px; color:var(--accent); font-weight:800">${b.status === 'active' ? 'ACTIVE' : b.hasAccess ? `${b.trialDaysLeft || 7}d` : 'CARD'}</span>
         </div>
         <div style="font-size:11px; color:var(--text-muted); margin:4px 0 8px">${escapeHtml(subText)}</div>
         <button class="btn btn-primary btn-sm" type="button" id="sidebar-upgrade-btn" style="width:100%; justify-content:center">
-          ${b.status === 'active' || b.status === 'trialing' ? 'Manage Plan' : 'Upgrade ($49/mo)'}
+          ${b.hasAccess ? 'Manage Plan' : 'Start 7-Day Free Trial'}
         </button>
       `;
       $('sidebar-upgrade-btn')?.addEventListener('click', openBillingModal);
@@ -325,7 +388,7 @@ export function initSaasPlatform(ctx) {
   }
 
   // =========================================================================
-  // 3B. FULL-SCREEN CARD-REQUIRED 3-DAY FREE TRIAL PAYWALL GATE
+  // 3B. FULL-SCREEN CARD-REQUIRED 7-DAY FREE TRIAL PAYWALL GATE
   // =========================================================================
   let pwAuthMode = 'signup';
 
@@ -339,7 +402,7 @@ export function initSaasPlatform(ctx) {
     if (subBtn) {
       subBtn.textContent =
         mode === 'signup'
-          ? 'Start Free — First 3 Jobs Free'
+          ? 'Continue to Step 2 — Start 7-Day Trial ($0 Today)'
           : 'Sign In to AuraTradie';
     }
     const err = $('pw-auth-error');
@@ -397,14 +460,14 @@ export function initSaasPlatform(ctx) {
       renderAccountAndPlanBadges();
       if (currentBilling?.hasAccess) {
         await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);
-        if (pwAuthMode === 'signup') {
-          showToast('Account ready! Complete 3 quick fields and speak your first invoice.');
+        if (pwAuthMode === 'signup' && !currentUser.onboardingDone) {
+          showToast('Welcome! Complete 3 quick fields and speak your first invoice.');
           openOnboardingModal();
         } else {
           showToast(`Welcome back, ${currentUser.businessName || currentUser.email}!`);
         }
       } else {
-        showToast('Sign in complete — upgrade to continue using AuraTradie.');
+        showToast('Account created! Add your card to start your 7-day free trial ($0 today).');
       }
     } catch (err) {
       if (errBox) {
@@ -456,7 +519,7 @@ export function initSaasPlatform(ctx) {
       showToast(`⚠️ ${err.message}`);
       if (btnEl) {
         btnEl.disabled = false;
-        btnEl.textContent = btnEl.dataset.origLabel || 'Start 3-Day Free Trial';
+        btnEl.textContent = btnEl.dataset.origLabel || 'Start 7-Day Free Trial';
       }
     }
   }
@@ -532,16 +595,16 @@ export function initSaasPlatform(ctx) {
     if ($('pw-step2-kicker')) {
       $('pw-step2-kicker').textContent = isPaymentFailed
         ? 'PAYMENT FAILED'
-        : b?.sandboxExhausted
-          ? '3 FREE JOBS USED'
-          : 'UNLOCK UNLIMITED ACCESS';
+        : isReturning
+          ? 'SUBSCRIPTION REQUIRED'
+          : 'STEP 2 OF 2 · $0 DUE TODAY FOR 7 DAYS';
     }
     if ($('pw-step2-title')) {
       $('pw-step2-title').textContent = isPaymentFailed
         ? 'Update Your Card to Continue Using AuraTradie'
-        : b?.sandboxExhausted
-          ? 'Unlock Unlimited Jobs for $49/mo AUD'
-          : 'Solo Tradie — All-In ($49/mo AUD)';
+        : isReturning
+          ? 'Reactivate Your Solo Tradie Plan'
+          : 'Add Your Card to Unlock Your 7-Day Free Trial';
     }
 
     const grid = $('pw-plans-grid');
@@ -549,12 +612,14 @@ export function initSaasPlatform(ctx) {
       const plans = (b.plans || []).slice(0, 1);
       grid.innerHTML = plans
         .map((plan) => {
-          const cta = `Upgrade to Solo Tradie — $${plan.priceAud}/mo AUD`;
+          const cta = isReturning
+            ? `Subscribe to ${plan.name} — $${plan.priceAud}/mo AUD`
+            : 'Start 7-Day Free Trial ($0 Today)';
           return `
             <div class="plan-card hero">
               ${plan.badge ? `<div class="plan-badge">${escapeHtml(plan.badge)}</div>` : ''}
               <div class="plan-name">${escapeHtml(plan.name)}</div>
-              <div class="plan-price">$${plan.priceAud}<span> AUD/mo</span></div>
+              <div class="plan-price">$${plan.priceAud}<span> AUD/mo after 7 days</span></div>
               <div class="plan-tagline">${escapeHtml(plan.tagline)}</div>
               <ul class="plan-features">
                 ${(plan.features || []).map((f) => `<li>✓ ${escapeHtml(f)}</li>`).join('')}
@@ -661,7 +726,7 @@ export function initSaasPlatform(ctx) {
               </div>
               <div class="setup-check ${currentUser ? 'done' : ''}" data-setup-act="auth">
                 <span>${currentUser ? '✅' : '3️⃣'} Create Your Free AuraTradie Cloud Account</span>
-                <small>${currentUser ? escapeHtml(currentUser.email) : 'First 3 jobs free (no card) →'}</small>
+                <small>${currentUser ? escapeHtml(currentUser.email) : '7-day trial ($0 today) →'}</small>
               </div>
               <div class="setup-check ${hasIntegrations ? 'done' : ''}" data-setup-act="settings">
                 <span>${hasIntegrations ? '✅' : '4️⃣'} Connect Xero &amp; Gmail (Optional)</span>
@@ -787,7 +852,7 @@ export function initSaasPlatform(ctx) {
     const extra = $('auth-signup-fields');
     if (extra) extra.style.display = mode === 'signup' ? 'grid' : 'none';
     const submit = $('auth-submit-btn');
-    if (submit) submit.textContent = mode === 'signup' ? 'Start Free — First 3 Jobs Free' : 'Sign In to AuraTradie';
+    if (submit) submit.textContent = mode === 'signup' ? 'Continue to 7-Day Free Trial' : 'Sign In to AuraTradie';
     const err = $('auth-error');
     if (err) err.style.display = 'none';
   }
@@ -799,7 +864,7 @@ export function initSaasPlatform(ctx) {
       $('auth-signedin-view').style.display = 'grid';
       $('auth-user-email').textContent = currentUser.email;
       $('auth-user-biz').textContent = currentUser.businessName || 'Not set yet';
-      $('auth-user-plan').textContent = currentBilling?.planName || '3-Day Free Trial';
+      $('auth-user-plan').textContent = currentBilling?.planName || '7-Day Free Trial';
       const authCancelBtn = $('auth-cancel-plan-btn');
       if (authCancelBtn) {
         authCancelBtn.style.display =
@@ -988,7 +1053,7 @@ export function initSaasPlatform(ctx) {
       if (grid) {
         grid.innerHTML = (b.plans || []).slice(0, 1)
           .map((plan) => {
-            const isCurrent = (b.status === 'active' || b.status === 'trialing') && ['solo', 'pro', 'crew'].includes(b.plan);
+            const isCurrent = b.status === 'active' && ['solo', 'pro', 'crew'].includes(b.plan);
             return `
               <div class="plan-card hero">
                 ${plan.badge ? `<div class="plan-badge">${escapeHtml(plan.badge)}</div>` : ''}
@@ -999,7 +1064,7 @@ export function initSaasPlatform(ctx) {
                   ${(plan.features || []).map((f) => `<li>✓ ${escapeHtml(f)}</li>`).join('')}
                 </ul>
                 <button class="btn btn-primary" type="button" data-checkout-plan="${escapeHtml(plan.id)}" ${isCurrent ? 'disabled' : ''} style="width:100%; justify-content:center; margin-top:auto">
-                  ${isCurrent ? 'Active Plan' : `Upgrade to Solo Tradie — $${plan.priceAud}/mo AUD`}
+                  ${isCurrent ? 'Active Plan' : !b.hadTrial ? 'Start 7-Day Free Trial ($0 Today)' : `Subscribe — $${plan.priceAud}/mo AUD`}
                 </button>
               </div>`;
           })
@@ -1140,16 +1205,15 @@ export function initSaasPlatform(ctx) {
           refreshVault?.();
           refreshCalendar?.();
           refreshHomeDashboard();
-          showToast('Solo Tradie Plan unlocked! Welcome to AuraTradie.');
+          showToast('7-Day Free Trial unlocked! Welcome to AuraTradie.');
           if (currentUser && !currentUser.onboardingDone) openOnboardingModal();
         }
       })
-      .catch(() => {});
-  } else if (billingState === 'success') {
+      .catch(() => {});  } else if (billingState === 'success') {
     showToast('Subscription activated! Welcome to AuraTradie.');
     history.replaceState({}, '', '/');
   } else if (billingState === 'cancelled') {
-    showToast('Checkout cancelled — upgrade whenever you are ready.');
+    showToast('Checkout cancelled — add your card whenever you are ready to start your 7-day free trial.');
     history.replaceState({}, '', '/');
   }
 
