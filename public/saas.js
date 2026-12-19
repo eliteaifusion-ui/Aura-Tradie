@@ -1208,14 +1208,116 @@ export function initSaasPlatform(ctx) {
   }
 
   // =========================================================================
-  // 8. DIRECT REAR CAMERA CAPTURE BUTTONS (iOS / ANDROID)
+  // 8. DIRECT REAR CAMERA (MOBILE) + LIVE WEBCAM MODAL (LAPTOP / DESKTOP)
   // =========================================================================
+  let webcamStream = null;
+  let webcamTargetInput = null;
+  let webcamFallbackInput = null;
+
+  function isMobileDevice() {
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  }
+
+  function stopWebcamStream() {
+    if (webcamStream) {
+      try { webcamStream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+      webcamStream = null;
+    }
+    const video = $('webcam-video');
+    if (video) video.srcObject = null;
+  }
+
+  function closeWebcamModal() {
+    stopWebcamStream();
+    $('webcam-modal')?.classList.remove('open');
+  }
+
+  async function openWebcamCapture(targetInput, fallbackInput = null) {
+    webcamTargetInput = targetInput;
+    webcamFallbackInput = fallbackInput || targetInput;
+    const modal = $('webcam-modal');
+    const video = $('webcam-video');
+    const errBox = $('webcam-error');
+    const snapBtn = $('webcam-snap-btn');
+    if (!modal || !video || !navigator.mediaDevices?.getUserMedia) {
+      webcamFallbackInput?.click();
+      return;
+    }
+    stopWebcamStream();
+    if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
+    video.style.display = 'block';
+    if (snapBtn) snapBtn.disabled = true;
+    modal.classList.add('open');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false,
+      });
+      if (!modal.classList.contains('open')) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      webcamStream = stream;
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+      if (snapBtn) snapBtn.disabled = false;
+    } catch (err) {
+      video.style.display = 'none';
+      if (errBox) {
+        errBox.textContent = err?.name === 'NotAllowedError'
+          ? 'Camera permission was blocked. Allow camera access in your browser address bar, or tap Upload File Instead.'
+          : 'No webcam was found on this computer (or another app is using it). Tap Upload File Instead.';
+        errBox.style.display = 'block';
+      }
+    }
+  }
+
+  window.__openWebcamCapture = openWebcamCapture;
+
+  $('webcam-close')?.addEventListener('click', closeWebcamModal);
+  $('webcam-cancel')?.addEventListener('click', closeWebcamModal);
+  $('webcam-modal')?.addEventListener('click', (e) => {
+    if (e.target?.id === 'webcam-modal') closeWebcamModal();
+  });
+  $('webcam-upload-fallback')?.addEventListener('click', () => {
+    const inp = webcamFallbackInput;
+    closeWebcamModal();
+    inp?.click();
+  });
+  $('webcam-snap-btn')?.addEventListener('click', () => {
+    const video = $('webcam-video');
+    const canvas = $('webcam-canvas');
+    if (!video || !canvas || !webcamTargetInput || !video.videoWidth) return;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const file = new File([blob], `camera-${Date.now()}.jpg`, { type: 'image/jpeg' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      webcamTargetInput.files = dt.files;
+      webcamTargetInput.dispatchEvent(new Event('change', { bubbles: true }));
+      closeWebcamModal();
+      showToast('📸 Photo captured!');
+    }, 'image/jpeg', 0.92);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('webcam-modal')?.classList.contains('open')) closeWebcamModal();
+  });
+
   function wireCameraRelay(camBtnId, camInputId, targetFileInputId) {
     const btn = $(camBtnId);
     const camInput = $(camInputId);
     const targetInput = $(targetFileInputId);
     if (!btn || !camInput || !targetInput) return;
-    btn.addEventListener('click', () => camInput.click());
+    btn.addEventListener('click', () => {
+      if (isMobileDevice()) {
+        camInput.click();
+      } else {
+        openWebcamCapture(targetInput, targetInput);
+      }
+    });
     camInput.addEventListener('change', () => {
       if (!camInput.files?.length) return;
       const dt = new DataTransfer();

@@ -528,7 +528,14 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
   const dropzone = $('exp-dropzone');
   const fileInput = $('exp-file-input');
   const camInput = $('exp-cam-input');
-  $('btn-exp-cam')?.addEventListener('click', () => camInput?.click());
+  $('btn-exp-cam')?.addEventListener('click', () => {
+    const isMob = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    if (!isMob && window.__openWebcamCapture && fileInput) {
+      window.__openWebcamCapture(fileInput, fileInput);
+    } else {
+      camInput?.click();
+    }
+  });
   $('btn-exp-upload')?.addEventListener('click', () => fileInput?.click());
   camInput?.addEventListener('change', (e) => { addReceiptFiles(e.target.files); e.target.value = ''; });
   fileInput?.addEventListener('change', (e) => { addReceiptFiles(e.target.files); e.target.value = ''; });

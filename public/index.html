@@ -2320,6 +2320,33 @@
     </div>
   </div>
 
+  <!-- LIVE LAPTOP / DESKTOP WEBCAM CAPTURE MODAL -->
+  <div class="modal-backdrop" id="webcam-modal" role="dialog" aria-modal="true" aria-label="Take a Photo">
+    <div class="modal-dialog" style="width:min(640px, 95vw)">
+      <div class="modal-header">
+        <div>
+          <strong style="font-size:16px">📷 Take a Photo</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Hold up paperwork, a receipt, or site photo and tap <strong>Take Photo</strong>.</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" id="webcam-close">✕</button>
+      </div>
+      <div style="padding:16px; display:grid; gap:12px">
+        <div style="position:relative; background:#000; border:1px solid var(--border-strong); border-radius:12px; overflow:hidden; min-height:280px; display:grid; place-items:center">
+          <video id="webcam-video" autoplay playsinline muted style="width:100%; max-height:60vh; object-fit:contain; display:block"></video>
+          <div id="webcam-error" style="display:none; padding:22px; text-align:center; color:#fca5a5; font-size:13.5px; line-height:1.5"></div>
+        </div>
+        <canvas id="webcam-canvas" style="display:none"></canvas>
+        <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap">
+          <button class="btn btn-secondary btn-sm" type="button" id="webcam-upload-fallback">📁 Upload File Instead</button>
+          <div style="display:flex; gap:8px">
+            <button class="btn btn-ghost btn-sm" type="button" id="webcam-cancel">Cancel</button>
+            <button class="btn btn-primary" type="button" id="webcam-snap-btn">📸 Take Photo</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script type="module" src="/app.js"></script>
