@@ -41,66 +41,39 @@ export function initSaasPlatform(ctx) {
   // =========================================================================
   const LP_DEMOS = {
     voice: {
-      input: '🎤 <strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour + $110 kitchen mixer tap, make a folder called Sarah Norwood, and save the invoice inside."</strong>',
+      input: '<strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour plus a $110 kitchen mixer tap, then draft it in Xero."</strong>',
       steps: [
-        ['📁 Created Vault Folder: Sarah Norwood', '0.4 sec'],
-        ['🧾 Branded A4 PDF Invoice ($396.00 inc GST · PayID & BSB)', 'Ready'],
-        ['💚 1-Click Push to Xero Draft + 📧 Email via Gmail', 'Synced'],
-        ['🔐 Filed Permanently Inside Client Folder', 'Saved'],
+        ['Drafted Tax Invoice PDF ($396.00 inc GST · PayID &amp; BSB)', 'Ready'],
+        ['Pushed Draft Invoice Straight to Xero', 'Draft'],
+        ['Review-First Gmail Preview With PDF Attached', 'You approve'],
+        ['Saved Inside Client Folder in Your Vault', 'Filed'],
       ],
     },
     smsquote: {
-      input: '📋 <strong>Box 1: "Replace gas line" &nbsp;·&nbsp; Box 2: "Installing 2 toilets" &nbsp;·&nbsp; Target: $1,450 ex GST</strong>',
+      input: '<strong>Box 1: "Replace gas line" &nbsp;·&nbsp; Box 2: "Installing 2 toilets" &nbsp;·&nbsp; Target: $1,450 ex GST</strong>',
       steps: [
-        ['🔥 Built ONE Clean, Can\'t-Resist Quote With Every Box Itemized', 'Editable'],
-        ['💬 Generated 3 Ready-to-Paste SMS Quotes (Full · Fast · 48-Hr Nudge)', '1-tap copy'],
-        ['🧾 1-Click Convert Straight to Invoice With 10% AU GST', 'Zero retyping'],
-        ['🖨️ Branded A4 Quote PDF With Your Logo & Signature Line', 'Pro look'],
+        ['Built One Clean, Itemized Quote From Your Boxes', 'Editable'],
+        ['Generated 3 Ready-to-Paste SMS Quotes (Full · Fast · Follow-Up)', '1-tap copy'],
+        ['Convert Straight to Invoice With 10% AU GST', 'Zero retyping'],
+        ['Branded A4 Quote PDF With Signature Line', 'Ready'],
       ],
     },
     bas: {
-      input: '🧤 <strong>Snapped faded Bunnings receipt + BP fuel docket right off the ute dashboard.</strong>',
+      input: '<strong>Snapped faded Bunnings receipt + BP fuel docket right off the ute dashboard.</strong>',
       steps: [
-        ['📸 Auto-Extracted Supplier, ABN, Date, Total &amp; 10% GST', 'BAS 1B ready'],
-        ['🔐 Saved Receipt Photo Permanently Into Your Tax Vault Folder', 'Never fades'],
-        ['📊 Live Australian FY Quarter Totals (Q1–Q4 G11 &amp; GST Credits)', 'Real-time'],
-        ['⬇️ 1-Click Export Excel-Ready Accountant / BAS CSV', 'Tax time done'],
+        ['Extracted Supplier, ABN, Date, Total &amp; GST', 'Review first'],
+        ['Saved Receipt Photo Permanently in Your Vault', 'Never fades'],
+        ['Quarterly FY Totals (Q1–Q4 Purchases &amp; GST)', 'Real-time'],
+        ['1-Click Export Accountant-Ready Summary CSV', 'Tax time done'],
       ],
     },
     link: {
-      input: '🔗 <strong>Sent to customer via SMS/WhatsApp:</strong> <code>https://www.auratradie.com/apex-plumbing/request/sarah-x9k2a1</code>',
+      input: '<strong>Sent to homeowner via SMS:</strong> <code>auratradie.com/yourbiz/request/sarah-x9k2a1</code>',
       steps: [
-        ['📸 Customer Uploaded 4 Photos + Job Description', 'No 45-min drive'],
-        ['🤖 Private AI Review & Ballpark Price for Your Eyes First', 'Tradie approves'],
-        ['💰 1-Click Convert to Quote or Calendar Booking', 'Instant'],
-        ['🔐 Photos & Link Stay Saved Forever in Job Vault', 'Permanent'],
-      ],
-    },
-    paper: {
-      input: '📸 <strong>Snapped photo of crumpled Reece receipt + handwritten job card on ute dash.</strong>',
-      steps: [
-        ['✨ AI Deciphered Every Line Item, Qty & Cost', '100% clean'],
-        ['📄 Generated Spotless Branded A4 PDF Document', 'Downloadable'],
-        ['🧾 1-Click Turn Into Client Invoice with Markup + 10% GST', 'No missed parts'],
-        ['🔐 Filed Into Client Vault Folder', 'Saved'],
-      ],
-    },
-    gps: {
-      input: '🗺️ <strong>Live Van GPS Map + Multi-Crew Hourly Dispatch Board (6 AM – 7 PM).</strong>',
-      steps: [
-        ['📍 Live Blue Van Beacon + Real Drive Distance & ETA', '8.2 km · ~14 min'],
-        ['⚡ Smart Slot Finder: Matched Existing Norwood Run', 'Saves 35 min'],
-        ['🚀 1-Tap Google Maps, Apple Maps or Waze Turn-by-Turn', 'Hands-free'],
-        ['💬 Copied "On My Way" SMS With Live GPS ETA', '1 tap'],
-      ],
-    },
-    logo: {
-      input: '🎨 <strong>"Make me a bold gold lightning bolt inside a black shield for Apex Electrical" — or upload your existing logo.</strong>',
-      steps: [
-        ['✨ Custom Studio Business Logo Created From Your Exact Brief', '10 sec'],
-        ['🧾 Auto-Stamped on Every A4 Invoice PDF &amp; Quote', 'Branded'],
-        ['🔗 Shown on Your Customer Photo Links &amp; Variation Portals', 'Pro look'],
-        ['⬇️ Download High-Res PNG for Your Van &amp; Socials (or Tweak Anytime)', 'Yours forever'],
+        ['Customer Uploaded 4 Photos + Suburb Details', 'No 45-min drive'],
+        ['Private AI Review &amp; Ballpark Range for Your Eyes First', 'You approve'],
+        ['1-Click Convert to Quote or Calendar Booking', 'Instant'],
+        ['Photos &amp; Link Stay Saved Permanently in Vault', 'Saved'],
       ],
     },
   };
@@ -129,12 +102,62 @@ export function initSaasPlatform(ctx) {
     if ($('lp-roi-rate-val')) $('lp-roi-rate-val').textContent = `$${rate}/hr`;
     if ($('lp-roi-monthly')) $('lp-roi-monthly').textContent = `$${monthlyVal.toLocaleString('en-AU')}/mo`;
     if ($('lp-roi-sub')) {
-      $('lp-roi-sub').innerHTML = `That's <strong>${monthlyHrs} hours/month</strong> off the tools or away from family — vs <strong>$99/mo</strong> for AuraTradie Pro AI.`;
+      $('lp-roi-sub').innerHTML = `That's <strong>${monthlyHrs} hours/month</strong> off the tools — vs <strong>$49/mo</strong> all-in for AuraTradie.`;
     }
   }
   $('lp-roi-hrs')?.addEventListener('input', updateRoiCalc);
   $('lp-roi-rate')?.addEventListener('input', updateRoiCalc);
   updateRoiCalc();
+
+  // Auto-swap to real recorded 30-sec ute video when public/media/ute-demo.mp4 exists
+  const uteVideo = $('lp-ute-video');
+  const uteWalkthrough = $('lp-ute-walkthrough');
+  if (uteVideo) {
+    uteVideo.addEventListener('canplay', () => {
+      uteVideo.style.display = 'block';
+      if (uteWalkthrough) uteWalkthrough.style.display = 'none';
+    }, { once: true });
+    uteVideo.addEventListener('error', () => {
+      uteVideo.style.display = 'none';
+      if (uteWalkthrough) uteWalkthrough.style.display = 'grid';
+    }, { once: true });
+  }
+
+  // Hydrate real Australian business footer (ABN, support email, phone) from env vars
+  fetch('/api/public-config')
+    .then((r) => r.json())
+    .then((cfg) => {
+      if (!cfg?.ok) return;
+      const metaEl = $('lp-footer-bizmeta');
+      if (metaEl && cfg.businessAbn) {
+        metaEl.textContent = ` · ABN: ${cfg.businessAbn}`;
+      }
+      const supEl = $('lp-footer-support');
+      const crewMailEl = $('lp-crew-mailto');
+      if (cfg.supportEmail) {
+        if (supEl) {
+          supEl.href = `mailto:${cfg.supportEmail}`;
+          supEl.textContent = cfg.supportEmail;
+          supEl.style.display = 'inline';
+        }
+        if (crewMailEl) {
+          crewMailEl.href = `mailto:${cfg.supportEmail}?subject=${encodeURIComponent('AuraTradie Crew Pricing (3+ Vans)')}`;
+        }
+      } else if (crewMailEl) {
+        crewMailEl.addEventListener('click', (e) => {
+          e.preventDefault();
+          landingAuthRequested = true;
+          setPaywallAuthMode('signup');
+          renderPaywallGate();
+        });
+      }
+      const phEl = $('lp-footer-phone');
+      if (phEl && cfg.supportPhone) {
+        phEl.textContent = `SMS / Support: ${cfg.supportPhone}`;
+        phEl.style.display = 'inline';
+      }
+    })
+    .catch(() => {});
 
   document.querySelectorAll('[data-lp-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -163,6 +186,42 @@ export function initSaasPlatform(ctx) {
     deferredInstallPrompt = e;
     const btn = $('btn-install-pwa');
     if (btn) btn.style.display = 'inline-flex';
+    const a2hsBtn = $('a2hs-install-btn');
+    if (a2hsBtn) a2hsBtn.style.display = 'inline-flex';
+    renderA2hsBanner();
+  });
+
+  function renderA2hsBanner() {
+    const banner = $('a2hs-banner');
+    if (!banner || isNativeApp) return;
+    const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
+    let dismissed = false;
+    try { dismissed = localStorage.getItem('auratradie_a2hs_dismissed') === '1'; } catch { /* ignore */ }
+    if (isStandalone || dismissed) {
+      banner.style.display = 'none';
+      return;
+    }
+    const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    const stepsEl = $('a2hs-steps-text');
+    if (stepsEl) {
+      stepsEl.innerHTML = isIos
+        ? '1. Tap the <strong>Share</strong> icon in Safari → 2. Tap <strong>Add to Home Screen</strong> so it sits next to Messages &amp; Maps.'
+        : deferredInstallPrompt
+          ? 'Tap <strong>Add to Home Screen</strong> to pin AuraTradie next to Messages &amp; Maps like a native app.'
+          : '1. Tap the browser menu (⋮) → 2. Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.';
+    }
+    banner.style.display = 'flex';
+  }
+  renderA2hsBanner();
+
+  $('a2hs-dismiss-btn')?.addEventListener('click', () => {
+    try { localStorage.setItem('auratradie_a2hs_dismissed', '1'); } catch { /* ignore */ }
+    if ($('a2hs-banner')) $('a2hs-banner').style.display = 'none';
+  });
+  $('a2hs-install-btn')?.addEventListener('click', () => $('btn-install-pwa')?.click());
+  $('first-win-mic-btn')?.addEventListener('click', () => {
+    $('btn-agent-mic')?.click();
+    if ($('first-win-banner')) $('first-win-banner').style.display = 'none';
   });
 
   $('btn-install-pwa')?.addEventListener('click', async () => {
@@ -230,33 +289,33 @@ export function initSaasPlatform(ctx) {
 
     const b = currentBilling;
     if (planPill && !isNativeApp && b) {
-      if (b.status === 'active') {
-        planPill.textContent = `⚡ ${b.plan === 'crew' ? 'Crew' : b.plan === 'pro' ? 'Pro AI' : 'Solo'}`;
+      if (b.status === 'active' || b.status === 'trialing') {
+        planPill.textContent = 'Solo All-In';
         planPill.className = 'plan-pill active-plan web-only-billing';
-      } else if (b.status === 'trialing' && b.hasAccess) {
-        planPill.textContent = `⚡ Trial · ${b.trialDaysLeft || 3}d left`;
+      } else if (b.isFreeSandbox) {
+        planPill.textContent = `Free · ${b.freeJobsLeft ?? 3} job${(b.freeJobsLeft ?? 3) === 1 ? '' : 's'} left`;
         planPill.className = 'plan-pill trial-plan web-only-billing';
       } else {
-        planPill.textContent = '🔒 Start 3-Day Trial';
+        planPill.textContent = 'Upgrade · $49/mo';
         planPill.className = 'plan-pill warn-plan web-only-billing';
       }
     }
 
     if (sidebarPlanBox && !isNativeApp && b) {
       const subText =
-        b.status === 'active'
-          ? `${b.planName} · Active`
-          : b.status === 'trialing' && b.hasAccess
-            ? `${b.trialDaysLeft || 3} day(s) left in 3-Day Free Trial`
-            : 'Add card to start 3-day free trial';
+        b.status === 'active' || b.status === 'trialing'
+          ? 'Solo Tradie ($49/mo AUD) · Active'
+          : b.isFreeSandbox
+            ? `${b.freeJobsLeft ?? 3} of ${b.freeJobsLimit ?? 3} free jobs left (no card)`
+            : 'Free sandbox complete — upgrade to continue';
       sidebarPlanBox.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px">
-          <strong style="font-size:12px; color:var(--text)">${b.status === 'active' ? '💎 Active Plan' : '⚡ 3-Day Trial'}</strong>
-          <span style="font-size:10.5px; color:var(--accent); font-weight:800">${b.status === 'active' ? b.plan.toUpperCase() : b.hasAccess ? `${b.trialDaysLeft || 3}d` : 'CARD'}</span>
+          <strong style="font-size:12px; color:var(--text)">${b.status === 'active' || b.status === 'trialing' ? 'Solo All-In' : 'Free Sandbox'}</strong>
+          <span style="font-size:10.5px; color:var(--accent); font-weight:800">${b.status === 'active' || b.status === 'trialing' ? 'ACTIVE' : b.isFreeSandbox ? `${b.freeJobsLeft ?? 3} LEFT` : '$49/MO'}</span>
         </div>
         <div style="font-size:11px; color:var(--text-muted); margin:4px 0 8px">${escapeHtml(subText)}</div>
         <button class="btn btn-primary btn-sm" type="button" id="sidebar-upgrade-btn" style="width:100%; justify-content:center">
-          ${b.hasAccess ? 'Manage Plan' : '⚡ Start 3-Day Free Trial'}
+          ${b.status === 'active' || b.status === 'trialing' ? 'Manage Plan' : 'Upgrade ($49/mo)'}
         </button>
       `;
       $('sidebar-upgrade-btn')?.addEventListener('click', openBillingModal);
@@ -280,8 +339,8 @@ export function initSaasPlatform(ctx) {
     if (subBtn) {
       subBtn.textContent =
         mode === 'signup'
-          ? '⚡ Continue to Step 2 — Choose Plan ($0 Today)'
-          : '🔓 Sign In to AuraTradie';
+          ? 'Start Free — First 3 Jobs Free'
+          : 'Sign In to AuraTradie';
     }
     const err = $('pw-auth-error');
     if (err) err.style.display = 'none';
@@ -338,9 +397,14 @@ export function initSaasPlatform(ctx) {
       renderAccountAndPlanBadges();
       if (currentBilling?.hasAccess) {
         await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);
-        showToast(`✅ Welcome back, ${currentUser.businessName || currentUser.email}!`);
+        if (pwAuthMode === 'signup') {
+          showToast('Account ready! Complete 3 quick fields and speak your first invoice.');
+          openOnboardingModal();
+        } else {
+          showToast(`Welcome back, ${currentUser.businessName || currentUser.email}!`);
+        }
       } else {
-        showToast('✅ Account created! Pick your plan to start your 3-day free trial ($0 today).');
+        showToast('Sign in complete — upgrade to continue using AuraTradie.');
       }
     } catch (err) {
       if (errBox) {
@@ -467,37 +531,35 @@ export function initSaasPlatform(ctx) {
 
     if ($('pw-step2-kicker')) {
       $('pw-step2-kicker').textContent = isPaymentFailed
-        ? '⚠️ PAYMENT FAILED'
-        : isReturning
-          ? 'SUBSCRIPTION REQUIRED'
-          : 'STEP 2 OF 2 · $0 DUE TODAY FOR 3 DAYS';
+        ? 'PAYMENT FAILED'
+        : b?.sandboxExhausted
+          ? '3 FREE JOBS USED'
+          : 'UNLOCK UNLIMITED ACCESS';
     }
     if ($('pw-step2-title')) {
       $('pw-step2-title').textContent = isPaymentFailed
         ? 'Update Your Card to Continue Using AuraTradie'
-        : isReturning
-          ? 'Reactivate Your AuraTradie Plan'
-          : 'Add Your Card to Unlock Your 3-Day Free Trial';
+        : b?.sandboxExhausted
+          ? 'Unlock Unlimited Jobs for $49/mo AUD'
+          : 'Solo Tradie — All-In ($49/mo AUD)';
     }
 
     const grid = $('pw-plans-grid');
     if (grid && !isNativeApp) {
-      grid.innerHTML = (b.plans || [])
+      const plans = (b.plans || []).slice(0, 1);
+      grid.innerHTML = plans
         .map((plan) => {
-          const isHero = plan.id === 'pro';
-          const cta = isReturning
-            ? `Subscribe to ${plan.name} — $${plan.priceAud}/mo`
-            : `⚡ Start 3-Day Free Trial ($0 Today)`;
+          const cta = `Upgrade to Solo Tradie — $${plan.priceAud}/mo AUD`;
           return `
-            <div class="plan-card ${isHero ? 'hero' : ''}">
+            <div class="plan-card hero">
               ${plan.badge ? `<div class="plan-badge">${escapeHtml(plan.badge)}</div>` : ''}
               <div class="plan-name">${escapeHtml(plan.name)}</div>
-              <div class="plan-price">$${plan.priceAud}<span> AUD/mo after 3 days</span></div>
+              <div class="plan-price">$${plan.priceAud}<span> AUD/mo</span></div>
               <div class="plan-tagline">${escapeHtml(plan.tagline)}</div>
               <ul class="plan-features">
-                ${(plan.features || []).map((f) => `<li>✅ ${escapeHtml(f)}</li>`).join('')}
+                ${(plan.features || []).map((f) => `<li>✓ ${escapeHtml(f)}</li>`).join('')}
               </ul>
-              <button class="btn ${isHero ? 'btn-primary' : 'btn-secondary'}" type="button" data-pw-plan="${escapeHtml(plan.id)}" style="width:100%; justify-content:center; margin-top:auto">
+              <button class="btn btn-primary" type="button" data-pw-plan="${escapeHtml(plan.id)}" style="width:100%; justify-content:center; margin-top:auto">
                 ${escapeHtml(cta)}
               </button>
             </div>`;
@@ -599,7 +661,7 @@ export function initSaasPlatform(ctx) {
               </div>
               <div class="setup-check ${currentUser ? 'done' : ''}" data-setup-act="auth">
                 <span>${currentUser ? '✅' : '3️⃣'} Create Your Free AuraTradie Cloud Account</span>
-                <small>${currentUser ? escapeHtml(currentUser.email) : '3-day trial ($0 today) →'}</small>
+                <small>${currentUser ? escapeHtml(currentUser.email) : 'First 3 jobs free (no card) →'}</small>
               </div>
               <div class="setup-check ${hasIntegrations ? 'done' : ''}" data-setup-act="settings">
                 <span>${hasIntegrations ? '✅' : '4️⃣'} Connect Xero &amp; Gmail (Optional)</span>
@@ -725,7 +787,7 @@ export function initSaasPlatform(ctx) {
     const extra = $('auth-signup-fields');
     if (extra) extra.style.display = mode === 'signup' ? 'grid' : 'none';
     const submit = $('auth-submit-btn');
-    if (submit) submit.textContent = mode === 'signup' ? '⚡ Continue to 3-Day Free Trial' : '🔓 Sign In to AuraTradie';
+    if (submit) submit.textContent = mode === 'signup' ? 'Start Free — First 3 Jobs Free' : 'Sign In to AuraTradie';
     const err = $('auth-error');
     if (err) err.style.display = 'none';
   }
@@ -793,9 +855,9 @@ export function initSaasPlatform(ctx) {
       showToast(
         authMode === 'signup'
           ? currentBilling?.hasAccess
-            ? '🎉 Welcome to AuraTradie! Your 3-day free trial is live.'
-            : '✅ Account created! Add your card to start your 3-day free trial ($0 today).'
-          : `✅ Signed in as ${currentUser.email}`
+            ? 'Welcome! Complete 3 quick fields and speak your first invoice.'
+            : 'Account created! Upgrade whenever you are ready.'
+          : `Signed in as ${currentUser.email}`
       );
       if (authMode === 'signup' && currentBilling?.hasAccess && !currentUser.onboardingDone) {
         openOnboardingModal();
@@ -830,21 +892,17 @@ export function initSaasPlatform(ctx) {
   });
 
   // =========================================================================
-  // 6. 60-SECOND ONBOARDING WIZARD
+  // 6. 3-FIELD INSTANT ONBOARDING -> JUMP STRAIGHT TO FIRST VOICE INVOICE
   // =========================================================================
   const onboardModal = $('onboarding-modal');
 
   function openOnboardingModal() {
     const p = getProfile();
     if ($('ob-biz')) $('ob-biz').value = p.businessName || currentUser?.businessName || '';
-    if ($('ob-trade')) $('ob-trade').value = p.tradeType || currentUser?.tradeType || 'Plumbing & Gas';
-    if ($('ob-phone')) $('ob-phone').value = p.phone || currentUser?.phone || '';
-    if ($('ob-bsb')) $('ob-bsb').value = p.bankBsb || '';
-    if ($('ob-acc')) $('ob-acc').value = p.bankAccountNumber || '';
-    if ($('ob-payid')) $('ob-payid').value = p.payId || '';
+    if ($('ob-abn-payid')) $('ob-abn-payid').value = p.payId || p.license || '';
     if ($('ob-hourly')) $('ob-hourly').value = p.hourlyRate ?? 125;
-    if ($('ob-callout')) $('ob-callout').value = p.calloutFee ?? 95;
     onboardModal?.classList.add('open');
+    setTimeout(() => $('ob-biz')?.focus(), 60);
   }
 
   $('ob-close')?.addEventListener('click', () => onboardModal?.classList.remove('open'));
@@ -855,15 +913,17 @@ export function initSaasPlatform(ctx) {
       $('ob-biz')?.focus();
       return;
     }
+    const abnOrPayId = $('ob-abn-payid')?.value.trim() || '';
+    const digitsOnly = abnOrPayId.replace(/\D/g, '');
+    const isAbn = /^abn/i.test(abnOrPayId) || digitsOnly.length === 11;
     const patch = {
       businessName: biz,
-      tradeType: $('ob-trade')?.value || 'Plumbing & Gas',
-      phone: $('ob-phone')?.value.trim() || '',
-      bankBsb: $('ob-bsb')?.value.trim() || '',
-      bankAccountNumber: $('ob-acc')?.value.trim() || '',
-      payId: $('ob-payid')?.value.trim() || '',
       hourlyRate: Number($('ob-hourly')?.value) || 125,
-      calloutFee: Number($('ob-callout')?.value) || 95,
+      ...(abnOrPayId
+        ? isAbn
+          ? { license: abnOrPayId, payId: getProfile().payId || abnOrPayId }
+          : { payId: abnOrPayId }
+        : {}),
     };
     applyProfilePatch(patch);
     try {
@@ -879,7 +939,12 @@ export function initSaasPlatform(ctx) {
     onboardModal?.classList.remove('open');
     renderAccountAndPlanBadges();
     await refreshHomeDashboard();
-    showToast(`🚀 ${biz} is live! Your branded links, invoices & AI assistant are ready.`);
+    // Force one instant win: drop straight into Voice-to-Invoice with the first-win prompt!
+    switchTab('agent');
+    const fwBanner = $('first-win-banner');
+    if (fwBanner) fwBanner.style.display = 'flex';
+    $('btn-agent-mic')?.focus();
+    showToast(`${biz} is ready! Tap Speak to create your first invoice.`);
   });
 
   // =========================================================================
@@ -912,7 +977,7 @@ export function initSaasPlatform(ctx) {
           statusBanner.innerHTML = `<strong style="color:#fde68a">✅ Subscription Cancelled — You will NOT be charged again.</strong> You keep full access until <strong>${escapeHtml(endDate)}</strong>.`;
         } else {
           statusBanner.innerHTML = b.stripeConfigured
-            ? `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · Web checkout secured by Stripe (AUD, cancel anytime with 1 click) · 🎟️ Promo codes accepted at Stripe Checkout.`
+            ? `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · Web checkout secured by Stripe (AUD, cancel anytime in 1 click).`
             : `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · <span style="color:#fde68a">Online billing is temporarily unavailable — please try again shortly.</span>`;
         }
       }
@@ -921,21 +986,20 @@ export function initSaasPlatform(ctx) {
       if (resumeBtn) resumeBtn.style.display = b.canCancel && b.cancelAtPeriodEnd ? 'inline-flex' : 'none';
 
       if (grid) {
-        grid.innerHTML = (b.plans || [])
+        grid.innerHTML = (b.plans || []).slice(0, 1)
           .map((plan) => {
-            const isCurrent = b.plan === plan.id && b.status === 'active';
-            const isHero = plan.id === 'pro';
+            const isCurrent = (b.status === 'active' || b.status === 'trialing') && ['solo', 'pro', 'crew'].includes(b.plan);
             return `
-              <div class="plan-card ${isHero ? 'hero' : ''}">
+              <div class="plan-card hero">
                 ${plan.badge ? `<div class="plan-badge">${escapeHtml(plan.badge)}</div>` : ''}
                 <div class="plan-name">${escapeHtml(plan.name)}</div>
                 <div class="plan-price">$${plan.priceAud}<span> AUD/mo</span></div>
                 <div class="plan-tagline">${escapeHtml(plan.tagline)}</div>
                 <ul class="plan-features">
-                  ${(plan.features || []).map((f) => `<li>✅ ${escapeHtml(f)}</li>`).join('')}
+                  ${(plan.features || []).map((f) => `<li>✓ ${escapeHtml(f)}</li>`).join('')}
                 </ul>
-                <button class="btn ${isHero ? 'btn-primary' : 'btn-secondary'}" type="button" data-checkout-plan="${escapeHtml(plan.id)}" ${isCurrent ? 'disabled' : ''} style="width:100%; justify-content:center; margin-top:auto">
-                  ${isCurrent ? '✅ Current Plan' : !b.hadTrial ? `⚡ Start 3-Day Free Trial ($0 Today)` : `Start ${escapeHtml(plan.name)} — $${plan.priceAud}/mo`}
+                <button class="btn btn-primary" type="button" data-checkout-plan="${escapeHtml(plan.id)}" ${isCurrent ? 'disabled' : ''} style="width:100%; justify-content:center; margin-top:auto">
+                  ${isCurrent ? 'Active Plan' : `Upgrade to Solo Tradie — $${plan.priceAud}/mo AUD`}
                 </button>
               </div>`;
           })
@@ -1076,16 +1140,16 @@ export function initSaasPlatform(ctx) {
           refreshVault?.();
           refreshCalendar?.();
           refreshHomeDashboard();
-          showToast('🎉 3-Day Free Trial unlocked! Welcome to AuraTradie.');
+          showToast('Solo Tradie Plan unlocked! Welcome to AuraTradie.');
           if (currentUser && !currentUser.onboardingDone) openOnboardingModal();
         }
       })
       .catch(() => {});
   } else if (billingState === 'success') {
-    showToast('🎉 Subscription activated! Welcome to AuraTradie Pro.');
+    showToast('Subscription activated! Welcome to AuraTradie.');
     history.replaceState({}, '', '/');
   } else if (billingState === 'cancelled') {
-    showToast('Checkout cancelled — add your card whenever you are ready to start your 3-day free trial.');
+    showToast('Checkout cancelled — upgrade whenever you are ready.');
     history.replaceState({}, '', '/');
   }
 

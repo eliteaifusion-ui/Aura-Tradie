@@ -24,22 +24,24 @@
     <header class="lp-nav">
       <div class="lp-container lp-nav-inner">
         <div class="brand" style="padding:0">
-          <div class="brand-mark">⚡</div>
+          <div class="brand-mark" aria-hidden="true">
+            <svg class="lp-ico" viewBox="0 0 24 24" style="width:18px;height:18px;stroke:#11161c"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          </div>
           <div>
             <div class="brand-name" style="font-size:18px">AuraTradie</div>
             <div class="brand-sub">auratradie.com</div>
           </div>
         </div>
         <nav class="lp-links" aria-label="Landing Navigation">
-          <a href="#lp-how">How It Works</a>
-          <a href="#lp-features">Features</a>
-          <a href="#lp-compare">Why Switch</a>
+          <a href="#lp-demo">30-Sec Demo</a>
+          <a href="#lp-proof">Real Outputs</a>
+          <a href="#lp-features">Core 4</a>
+          <a href="#lp-compare">Compare</a>
           <a href="#lp-pricing">Pricing</a>
-          <a href="#lp-faq">FAQ</a>
         </nav>
         <div class="lp-nav-ctas">
           <button class="btn btn-secondary btn-sm" type="button" data-lp-action="login">Sign In</button>
-          <button class="btn btn-primary btn-sm" type="button" data-lp-action="signup">⚡ 3-Day Free Trial</button>
+          <button class="btn btn-primary btn-sm" type="button" data-lp-action="signup">Try 3 Jobs Free</button>
         </div>
       </div>
     </header>
@@ -47,20 +49,20 @@
     <!-- HERO -->
     <section class="lp-container lp-hero">
       <div>
-        <div class="lp-eyebrow">🇦🇺 Built for Australian Tradies · Plumbers · Sparkies · Builders · HVAC</div>
-        <h1>Finish Every Quote, Invoice &amp; Job in <span>15 Seconds</span> — From Your Ute.</h1>
+        <div class="lp-eyebrow">Built for Solo Australian Tradies</div>
+        <h1>Speak a Job From Your Ute. Send the <span>Invoice in 15 Seconds</span>.</h1>
         <p class="lp-hero-sub">
-          Stop wasting 2 hours every night typing invoices, sorting crumpled receipts, and driving 45 minutes to quote tiny jobs. Talk into AuraTradie — AI writes the PDF invoice, pushes it to Xero, emails it from your Gmail, maps your day on live GPS, and files everything permanently in your Job Vault.
+          Built for solo plumbers, sparkies, chippies, and HVAC operators. Talk into your phone to build branded PDF invoices, SMS quotes, Xero drafts, and receipt summaries—no night-time typing.
         </p>
         <div class="lp-hero-actions">
-          <button class="lp-cta-primary" type="button" data-lp-action="signup">⚡ Start 3-Day Free Trial — $0 Due Today</button>
-          <a class="lp-cta-secondary" href="#lp-roi">See What Admin Costs You ↓</a>
+          <button class="lp-cta-primary" type="button" data-lp-action="signup">Try 3 Jobs Free — No Card</button>
+          <a class="lp-cta-secondary" href="#lp-demo">Watch 30-Sec Flow</a>
         </div>
         <div class="lp-trust-row">
-          <span>✅ $0 charged for 3 full days</span>
-          <span>✅ 1-click Cancel anytime</span>
-          <span>✅ Xero &amp; Gmail Sync</span>
-          <span>✅ AU 10% GST · BSB · PayID</span>
+          <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> No credit card required</span>
+          <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> $49/mo flat after 3 jobs</span>
+          <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Xero Drafts &amp; Gmail Review</span>
+          <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> AU 10% GST · BSB · PayID</span>
         </div>
       </div>
 
@@ -68,26 +70,264 @@
       <div class="lp-demo-card">
         <div class="lp-demo-bar">
           <div class="lp-demo-dots"><i></i><i></i><i></i></div>
-          <span>Live Product Preview — Tap a Workflow</span>
+          <span>Interactive Preview — Core 4</span>
         </div>
         <div class="lp-demo-tabs" id="lp-demo-tabs">
-          <button class="lp-demo-tab active" type="button" data-demo="voice">🤖 Voice Invoice</button>
-          <button class="lp-demo-tab" type="button" data-demo="smsquote">💬 SMS Quote</button>
-          <button class="lp-demo-tab" type="button" data-demo="bas">🧤 Receipt &amp; BAS</button>
-          <button class="lp-demo-tab" type="button" data-demo="link">🔗 Customer Link</button>
-          <button class="lp-demo-tab" type="button" data-demo="gps">🗺️ Live GPS Map</button>
-          <button class="lp-demo-tab" type="button" data-demo="logo">🎨 Custom Logo</button>
+          <button class="lp-demo-tab active" type="button" data-demo="voice">Voice Invoice</button>
+          <button class="lp-demo-tab" type="button" data-demo="smsquote">SMS Quote</button>
+          <button class="lp-demo-tab" type="button" data-demo="bas">Receipt Summary</button>
+          <button class="lp-demo-tab" type="button" data-demo="link">Photo Link</button>
         </div>
         <div class="lp-voice-bubble" id="lp-demo-input">
-          🎤 <strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour + $110 kitchen mixer tap, make a folder called Sarah Norwood, and save the invoice inside."</strong>
+          <strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour plus a $110 kitchen mixer tap, then draft it in Xero."</strong>
         </div>
         <div class="lp-demo-results" id="lp-demo-results">
-          <div class="lp-demo-step"><strong>📁 Created Vault Folder: Sarah Norwood</strong><span>0.4 sec</span></div>
-          <div class="lp-demo-step"><strong>🧾 Branded A4 PDF Invoice ($396.00 inc GST · PayID &amp; BSB)</strong><span>Ready</span></div>
-          <div class="lp-demo-step"><strong>💚 1-Click Push to Xero Draft + 📧 Email via Gmail</strong><span>Synced</span></div>
-          <div class="lp-demo-step"><strong>🔐 Filed Permanently Inside Client Folder</strong><span>Saved</span></div>
+          <div class="lp-demo-step"><strong>Drafted Tax Invoice PDF ($396.00 inc GST · PayID &amp; BSB)</strong><span>Ready</span></div>
+          <div class="lp-demo-step"><strong>Pushed Draft Invoice Straight to Xero</strong><span>Draft</span></div>
+          <div class="lp-demo-step"><strong>Review-First Gmail Preview With PDF Attached</strong><span>You approve</span></div>
+          <div class="lp-demo-step"><strong>Saved Inside Client Folder in Your Vault</strong><span>Filed</span></div>
         </div>
-        <button class="btn btn-primary" type="button" data-lp-action="signup" style="width:100%; justify-content:center">Try This On Your Next Job — $0 Today →</button>
+        <button class="btn btn-primary" type="button" data-lp-action="signup" style="width:100%; justify-content:center; white-space:nowrap">Try Your First 3 Jobs Free</button>
+      </div>
+    </section>
+
+    <!-- RAW 30-SECOND UTE DEMO -->
+    <section id="lp-demo" class="lp-demo-band">
+      <div class="lp-container">
+        <div class="lp-sec-head" style="margin-bottom:22px">
+          <div class="lp-eyebrow">30-Second Ute Workflow</div>
+          <h2>Real Job. Real Voice Note. Done Before You Start the Engine.</h2>
+        </div>
+        <div class="lp-video-shell">
+          <video id="lp-ute-video" src="/media/ute-demo.mp4" controls playsinline preload="metadata" style="display:none"></video>
+          <div class="lp-ute-walkthrough" id="lp-ute-walkthrough">
+            <div class="lp-ute-step">
+              <div class="ut-time">0:00 – 0:08</div>
+              <strong>1. Tap Mic in the Driver's Seat</strong>
+              <p>"Invoice Sarah, 14 King St Norwood, 2 hrs labour plus $110 mixer tap." Live words appear as you speak.</p>
+            </div>
+            <div class="lp-ute-step">
+              <div class="ut-time">0:08 – 0:15</div>
+              <strong>2. Review Big Thumb-Friendly Fields</strong>
+              <p>Check suburb, dollar lines, and 10% GST total in large tap-to-edit boxes—fix any road-noise typo in 1 tap.</p>
+            </div>
+            <div class="lp-ute-step">
+              <div class="ut-time">0:15 – 0:23</div>
+              <strong>3. Download Branded A4 Tax Invoice</strong>
+              <p>Generates a clean PDF with your ABN, BSB, PayID, and 10% AU GST ready to send to the homeowner.</p>
+            </div>
+            <div class="lp-ute-step">
+              <div class="ut-time">0:23 – 0:30</div>
+              <strong>4. Push Draft to Xero &amp; Send Preview</strong>
+              <p>Xero always lands as a Draft and Gmail opens a review-first preview—you stay 100% in control.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- REAL CUSTOMER-FACING OUTPUTS (LIGHT MODE PROOF) -->
+    <section id="lp-proof" class="lp-section">
+      <div class="lp-container">
+        <div class="lp-sec-head">
+          <div class="lp-eyebrow">What Your Customers Actually See</div>
+          <h2>Clean, Professional Outputs That Build Trust on Every Job</h2>
+          <p>No dark software screenshots—here is the actual white A4 tax invoice PDF and the mobile link a homeowner opens.</p>
+        </div>
+
+        <div class="lp-proof-grid">
+          <div class="lp-proof-col">
+            <div class="lp-proof-label"><svg class="lp-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Branded A4 Tax Invoice PDF</div>
+            <div class="lp-paper-invoice">
+              <div class="lp-inv-head">
+                <div>
+                  <div class="lp-inv-biz">Your Trade Business Pty Ltd</div>
+                  <div class="lp-inv-meta">Plumbing &amp; Gas · ABN: XX XXX XXX XXX · Lic #123456 · 04XX XXX XXX</div>
+                </div>
+                <div class="lp-inv-badge">
+                  <div class="t">TAX INVOICE</div>
+                  <div class="n">INV-1042</div>
+                  <div class="due">Due in 7 days</div>
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:11.5px; margin-bottom:8px">
+                <div><strong style="color:#64748b; font-size:10px; text-transform:uppercase; display:block">Bill To</strong>Sarah Mitchell<br/>14 King St, Norwood SA 5067</div>
+                <div style="text-align:right"><strong style="color:#64748b; font-size:10px; text-transform:uppercase; display:block">Work Completed</strong>Replaced leaking kitchen mixer tap, tested pressure &amp; cleaned site.</div>
+              </div>
+              <table class="lp-inv-tbl">
+                <thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Unit</th><th class="r">Amount</th></tr></thead>
+                <tbody>
+                  <tr><td>Labour — plumbing repair &amp; testing</td><td class="r">2</td><td class="r">$125.00</td><td class="r">$250.00</td></tr>
+                  <tr><td>Kitchen mixer tap &amp; braided hoses</td><td class="r">1</td><td class="r">$110.00</td><td class="r">$110.00</td></tr>
+                </tbody>
+              </table>
+              <div class="lp-inv-foot">
+                <div class="lp-inv-paybox">
+                  <strong>Pay via Bank Transfer or PayID</strong>
+                  BSB: 062-000 · Acc: 1234 5678<br/>
+                  PayID: 04XX XXX XXX (Ref: INV-1042)
+                </div>
+                <div class="lp-inv-totals">
+                  <div><span>Subtotal</span><strong>$360.00</strong></div>
+                  <div><span>GST (10%)</span><strong>$36.00</strong></div>
+                  <div class="grand"><span>Total Due (AUD)</span><span>$396.00</span></div>
+                </div>
+              </div>
+              <div class="lp-inv-powered">Powered by AuraTradie (auratradie.com) — Quotes, job photos &amp; invoices in 15 seconds</div>
+            </div>
+          </div>
+
+          <div class="lp-proof-col">
+            <div class="lp-proof-label"><svg class="lp-ico" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> Homeowner Mobile Photo Link</div>
+            <div class="lp-phone-frame">
+              <div class="lp-phone-screen">
+                <div class="lp-phone-head">
+                  <strong>Your Trade Business</strong>
+                  <span>Send job photos for a fast quote</span>
+                </div>
+                <div class="lp-ph-field">Your Name</div>
+                <div class="lp-ph-field">Mobile Number</div>
+                <div class="lp-ph-field">Suburb / Street Address</div>
+                <div class="lp-ph-field" style="min-height:46px">What needs fixing? (e.g. dripping tap under sink)</div>
+                <div class="lp-ph-cam">Tap to Take or Upload Job Photos</div>
+                <div class="lp-ph-btn">Send Photos to Tradie</div>
+                <div class="lp-ph-foot">Powered by AuraTradie · Your details go straight to your tradie</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CORE 4 FEATURES -->
+    <section id="lp-features" class="lp-section">
+      <div class="lp-container">
+        <div class="lp-sec-head">
+          <div class="lp-eyebrow">Zero Bloated Menus</div>
+          <h2>The Core 4 Tools That Actually Save Hours Every Week</h2>
+          <p>Built strictly for solo Australian operators on a phone screen—no corporate dispatch clutter.</p>
+        </div>
+        <div class="lp-core4-grid">
+          <div class="lp-feat-card">
+            <div class="lp-feat-ico"><svg class="lp-ico-lg" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></div>
+            <h3>Voice-to-Invoice + Xero Drafts</h3>
+            <p>Speak the job once from your ute. AuraTradie drafts the itemized A4 PDF invoice with 10% AU GST, BSB &amp; PayID, pushes a <strong>Draft</strong> straight to Xero, and opens a review-first Gmail preview before anything sends.</p>
+          </div>
+          <div class="lp-feat-card">
+            <div class="lp-feat-ico"><svg class="lp-ico-lg" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></div>
+            <h3>Customer Photo Links</h3>
+            <p>Stop driving 45 minutes to quote small jobs. Text a unique link with your business name—homeowners upload photos and suburb details straight to your screen for review first.</p>
+          </div>
+          <div class="lp-feat-card">
+            <div class="lp-feat-ico"><svg class="lp-ico-lg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+            <h3>SMS-First Quotes</h3>
+            <p>Type one quick job per box and get a clean itemized quote plus 3 ready-to-copy SMS texts (Full, Fast, and 48-Hr Follow-Up) with 1-tap Open in Messages and PDF export.</p>
+          </div>
+          <div class="lp-feat-card">
+            <div class="lp-feat-ico"><svg class="lp-ico-lg" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></div>
+            <h3>Glovebox Receipt &amp; GST Summary</h3>
+            <p>Snap Bunnings, Reece, and fuel dockets before thermal ink fades. Extracts supplier, ABN, total, and GST for an accountant-ready CSV summary so tax time takes minutes—not a weekend.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SIDE-BY-SIDE COMPARISON (DESKTOP TABLE + MOBILE CARDS) -->
+    <section id="lp-compare" class="lp-section">
+      <div class="lp-container">
+        <div class="lp-sec-head">
+          <div class="lp-eyebrow">Why Solo Tradies Switch</div>
+          <h2>Paper, Xero-Only &amp; Legacy Apps vs. AuraTradie</h2>
+        </div>
+
+        <div class="lp-compare-wrap">
+          <table class="lp-compare-table">
+            <thead>
+              <tr>
+                <th>Daily Job Admin</th>
+                <th>Paper / Xero-Only</th>
+                <th>Legacy Tradie Apps</th>
+                <th class="hl">AuraTradie ($49/mo)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Voice-to-Invoice + PDF</td>
+                <td>Manual typing at night</td>
+                <td>Manual line items (add-on AI)</td>
+                <td class="hl">Included — 15 seconds</td>
+              </tr>
+              <tr>
+                <td>SMS-First Quotes</td>
+                <td>Typing rough texts</td>
+                <td>Email PDF only</td>
+                <td class="hl">3 ready-to-paste texts</td>
+              </tr>
+              <tr>
+                <td>Customer Photo Link</td>
+                <td>Endless WhatsApp threads</td>
+                <td>Clunky web forms</td>
+                <td class="hl">Unique link per job</td>
+              </tr>
+              <tr>
+                <td>Receipt &amp; GST Summary CSV</td>
+                <td>Faded dockets in glovebox</td>
+                <td>Separate paid app</td>
+                <td class="hl">Snap, save &amp; CSV export</td>
+              </tr>
+              <tr>
+                <td>Setup &amp; Learning Curve</td>
+                <td>No system</td>
+                <td>Complex menus &amp; office setup</td>
+                <td class="hl">3-field setup in 60 sec</td>
+              </tr>
+              <tr>
+                <td>Monthly Cost</td>
+                <td>Free (+ 8 hrs/wk lost)</td>
+                <td>$48–$80/user + add-ons</td>
+                <td class="hl">$49/mo flat · 3 jobs free</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="lp-compare-mobile">
+          <div class="lp-cmp-card">
+            <div class="lp-cmp-card-title">Voice-to-Invoice + PDF</div>
+            <div class="lp-cmp-pair">
+              <div class="lp-cmp-old"><span class="lp-cmp-lbl">Old Way / Legacy</span>Manual typing after 5pm</div>
+              <div class="lp-cmp-new"><span class="lp-cmp-lbl">AuraTradie</span>Speak once — 15 sec</div>
+            </div>
+          </div>
+          <div class="lp-cmp-card">
+            <div class="lp-cmp-card-title">SMS-First Quotes</div>
+            <div class="lp-cmp-pair">
+              <div class="lp-cmp-old"><span class="lp-cmp-lbl">Old Way / Legacy</span>Rough texts or stiff PDFs</div>
+              <div class="lp-cmp-new"><span class="lp-cmp-lbl">AuraTradie</span>3 ready-to-copy SMS</div>
+            </div>
+          </div>
+          <div class="lp-cmp-card">
+            <div class="lp-cmp-card-title">Customer Photo Links</div>
+            <div class="lp-cmp-pair">
+              <div class="lp-cmp-old"><span class="lp-cmp-lbl">Old Way / Legacy</span>45-min quote drives</div>
+              <div class="lp-cmp-new"><span class="lp-cmp-lbl">AuraTradie</span>Unique link per job</div>
+            </div>
+          </div>
+          <div class="lp-cmp-card">
+            <div class="lp-cmp-card-title">Receipt &amp; GST Summary CSV</div>
+            <div class="lp-cmp-pair">
+              <div class="lp-cmp-old"><span class="lp-cmp-lbl">Old Way / Legacy</span>Lost dockets / extra app</div>
+              <div class="lp-cmp-new"><span class="lp-cmp-lbl">AuraTradie</span>Built-in CSV export</div>
+            </div>
+          </div>
+          <div class="lp-cmp-card">
+            <div class="lp-cmp-card-title">Pricing</div>
+            <div class="lp-cmp-pair">
+              <div class="lp-cmp-old"><span class="lp-cmp-lbl">Legacy Apps</span>$48–$80/user + add-ons</div>
+              <div class="lp-cmp-new"><span class="lp-cmp-lbl">AuraTradie</span>$49/mo flat (3 free)</div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -95,256 +335,59 @@
     <section id="lp-roi" class="lp-section">
       <div class="lp-container">
         <div class="lp-sec-head">
-          <div class="lp-eyebrow">💰 Do The Maths</div>
-          <h2>Night-Time Admin Is Quietly Costing You Thousands</h2>
-          <p>Slide your real numbers below. AuraTradie pays for itself in less than 1 hour of your callout rate.</p>
+          <div class="lp-eyebrow">Quick Maths</div>
+          <h2>Less Than Half an Hour of Your Callout Rate</h2>
         </div>
         <div class="lp-roi-box">
           <div>
             <div class="lp-slider-row">
-              <label><span>Hours spent on quotes, invoices &amp; paperwork per week</span><strong id="lp-roi-hrs-val" style="color:#fbbf24">8 hrs/week</strong></label>
+              <label><span>Hours on quotes, invoices &amp; receipts per week</span><strong id="lp-roi-hrs-val" style="color:#fbbf24">8 hrs/week</strong></label>
               <input type="range" id="lp-roi-hrs" min="2" max="20" value="8" />
             </div>
             <div class="lp-slider-row" style="margin-bottom:0">
-              <label><span>Your billable trade hourly rate ($ AUD)</span><strong id="lp-roi-rate-val" style="color:#fbbf24">$125/hr</strong></label>
+              <label><span>Your hourly rate ($ AUD)</span><strong id="lp-roi-rate-val" style="color:#fbbf24">$125/hr</strong></label>
               <input type="range" id="lp-roi-rate" min="60" max="250" step="5" value="125" />
             </div>
           </div>
           <div class="lp-roi-result">
-            <div style="font-size:12px; text-transform:uppercase; font-weight:800; color:#98a8bc; letter-spacing:0.06em">Value of Time Lost to Admin Every Month</div>
+            <div style="font-size:12px; text-transform:uppercase; font-weight:800; color:#98a8bc; letter-spacing:0.06em">Time Value Lost Each Month</div>
             <div class="lp-roi-num" id="lp-roi-monthly">$4,333/mo</div>
-            <div style="font-size:13px; color:#cbd5e1" id="lp-roi-sub">That's <strong>35 hours/month</strong> off the tools or away from family — vs <strong>$99/mo</strong> for AuraTradie Pro AI.</div>
-            <button class="lp-cta-primary" type="button" data-lp-action="signup" style="margin-top:8px; width:100%">Get Your Nights Back — Start 3-Day Free Trial</button>
+            <div style="font-size:13px; color:#cbd5e1" id="lp-roi-sub">That's <strong>35 hours/month</strong> off the tools — vs <strong>$49/mo</strong> all-in for AuraTradie.</div>
+            <button class="lp-cta-primary" type="button" data-lp-action="signup" style="margin-top:8px; width:100%">Try 3 Jobs Free — No Card</button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 3-STEP HOW IT WORKS -->
-    <section id="lp-how" class="lp-section">
-      <div class="lp-container">
-        <div class="lp-sec-head">
-          <div class="lp-eyebrow">⚡ 60-Second Setup</div>
-          <h2>Zero Consultants. Zero Bloated Menus. Live Before Your Next Job.</h2>
-          <p>Built for dirty hands on a phone screen — not office managers sitting at a desk all day.</p>
-        </div>
-        <div class="lp-steps-grid">
-          <div class="lp-step-card">
-            <div class="lp-step-num">1</div>
-            <h3 style="margin:4px 0 0">Enter Your Business Details Once</h3>
-            <p style="margin:0; font-size:13.5px; color:#98a8bc">Add your Business Name, Trade, Hourly Rate, and BSB / PayID in 60 seconds. Connect Xero &amp; Gmail in 1 click.</p>
-          </div>
-          <div class="lp-step-card">
-            <div class="lp-step-num">2</div>
-            <h3 style="margin:4px 0 0">Send a Branded Link or Tap Speak</h3>
-            <p style="margin:0; font-size:13.5px; color:#98a8bc">Send customers <code>auratradie.com/yourbiz/request/...</code> for upfront photos — or speak in the ute and watch AI build quotes, bookings &amp; PDFs.</p>
-          </div>
-          <div class="lp-step-card">
-            <div class="lp-step-num">3</div>
-            <h3 style="margin:4px 0 0">Get Paid Faster &amp; Leave Work at 5 PM</h3>
-            <p style="margin:0; font-size:13.5px; color:#98a8bc">Email clean PDF invoices with PayID &amp; BSB before you even start the engine. Every photo, receipt &amp; invoice files straight into your Vault.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 6 KILLER FEATURES -->
-    <section id="lp-features" class="lp-section">
-      <div class="lp-container">
-        <div class="lp-sec-head">
-          <div class="lp-eyebrow">🛠️ Built Only Around What Tradies Actually Use</div>
-          <h2>Everything You Need to Run 1 to 20 Vans — Nothing You Don't</h2>
-          <p>We cut all the corporate bloat out so every screen puts money in your account or saves you time on site.</p>
-        </div>
-        <div class="lp-feat-grid">
-          <div class="lp-feat-card">
-            <div class="lp-feat-ico">🤖</div>
-            <h3>Autonomous Voice AI Assistant</h3>
-            <p>Talk naturally while driving or packing up tools — words write live as you speak. AI chains actions automatically: creates folders, builds invoices, schedules jobs, and files everything away.</p>
-          </div>
-          <div class="lp-feat-card">
-            <div class="lp-feat-ico">🔗</div>
-            <h3>Branded Customer Photo Links</h3>
-            <p>Stop wasting 45 minutes driving out to quote small jobs. Send a unique link with your business name — customers drop photos &amp; details that stay saved permanently inside the link for your review first.</p>
-          </div>
-          <div class="lp-feat-card">
-            <div class="lp-feat-ico">📸</div>
-            <h3>Messy Paperwork &amp; Receipt Cleaner</h3>
-            <p>Snap a photo of any stained Bunnings/Reece docket, crumpled job card, or builder's scribble. AI deciphers every word and turns it into a spotless PDF, Quote, or Invoice in seconds.</p>
-          </div>
-          <div class="lp-feat-card">
-            <div class="lp-feat-ico">🧾</div>
-            <h3>Instant Branded PDF Invoices + Xero &amp; Gmail</h3>
-            <p>AI polishes rough descriptions into professional scope, stamps your business logo right onto every A4 PDF, adds 10% AU GST &amp; PayID/BSB, emails from your Gmail, and pushes Draft Invoices straight to Xero.</p>
-          </div>
-          <div class="lp-feat-card">
-            <div class="lp-feat-ico">💬</div>
-            <h3>SMS-First Can't-Resist Quotes</h3>
-            <p>Add one box per job (e.g. <em>Replace gas line</em>, <em>Install 2 toilets</em>) — AI writes one clean, itemized quote plus 3 ready-to-paste SMS texts (Full, Fast &amp; 48-Hr Nudge) with 1-tap Open in Messages and PDF export.</p>
-          </div>
-          <div class="lp-feat-card">
-            <div class="lp-feat-ico">🧤</div>
-            <h3>Glovebox Receipt &amp; BAS GST Tracker</h3>
-            <p>Snap faded Bunnings, Reece &amp; fuel receipts before they fade. AI logs Supplier, ABN, Total &amp; 10% GST <strong>(BAS 1B)</strong>, saves the photo to your Vault folder, tracks FY quarters Q1–Q4, and exports an accountant-ready CSV in 1 click.</p>
-          </div>
-          <div class="lp-feat-card">
-            <div class="lp-feat-ico">🎨</div>
-            <h3>Upload or AI-Upgrade Your Business Logo</h3>
-            <p>Upload your existing logo (or napkin sketch) and let AI upgrade it into a crisp pro version — or describe a brand-new logo from scratch. Click to zoom full size &amp; auto-stamp on every Invoice PDF, Quote, Link &amp; Report.</p>
-          </div>
-          <div class="lp-feat-card">
-            <div class="lp-feat-ico">🗺️</div>
-            <h3>Smart Dispatch Board &amp; Live GPS Map</h3>
-            <p>Drag-and-drop vans on an hourly dispatch board, see every stop on a live GPS van map with real drive ETAs, 1-tap Google/Apple/Waze nav, recurring maintenance jobs, live on-site timers, and urgent slot finder.</p>
-          </div>
-          <div class="lp-feat-card">
-            <div class="lp-feat-ico">🔐</div>
-            <h3>Permanent Job Vault + Recycle Bin</h3>
-            <p>Create custom client folders and store anything permanently — invoices, quotes, receipts, site photos, PDFs &amp; links. Anything you delete lands safely in your Recycle Bin first so you can restore it in 1 click or purge forever.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- COMPARISON TABLE -->
-    <section id="lp-compare" class="lp-section">
-      <div class="lp-container">
-        <div class="lp-sec-head">
-          <div class="lp-eyebrow">⚡ Why Tradies Switch</div>
-          <h2>Old Trade Software Was Built in 2012. AuraTradie Works Like 2026.</h2>
-        </div>
-        <div class="lp-compare-wrap">
-          <table class="lp-compare-table">
-            <thead>
-              <tr>
-                <th>What Matters On Site</th>
-                <th class="hl">⚡ AuraTradie</th>
-                <th>Legacy Trade Apps</th>
-                <th>WhatsApp + Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Speak a command → AI builds Invoice + Folder + Xero</td>
-                <td class="hl">✅ Built-In</td>
-                <td>❌ Manual typing</td>
-                <td>❌ Manual</td>
-              </tr>
-              <tr>
-                <td>Snap messy paper receipts → spotless PDF / Invoice</td>
-                <td class="hl">✅ 1 Photo</td>
-                <td>❌ Not included</td>
-                <td>❌ Lost in camera roll</td>
-              </tr>
-              <tr>
-                <td>Unique branded customer photo links (yourbiz/request/...)</td>
-                <td class="hl">✅ Unlimited</td>
-                <td>⚠️ Clunky forms</td>
-                <td>❌ Endless texting</td>
-              </tr>
-              <tr>
-                <td>Live GPS Job Map + Multi-Crew Drag &amp; Drop Dispatch</td>
-                <td class="hl">✅ Included</td>
-                <td>⚠️ Expensive add-on</td>
-                <td>❌ None</td>
-              </tr>
-              <tr>
-                <td>Direct Xero + Gmail PDF + PayID / BSB + 10% AU GST</td>
-                <td class="hl">✅ 1-Click Sync</td>
-                <td>✅ Yes</td>
-                <td>❌ Double entry</td>
-              </tr>
-              <tr>
-                <td>Upload or AI-create your Business Logo (auto-stamped on all PDFs &amp; links)</td>
-                <td class="hl">✅ Built-In</td>
-                <td>⚠️ Upload only</td>
-                <td>❌ None</td>
-              </tr>
-              <tr>
-                <td>Add job boxes → Can't-Resist SMS Quote + PDF</td>
-                <td class="hl">✅ 1-Tap Copy &amp; Text</td>
-                <td>❌ Manual typing</td>
-                <td>❌ Messy texts</td>
-              </tr>
-              <tr>
-                <td>Glovebox Receipts → BAS GST Tracker + Accountant CSV</td>
-                <td class="hl">✅ Built-In</td>
-                <td>❌ Separate app</td>
-                <td>❌ Lost in glovebox</td>
-              </tr>
-              <tr>
-                <td>Recycle Bin protection (restore deleted files anytime)</td>
-                <td class="hl">✅ Built-In</td>
-                <td>⚠️ Limited</td>
-                <td>❌ Gone forever</td>
-              </tr>
-              <tr>
-                <td>Pricing Model</td>
-                <td class="hl">✅ Flat AUD (Zero per-job fees)</td>
-                <td>❌ Per-job &amp; add-on fees</td>
-                <td>Free (costs 10 hrs/wk)</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- PRICING -->
+    <!-- SINGLE FLAGSHIP SOLO PRICING -->
     <section id="lp-pricing" class="lp-section">
       <div class="lp-container">
         <div class="lp-sec-head">
-          <div class="lp-eyebrow">💎 Simple Australian Pricing</div>
-          <h2>Flat Monthly Pricing. Zero Per-Job Fees. Cancel in 1 Click.</h2>
-          <p>Start with a full <strong>3-day free trial ($0 due today)</strong>. Cancel inside the app before day 3 and you won't be charged a cent.</p>
+          <div class="lp-eyebrow">Simple Pricing</div>
+          <h2>One Plan. Everything Included. No Per-Job Fees.</h2>
+          <p>Try your <strong>first 3 jobs completely free — no credit card required</strong>. Only upgrade when you're hooked.</p>
         </div>
 
-        <div class="plans-grid">
-          <div class="plan-card">
-            <div class="plan-name">Solo Tradie</div>
-            <div class="plan-price">$49<span> AUD/mo</span></div>
-            <div class="plan-tagline">For solo operators who want zero admin after 5pm.</div>
-            <ul class="plan-features">
-              <li>✅ 1 User / 1 Van — unlimited jobs &amp; invoices</li>
-              <li>✅ Branded Customer Photo Links (yourbiz/request/...)</li>
-              <li>✅ Instant PDF Invoices, Quotes &amp; Variations</li>
-              <li>✅ Permanent Job Vault with custom folders &amp; uploads</li>
-              <li>✅ Upload or AI-create your custom Business Logo on all PDFs &amp; links</li>
-              <li>✅ Smart Calendar, Live GPS Map + Xero &amp; Gmail sync</li>
+        <div class="lp-solo-price-wrap">
+          <div class="plan-card hero" style="padding:28px">
+            <div class="plan-badge">ALL-IN SOLO PLAN</div>
+            <div class="plan-name" style="font-size:21px">Solo Tradie</div>
+            <div class="plan-price" style="font-size:42px">$49<span> AUD/mo</span></div>
+            <div class="plan-tagline">Try 3 real jobs free first (no card). Cancel anytime in 1 click.</div>
+            <ul class="plan-features" style="margin:14px 0 18px">
+              <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Voice-to-Invoice + Branded A4 PDF</li>
+              <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Xero Drafts &amp; Review-First Gmail Sends</li>
+              <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Branded Customer Photo Links</li>
+              <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> SMS-First Quotes (Full · Fast · 48-Hr Nudge)</li>
+              <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Glovebox Receipt &amp; GST Summary (Accountant CSV)</li>
+              <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Smart Calendar, GPS Map &amp; Permanent Job Vault</li>
             </ul>
-            <button class="btn btn-secondary" type="button" data-lp-action="signup" style="width:100%; justify-content:center; margin-top:auto">⚡ Start 3-Day Free Trial ($0 Today)</button>
-          </div>
-
-          <div class="plan-card hero">
-            <div class="plan-badge">MOST POPULAR</div>
-            <div class="plan-name">Pro AI</div>
-            <div class="plan-price">$99<span> AUD/mo</span></div>
-            <div class="plan-tagline">Full Autonomous Voice AI Assistant + BAS GST Tracker.</div>
-            <ul class="plan-features">
-              <li>✅ Everything in Solo Tradie</li>
-              <li>✅ Autonomous Voice AI Trade Assistant (speak multi-step jobs)</li>
-              <li>✅ SMS-First Can't-Resist Quotes (Full · Fast · 48-Hr Follow-Up)</li>
-              <li>✅ Glovebox Receipt &amp; BAS GST Tracker + Accountant CSV</li>
-              <li>✅ Overdue Invoice Chaser + Recycle Bin Protection</li>
-            </ul>
-            <button class="btn btn-primary" type="button" data-lp-action="signup" style="width:100%; justify-content:center; margin-top:auto">⚡ Start 3-Day Free Trial ($0 Today)</button>
-          </div>
-
-          <div class="plan-card">
-            <div class="plan-badge">BEST FOR TEAMS</div>
-            <div class="plan-name">Crew &amp; Fleet</div>
-            <div class="plan-price">$199<span> AUD/mo</span></div>
-            <div class="plan-tagline">Scale 2 to 20 vans without hiring an office manager.</div>
-            <ul class="plan-features">
-              <li>✅ Up to 5 Vans included (+$29 AUD/mo per extra van)</li>
-              <li>✅ Multi-Crew Hourly Dispatch Board &amp; Clash Guard</li>
-              <li>✅ Live GPS Van Map + Smart Urgent Callout Slot Finder</li>
-              <li>✅ Shared Job Vault &amp; Recycle Bin across field technicians</li>
-              <li>✅ Priority Australian Support</li>
-            </ul>
-            <button class="btn btn-secondary" type="button" data-lp-action="signup" style="width:100%; justify-content:center; margin-top:auto">⚡ Start 3-Day Free Trial ($0 Today)</button>
+            <button class="lp-cta-primary" type="button" data-lp-action="signup" style="width:100%">Try 3 Jobs Free — No Card</button>
+            <div style="text-align:center; font-size:11.5px; color:#94a3b8; margin-top:8px">Fair-use AI limits included · Secured by Stripe · 1-click cancel</div>
           </div>
         </div>
+
+        <p class="lp-team-note" id="lp-crew-note">Running 3+ vans? <a href="mailto:support@auratradie.com" id="lp-crew-mailto">Message us for crew pricing.</a></p>
       </div>
     </section>
 
@@ -352,46 +395,54 @@
     <section id="lp-faq" class="lp-section">
       <div class="lp-container">
         <div class="lp-sec-head">
-          <div class="lp-eyebrow">❓ Straight Answers</div>
-          <h2>Questions Tradies Ask Before Starting</h2>
+          <div class="lp-eyebrow">Straight Answers</div>
+          <h2>Questions Tradies Ask First</h2>
         </div>
         <div class="lp-faq-list">
           <details class="lp-faq-item" open>
-            <summary>Will I get charged if I cancel during the 3-day free trial?</summary>
-            <p>Never. You pay $0.00 today, get full access for 3 days, and there is a 1-click <strong>Cancel Plan</strong> button right inside AuraTradie that immediately cancels recurring billing directly on Stripe so you are never charged.</p>
+            <summary>Do I need a credit card to try AuraTradie?</summary>
+            <p>No. Create your free account, complete the 3-field setup, speak your first real invoice, and download the PDF with zero card details. You only hit Stripe checkout after your 3 free jobs if you decide to keep going at $49/mo AUD.</p>
           </details>
           <details class="lp-faq-item">
-            <summary>Does it work with my Xero and Gmail accounts?</summary>
-            <p>Yes. Connect your Xero &amp; Gmail in 2 clicks using official OAuth — invoices push straight into Xero as Draft Invoices with 10% AU GST, and PDF invoices email directly from your own Gmail address.</p>
+            <summary>Will AuraTradie accidentally email clients or change my Xero books?</summary>
+            <p>Never. Xero pushes always land as <strong>Draft Invoices</strong> and Gmail always opens a review-first preview—nothing goes to a customer or bookkeeper until you check the numbers and approve it.</p>
           </details>
           <details class="lp-faq-item">
-            <summary>Does it work on iPhone, Android, and my laptop?</summary>
-            <p>Yes. Sign up on the web and use AuraTradie on any phone, iPad, or desktop — complete with rear-camera paperwork scanning, live voice dictation, and turn-by-turn Google Maps, Apple Maps &amp; Waze navigation.</p>
+            <summary>Does it give tax or BAS lodgement advice?</summary>
+            <p>No. The Receipt &amp; GST Summary (Accountant CSV) extracts receipt totals and GST fields to organise your paperwork for your accountant or registered BAS agent—always confirm figures before lodging.</p>
           </details>
           <details class="lp-faq-item">
-            <summary>Is it built for Australian GST, ABN, BSB &amp; PayID?</summary>
-            <p>100%. Every invoice supports AUD, 10% GST, ABN/License numbers, and lets you choose BSB &amp; Account, PayID, Both, or Cash/Card on Site per invoice.</p>
+            <summary>Does it work on iPhone and Android like an app?</summary>
+            <p>Yes. Open AuraTradie in Safari or Chrome and pin it to your Home Screen in 2 taps—it sits right next to Messages and Maps with rear-camera scanning and live voice dictation.</p>
           </details>
         </div>
       </div>
     </section>
 
-    <!-- FINAL CTA -->
+    <!-- FINAL CTA & REAL AU BUSINESS FOOTER -->
     <section class="lp-section" style="padding-top:20px">
       <div class="lp-container">
         <div class="lp-final-cta">
-          <div class="lp-eyebrow">⚡ Ready in 60 Seconds</div>
-          <h2 style="margin:0; font-size:clamp(24px, 3.5vw, 38px); max-width:660px">Stop Doing Paperwork at 8 PM. Put Your Office on Autopilot Tonight.</h2>
-          <p style="margin:0; color:#cbd5e1; max-width:540px; font-size:15px">Try AuraTradie free for 3 days ($0 due today). Cancel in 1 click anytime if it doesn't save you hours on your very first week.</p>
+          <div class="lp-eyebrow">Ready in 60 Seconds</div>
+          <h2 style="margin:0; font-size:clamp(24px, 3.5vw, 36px); max-width:620px">Speak One Real Job Before You Finish Your Smoko.</h2>
+          <p style="margin:0; color:#cbd5e1; max-width:500px; font-size:15px">Try 3 jobs completely free with no credit card. Keep it for $49/mo AUD if it saves you hours.</p>
           <div style="display:flex; gap:12px; flex-wrap:wrap; justify-content:center; margin-top:6px">
-            <button class="lp-cta-primary" type="button" data-lp-action="signup">⚡ Start Your 3-Day Free Trial ($0 Today)</button>
-            <button class="lp-cta-secondary" type="button" data-lp-action="login">Already a Member? Sign In</button>
+            <button class="lp-cta-primary" type="button" data-lp-action="signup">Try 3 Jobs Free — No Card</button>
+            <button class="lp-cta-secondary" type="button" data-lp-action="login">Sign In</button>
           </div>
         </div>
 
         <footer class="lp-footer">
-          <div>⚡ <strong>AuraTradie</strong> · Built for Australian Trades · auratradie.com</div>
-          <div>Secured by Stripe · Direct Xero &amp; Gmail Integration · Cancel Anytime</div>
+          <div>
+            <strong>AuraTradie</strong> · Built for Australian Trades · auratradie.com
+            <span id="lp-footer-bizmeta"></span>
+          </div>
+          <div class="lp-footer-links">
+            <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+            <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
+            <a id="lp-footer-support" href="mailto:support@auratradie.com" style="display:none">Support</a>
+            <span id="lp-footer-phone" style="display:none"></span>
+          </div>
         </footer>
       </div>
     </section>
@@ -471,6 +522,17 @@
       <main class="content-wrap">
         <!-- TAB HOME: 9-FIGURE COMMAND CENTER DASHBOARD -->
         <section id="tab-home" class="tab-panel active">
+          <!-- ADD TO HOME SCREEN 2-STEP PROMPT (Dismissible, browser-only) -->
+          <div class="a2hs-banner" id="a2hs-banner" style="display:none">
+            <div style="display:grid; gap:2px">
+              <strong style="font-size:13.5px; color:#fef3c7">Pin AuraTradie to Your Home Screen</strong>
+              <span id="a2hs-steps-text" style="font-size:12px; color:#cbd5e1">Tap Share → <strong>Add to Home Screen</strong> so it sits right next to Messages &amp; Maps.</span>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center">
+              <button class="btn btn-primary btn-sm" type="button" id="a2hs-install-btn" style="display:none">Add to Home Screen</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="a2hs-dismiss-btn">Got it</button>
+            </div>
+          </div>
           <div class="home-hero">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap">
               <div>
@@ -572,6 +634,13 @@
         <!-- TAB 0: SUPER-ADVANCED AUTONOMOUS AI TRADE ASSISTANT -->
         <section id="tab-agent" class="tab-panel">
           <div class="agent-shell">
+            <div class="first-win-banner" id="first-win-banner" style="display:none">
+              <div>
+                <strong style="font-size:14px; color:#6ee7b7">First Win — Speak 1 Test Invoice Right Now</strong>
+                <div style="font-size:12.5px; color:#cbd5e1; margin-top:2px">Tap <strong>Speak</strong> below and say a quick job (e.g. <em>"Invoice Sarah, 2 hrs labour plus $110 tap"</em>) to see your PDF invoice &amp; Xero draft in 15 seconds.</div>
+              </div>
+              <button class="btn btn-primary btn-sm" type="button" id="first-win-mic-btn">Tap to Speak</button>
+            </div>
             <div class="card" style="padding:14px 16px">
               <div class="card-header" style="margin-bottom:8px">
                 <div>
@@ -583,8 +652,8 @@
               <div class="copilot-chips" id="agent-quick-prompts">
                 <button class="copilot-chip" type="button" data-agent-prompt="Create an invoice for Sarah at 14 King St Norwood for replacing a leaking kitchen mixer tap (2 hrs labour + $110 tap), create a folder called Sarah Norwood, and save the invoice into that folder">🧾 Invoice + Folder</button>
                 <button class="copilot-chip" type="button" data-agent-prompt="Make a can't-resist quote for Dave to replace his hot water system for $1,450 ex GST, with free safety check &amp; clean-up included">🔥 Can't-Resist Quote</button>
-                <button class="copilot-chip" type="button" data-agent-prompt="Log this receipt into my BAS GST tracker and save a copy in a folder called Tax Receipts 2026">🧤 Log Receipt &amp; BAS</button>
-                <button class="copilot-chip" type="button" data-agent-prompt="How much GST can I claim this quarter? Show my BAS summary and give me the accountant CSV download">📊 BAS GST Summary</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="Log this receipt into my receipt and GST summary and save a copy in a folder called Tax Receipts 2026">🧤 Log Receipt &amp; GST</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="Show my quarterly GST receipt summary and give me the accountant CSV download">📊 Receipt &amp; GST CSV</button>
                 <button class="copilot-chip" type="button" data-agent-prompt="What is currently in my Recycle Bin?">🗑️ Check Recycle Bin</button>
                 <button class="copilot-chip" type="button" data-agent-prompt="Upgrade my current logo to make it sharper, bolder, and more modern">🎨 Upgrade Logo</button>
               </div>
@@ -1132,7 +1201,7 @@
             <button class="subtab-btn active" type="button" data-tab="quotes">💰 Quotes</button>
             <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
             <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
-            <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; BAS</button>
+            <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; GST</button>
           </div>
           <div class="workspace-split">
             <div class="pane-stack">
@@ -1221,7 +1290,7 @@
             <button class="subtab-btn" type="button" data-tab="quotes">💰 Quotes</button>
             <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
             <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
-            <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; BAS</button>
+            <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; GST</button>
           </div>
           <div class="workspace-split">
             <div class="pane-stack">
@@ -1305,7 +1374,7 @@
             <button class="subtab-btn" type="button" data-tab="quotes">💰 Quotes</button>
             <button class="subtab-btn active" type="button" data-tab="variations">✍️ Extra Work</button>
             <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
-            <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; BAS</button>
+            <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; GST</button>
           </div>
           <div class="workspace-split">
             <div class="pane-stack">
@@ -1343,7 +1412,7 @@
             <button class="subtab-btn" type="button" data-tab="quotes">💰 Quotes</button>
             <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
             <button class="subtab-btn active" type="button" data-tab="chaser">💸 Chase Overdue</button>
-            <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; BAS</button>
+            <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; GST</button>
           </div>
           <div class="workspace-split">
             <div class="pane-stack">
@@ -1373,17 +1442,17 @@
             <button class="subtab-btn" type="button" data-tab="quotes">💰 Quotes</button>
             <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
             <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
-            <button class="subtab-btn active" type="button" data-tab="expenses">🧤 Receipts &amp; BAS</button>
+            <button class="subtab-btn active" type="button" data-tab="expenses">🧤 Receipts &amp; GST</button>
           </div>
 
-          <!-- BAS SUMMARY KPIS -->
+          <!-- RECEIPT & GST SUMMARY KPIS -->
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:12px; margin-bottom:16px">
             <div class="kpi-card">
-              <div class="kpi-label">Total Spent (BAS G11)</div>
+              <div class="kpi-label">Total Purchases (inc GST)</div>
               <div class="kpi-val" id="exp-kpi-total">$0.00</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-label">GST Claimable (BAS 1B)</div>
+              <div class="kpi-label">Estimated GST Included</div>
               <div class="kpi-val" id="exp-kpi-gst" style="color:#6ee7b7">$0.00</div>
             </div>
             <div class="kpi-card">
@@ -1403,7 +1472,7 @@
             <div class="pane-stack">
               <div class="card">
                 <h2 class="card-title">🧤 Snap Glovebox Receipt</h2>
-                <p class="card-desc">Snap faded Bunnings, Reece, BP or supplier receipts. AI pulls out the Supplier, ABN, Date, Total &amp; 10% GST automatically so nothing gets lost before BAS.</p>
+                <p class="card-desc">Snap faded Bunnings, Reece, BP or supplier receipts. AI pulls out Supplier, ABN, Date, Total &amp; GST for an accountant-ready CSV summary. Confirm all figures with your accountant or BAS agent.</p>
 
                 <div class="upload-zone" id="exp-dropzone" style="margin:12px 0; padding:14px">
                   <div style="font-size:26px; margin-bottom:4px">📸</div>
@@ -1655,7 +1724,7 @@
               <button class="subtab-btn" type="button" data-bfilter="vault_item">🔐 Vault Items</button>
               <button class="subtab-btn" type="button" data-bfilter="vault_folder">📁 Folders</button>
               <button class="subtab-btn" type="button" data-bfilter="calendar_event">📅 Calendar Jobs</button>
-              <button class="subtab-btn" type="button" data-bfilter="expense">🧤 Receipts &amp; BAS</button>
+              <button class="subtab-btn" type="button" data-bfilter="expense">🧤 Receipts &amp; GST</button>
               <button class="subtab-btn" type="button" data-bfilter="intake">🔗 Customer Links</button>
             </div>
           </div>
@@ -1983,8 +2052,8 @@
           <div class="form-group"><label>Email</label><input id="auth-email" type="email" class="field-input" placeholder="you@yourtrade.com.au" /></div>
           <div class="form-group"><label>Password</label><input id="auth-password" type="password" class="field-input" placeholder="Min 6 characters" /></div>
           <div id="auth-error" style="display:none; color:#fca5a5; background:var(--danger-bg); padding:8px 10px; border-radius:8px; font-size:12.5px"></div>
-          <button class="btn btn-primary btn-lg" type="button" id="auth-submit-btn">⚡ Continue to 3-Day Free Trial</button>
-          <div style="font-size:11.5px; color:var(--text-muted); text-align:center">$0 due today · Credit card required on next step · Cancel anytime · 🎟️ Promo codes accepted</div>
+          <button class="btn btn-primary btn-lg" type="button" id="auth-submit-btn">Start Free — First 3 Jobs Free</button>
+          <div style="font-size:11.5px; color:var(--text-muted); text-align:center">No credit card required · $49/mo AUD flat after 3 jobs · Cancel anytime</div>
         </div>
 
         <div id="auth-signedin-view" style="display:none; gap:12px">
@@ -2004,55 +2073,42 @@
     </div>
   </div>
 
-  <!-- 60-SECOND ONBOARDING WIZARD MODAL -->
-  <div class="modal-backdrop" id="onboarding-modal" role="dialog" aria-modal="true" aria-label="60-Second Setup">
-    <div class="modal-dialog" style="width:min(560px, 95vw)">
+  <!-- 3-FIELD INSTANT ONBOARDING MODAL -->
+  <div class="modal-backdrop" id="onboarding-modal" role="dialog" aria-modal="true" aria-label="Quick 3-Field Setup">
+    <div class="modal-dialog" style="width:min(480px, 95vw)">
       <div class="modal-header">
         <div>
-          <strong style="font-size:16px">🚀 60-Second AuraTradie Setup</strong>
-          <div style="font-size:12px; color:var(--text-muted)">Set these once — every link, PDF invoice, quote &amp; AI task auto-fills them forever.</div>
+          <strong style="font-size:16px">Quick 3-Field Setup</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Takes 20 seconds — then we'll jump straight to your first voice invoice.</div>
         </div>
         <button class="btn btn-ghost btn-sm" type="button" id="ob-close">✕</button>
       </div>
       <div style="padding:18px; display:grid; gap:12px; overflow-y:auto; max-height:78vh">
-        <div class="form-grid">
-          <div class="form-group" style="grid-column:1/-1"><label>Business Name *</label><input id="ob-biz" class="field-input" placeholder="e.g. Apex Plumbing &amp; Gas" /></div>
-          <div class="form-group">
-            <label>Primary Trade</label>
-            <select id="ob-trade" class="field-select">
-              <option>Plumbing &amp; Gas</option>
-              <option>Electrical &amp; Solar</option>
-              <option>Carpentry &amp; Building</option>
-              <option>Roofing &amp; Steel</option>
-              <option>HVAC &amp; Refrigeration</option>
-              <option>Painting &amp; Plastering</option>
-              <option>Tiling &amp; Flooring</option>
-              <option>Landscaping &amp; Fencing</option>
-              <option>Concreting &amp; Civil</option>
-              <option>Welding &amp; Fabrication</option>
-              <option>Mechanical &amp; Automotive</option>
-              <option>General Property Maintenance</option>
-            </select>
-          </div>
-          <div class="form-group"><label>Mobile Phone</label><input id="ob-phone" class="field-input" placeholder="0400 123 456" /></div>
-          <div class="form-group"><label>Bank BSB (for Invoices)</label><input id="ob-bsb" class="field-input" placeholder="062-000" /></div>
-          <div class="form-group"><label>Bank Account Number</label><input id="ob-acc" class="field-input" placeholder="1234 5678" /></div>
-          <div class="form-group"><label>PayID (Phone / Email / ABN)</label><input id="ob-payid" class="field-input" placeholder="0400 123 456" /></div>
-          <div class="form-group"><label>Hourly Rate ($ AUD)</label><input id="ob-hourly" type="number" class="field-input" value="125" /></div>
-          <div class="form-group"><label>Callout Fee ($ AUD)</label><input id="ob-callout" type="number" class="field-input" value="95" /></div>
+        <div class="form-group">
+          <label>1. Business Name *</label>
+          <input id="ob-biz" class="field-input" style="min-height:46px; font-size:15px" placeholder="e.g. Apex Plumbing &amp; Gas" />
         </div>
-        <button class="btn btn-primary btn-lg" type="button" id="ob-save-btn">⚡ Save &amp; Launch My Trade Office</button>
+        <div class="form-group">
+          <label>2. ABN or PayID (for Invoices)</label>
+          <input id="ob-abn-payid" class="field-input" style="min-height:46px; font-size:15px" placeholder="e.g. ABN or 0400 123 456" />
+        </div>
+        <div class="form-group">
+          <label>3. Hourly Rate ($ AUD)</label>
+          <input id="ob-hourly" type="number" class="field-input" style="min-height:46px; font-size:15px" value="125" />
+        </div>
+        <button class="btn btn-primary btn-lg" type="button" id="ob-save-btn">Save &amp; Speak My First Invoice →</button>
+        <div style="font-size:11.5px; color:var(--text-muted); text-align:center">You can add BSB, logo, Xero &amp; Gmail anytime later in Settings.</div>
       </div>
     </div>
   </div>
 
   <!-- WEB-ONLY STRIPE PRICING & BILLING MODAL (0% APPLE / GOOGLE STORE CUT) -->
-  <div class="modal-backdrop web-only-billing" id="billing-modal" role="dialog" aria-modal="true" aria-label="AuraTradie Plans & Billing">
-    <div class="modal-dialog" style="width:min(940px, 96vw)">
+  <div class="modal-backdrop web-only-billing" id="billing-modal" role="dialog" aria-modal="true" aria-label="AuraTradie Plan & Billing">
+    <div class="modal-dialog" style="width:min(600px, 96vw)">
       <div class="modal-header">
         <div>
-          <strong style="font-size:17px">💎 AuraTradie Plans — Flat Australian Pricing (AUD)</strong>
-          <div style="font-size:12px; color:var(--text-muted)">Zero per-job fees · Zero lock-in contracts · Cancel anytime · 🎟️ Promo / coupon codes supported at checkout</div>
+          <strong style="font-size:17px">Solo Tradie — All-In ($49/mo AUD)</strong>
+          <div style="font-size:12px; color:var(--text-muted)">Zero per-job fees · Zero lock-in contracts · Cancel anytime in 1 click</div>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
           <button class="btn btn-secondary btn-sm" type="button" id="btn-open-stripe-portal" style="display:none">Manage Billing</button>
@@ -2069,7 +2125,7 @@
   </div>
 
   <!-- FULL-SCREEN CARD-REQUIRED 3-DAY FREE TRIAL PAYWALL GATE -->
-  <div class="paywall-gate" id="trial-paywall-gate" style="display:none" role="dialog" aria-modal="true" aria-label="Start 3-Day Free Trial">
+  <div class="paywall-gate" id="trial-paywall-gate" style="display:none" role="dialog" aria-modal="true" aria-label="Try 3 Jobs Free">
     <div class="paywall-card">
       <div class="paywall-head">
         <div class="brand" style="padding:0">
@@ -2085,17 +2141,17 @@
         </div>
       </div>
 
-      <!-- STEP 1: CREATE ACCOUNT OR SIGN IN -->
+      <!-- STEP 1: CREATE FREE ACCOUNT OR SIGN IN (NO CARD REQUIRED) -->
       <div id="pw-step-auth" style="display:grid; gap:14px">
         <div style="text-align:center; max-width:560px; margin:0 auto">
-          <div class="paywall-kicker" id="pw-step1-kicker">⚡ 3-DAY FREE TRIAL · $0 DUE TODAY</div>
-          <h1 style="margin:6px 0 8px; font-size:26px; letter-spacing:-0.02em" id="pw-step1-title">Run Your Trade Business in Half the Time</h1>
-          <p style="margin:0; font-size:13.5px; color:var(--text-muted)" id="pw-step1-sub">AI Trade Assistant, Branded Customer Photo Links, Instant PDF Invoices, Xero &amp; Gmail Sync, Smart Calendar &amp; Permanent Job Vault. Credit card required on Step 2 — cancel in 1 click anytime.</p>
+          <div class="paywall-kicker" id="pw-step1-kicker">FIRST 3 JOBS FREE · NO CREDIT CARD</div>
+          <h1 style="margin:6px 0 8px; font-size:26px; letter-spacing:-0.02em" id="pw-step1-title">Try AuraTradie Free on Your Next 3 Jobs</h1>
+          <p style="margin:0; font-size:13.5px; color:var(--text-muted)" id="pw-step1-sub">Speak a real invoice, download the A4 PDF, and test SMS quotes &amp; photo links with zero card details. Only upgrade ($49/mo AUD) if it saves you hours.</p>
         </div>
 
         <div class="pw-auth-box">
           <div class="subtabs web-only-billing" style="width:100%">
-            <button class="subtab-btn active" type="button" id="pw-tab-signup" style="flex:1">Start 3-Day Free Trial</button>
+            <button class="subtab-btn active" type="button" id="pw-tab-signup" style="flex:1">Try 3 Jobs Free</button>
             <button class="subtab-btn" type="button" id="pw-tab-login" style="flex:1">Already a Member? Sign In</button>
           </div>
           <div id="pw-signup-extra" style="display:grid; gap:10px">
@@ -2121,18 +2177,18 @@
           <div class="form-group"><label>Email</label><input id="pw-email" type="email" class="field-input" placeholder="you@yourtrade.com.au" /></div>
           <div class="form-group"><label>Password</label><input id="pw-password" type="password" class="field-input" placeholder="Min 6 characters" /></div>
           <div id="pw-auth-error" style="display:none; color:#fca5a5; background:var(--danger-bg); padding:8px 10px; border-radius:8px; font-size:12.5px"></div>
-          <button class="btn btn-primary btn-lg" type="button" id="pw-auth-submit">⚡ Continue to Step 2 — Choose Plan ($0 Today)</button>
-          <div class="web-only-billing" style="font-size:11.5px; color:var(--text-muted); text-align:center">🔒 Secured by Stripe · 🎟️ Promo &amp; coupon codes accepted on Step 2</div>
+          <button class="btn btn-primary btn-lg" type="button" id="pw-auth-submit">Start Free — First 3 Jobs Free</button>
+          <div class="web-only-billing" style="font-size:11.5px; color:var(--text-muted); text-align:center">No credit card required · Then $49/mo AUD flat · Cancel anytime</div>
           <div class="native-only-notice" style="display:none; font-size:11.5px; color:var(--text-muted); text-align:center">Mobile companion app — sign in with your existing AuraTradie web account.</div>
         </div>
       </div>
 
-      <!-- STEP 2: PICK PLAN & ADD CARD FOR 3-DAY FREE TRIAL (WEB ONLY) -->
+      <!-- STEP 2: UPGRADE TO SOLO TRADIE ($49/MO AUD) AFTER 3 FREE JOBS -->
       <div id="pw-step-plans" style="display:none; gap:14px">
-        <div class="web-only-billing" style="text-align:center; max-width:640px; margin:0 auto">
-          <div class="paywall-kicker" id="pw-step2-kicker">STEP 2 OF 2 · $0 DUE TODAY FOR 3 DAYS</div>
-          <h2 style="margin:6px 0 6px; font-size:23px; letter-spacing:-0.02em" id="pw-step2-title">Add Your Card to Unlock Your 3-Day Free Trial</h2>
-          <p style="margin:0; font-size:13px; color:var(--text-muted)" id="pw-step2-sub">Signed in as <strong id="pw-signedin-email"></strong>. You won't be charged for 3 full days — cancel anytime with 1 click. Have a coupon code? Enter it on the Stripe Checkout page!</p>
+        <div class="web-only-billing" style="text-align:center; max-width:600px; margin:0 auto">
+          <div class="paywall-kicker" id="pw-step2-kicker">FREE SANDBOX COMPLETE</div>
+          <h2 style="margin:6px 0 6px; font-size:23px; letter-spacing:-0.02em" id="pw-step2-title">Unlock Unlimited Jobs for $49/mo AUD</h2>
+          <p style="margin:0; font-size:13px; color:var(--text-muted)" id="pw-step2-sub">Signed in as <strong id="pw-signedin-email"></strong>. One simple plan — everything included, zero per-job fees, cancel in 1 click anytime.</p>
           <div id="pw-payment-failed-box" style="display:none; margin-top:12px; padding:12px 14px; border-radius:10px; background:var(--danger-bg); border:1px solid rgba(239,68,68,0.5); text-align:center">
             <strong style="color:#fca5a5">⚠️ Your last payment didn't go through.</strong>
             <div style="font-size:12.5px; color:#fecaca; margin:4px 0 10px">Update your card below (or pick a plan) to unlock your account right away.</div>

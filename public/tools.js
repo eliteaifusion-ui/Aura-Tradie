@@ -1744,8 +1744,8 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap">
           <button class="btn btn-success btn-sm" type="button" id="inv-download-pdf">⬇️ Download Invoice PDF</button>
-          <button class="btn btn-success btn-sm" type="button" id="inv-push-xero" style="background:#0ea5e9; color:#06202e">💚 Push to Xero</button>
-          <button class="btn btn-primary btn-sm" type="button" id="inv-send-gmail">📧 Send Gmail + PDF</button>
+          <button class="btn btn-success btn-sm" type="button" id="inv-push-xero" style="background:#0ea5e9; color:#06202e">💚 Push Draft to Xero</button>
+          <button class="btn btn-primary btn-sm" type="button" id="inv-send-gmail">📧 Preview &amp; Send Gmail</button>
           <button class="btn btn-purple btn-sm" type="button" id="inv-save-vault">🔐 Save to Vault</button>
           <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-email">📋 Copy Email</button>
           <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-sms">💬 Copy SMS</button>
@@ -1807,7 +1807,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           <div class="inv-totals-box">
             <div class="inv-totals-row"><span>Subtotal</span><strong id="inv-sub-val">${money(inv.subtotal)}</strong></div>
             <div class="inv-totals-row">
-              <span>Tax / GST (<input type="number" id="inv-ed-tax" value="${inv.taxRate}" min="0" max="30" step="0.5" style="width:48px; border:1px solid #cbd5e1; border-radius:4px; padding:1px 4px; font-size:12px" />%)</span>
+              <span>Tax / GST (<input type="number" id="inv-ed-tax" value="${inv.taxRate}" min="0" max="30" step="0.5" style="width:62px; min-height:38px; border:1px solid #cbd5e1; border-radius:6px; padding:4px 6px; font-size:14px; font-weight:700" />%)</span>
               <strong id="inv-tax-val">${money(inv.taxAmount)}</strong>
             </div>
             <div class="inv-totals-row grand"><span>Total Due</span><span id="inv-grand-val">${money(inv.total)}</span></div>

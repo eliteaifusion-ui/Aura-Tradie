@@ -279,7 +279,8 @@ body.paywall-locked {
 /* Pricing Cards (Web-Only Stripe Modal) */
 .plans-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 470px);
+  justify-content: center;
   gap: 14px;
 }
 .plan-card {
@@ -1118,6 +1119,8 @@ body.paywall-locked {
 
 .inv-input-cell {
   width: 100%;
+  min-height: 44px;
+  font-size: 14.5px;
   background: #f8fafc;
   border: 1px solid #cbd5e1;
   border-radius: 5px;

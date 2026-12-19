@@ -138,7 +138,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
     if ($('exp-f-job')) $('exp-f-job').value = '';
     if ($('exp-f-notes')) $('exp-f-notes').value = '';
     if ($('exp-scan-warning')) { $('exp-scan-warning').style.display = 'none'; $('exp-scan-warning').textContent = ''; }
-    if ($('btn-exp-save')) $('btn-exp-save').textContent = '💾 Save Receipt to BAS';
+    if ($('btn-exp-save')) $('btn-exp-save').textContent = '💾 Save Receipt';
     if ($('btn-exp-cancel-edit')) $('btn-exp-cancel-edit').style.display = 'none';
     if ($('exp-form-heading')) $('exp-form-heading').textContent = '2. Check & Save Receipt Details';
     if ($('exp-save-vault-wrap')) $('exp-save-vault-wrap').style.display = 'flex';
@@ -254,7 +254,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
         <div class="card empty-state">
           <div style="font-size:38px">🧤</div>
           <h3 style="color:var(--text)">${expenses.length ? 'No receipts in this filter' : 'No receipts saved yet'}</h3>
-          <p>${expenses.length ? 'Switch period/quarter above or clear your search.' : 'Snap a faded Bunnings, Reece, BP, or supplier receipt from your glovebox above — AI extracts the Supplier, ABN, Total & 10% GST automatically for BAS & tax time.'}</p>
+          <p>${expenses.length ? 'Switch period/quarter above or clear your search.' : 'Snap a faded Bunnings, Reece, BP, or supplier receipt from your glovebox above — AI extracts Supplier, ABN, Total & GST for your accountant CSV summary.'}</p>
         </div>
       `;
       return;
@@ -423,7 +423,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
         }
       }
       updateLiveExGstLabel();
-      showToast('✅ Receipt read! Check the numbers & click 💾 Save Receipt to BAS.');
+      showToast('✅ Receipt read! Check the numbers & click 💾 Save Receipt.');
     } catch (err) {
       showToast(`Scan error: ${err.message}`);
     } finally {
@@ -445,7 +445,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
       return;
     }
     const btn = $('btn-exp-save');
-    const origText = btn?.textContent || '💾 Save Receipt to BAS';
+    const origText = btn?.textContent || '💾 Save Receipt';
     if (btn) { btn.disabled = true; btn.textContent = '💾 Saving...'; }
     try {
       const payload = {
@@ -501,8 +501,8 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
         if (saveToVault) refreshVault?.();
         showToast(
           saveToVault
-            ? `✅ Saved ${supplier} (${fmtMoney(data.expense.totalIncGst)}) to BAS + "${folderName}"!`
-            : `✅ Saved ${supplier} (${fmtMoney(data.expense.totalIncGst)} • GST ${fmtMoney(data.expense.gstAmount)}) to BAS Tracker!`
+            ? `✅ Saved ${supplier} (${fmtMoney(data.expense.totalIncGst)}) to GST Summary + "${folderName}"!`
+            : `✅ Saved ${supplier} (${fmtMoney(data.expense.totalIncGst)} • Est. GST ${fmtMoney(data.expense.gstAmount)}) to Receipt Summary!`
         );
       }
     } catch (err) {
@@ -521,7 +521,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
     document.body.appendChild(a);
     a.click();
     a.remove();
-    showToast('📊 Downloaded BAS / Accountant CSV!');
+    showToast('📊 Downloaded Receipt & GST Summary CSV!');
   }
 
   // Wire UI Events
@@ -552,7 +552,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
   $('btn-exp-export-csv')?.addEventListener('click', exportBasCsv);
   $('btn-exp-refresh')?.addEventListener('click', async () => {
     await refreshExpenses();
-    showToast('BAS & Receipts refreshed');
+    showToast('Receipts & GST summary refreshed');
   });
 
   $('exp-f-total')?.addEventListener('input', autoCalcGstFromTotal);

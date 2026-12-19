@@ -162,7 +162,7 @@ const TAB_TITLES = {
   suppliers: 'Parts & Trade Suppliers Hub',
   variations: 'On-Site Variation Sign-Off',
   chaser: 'Overdue Invoice Chaser',
-  expenses: 'Glovebox Receipts & BAS GST Tracker',
+  expenses: 'Glovebox Receipt & GST Summary (Accountant CSV)',
   vault: 'Job Vault — Past Jobs, Sent Links & Saved Photos',
   recycle: 'Recycle Bin — Restore or Permanently Delete',
   batch: '5 PM Batch Dump',
