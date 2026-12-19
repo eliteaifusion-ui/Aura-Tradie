@@ -1574,6 +1574,7 @@ function vaultKindMeta(kind) {
   if (kind === 'saved_file') return { icon: '📎', label: 'Saved File', color: '#a78bfa' };
   if (kind === 'saved_note') return { icon: '📝', label: 'Saved Note', color: '#fde68a' };
   if (kind === 'cleaned_doc') return { icon: '✨', label: 'Cleaned Paperwork', color: '#a78bfa' };
+  if (kind === 'receipt') return { icon: '🧤', label: 'Receipt / BAS', color: '#34d399' };
   if (kind === 'quote') return { icon: '💰', label: '3-Tier Quote', color: '#fbbf24' };
   if (kind === 'runsheet') return { icon: '🚐', label: 'Run Sheet', color: '#7dd3fc' };
   if (kind === 'takeoff') return { icon: '📐', label: 'Material Takeoff', color: '#6ee7b7' };
@@ -1698,9 +1699,9 @@ function renderVault() {
   // LIST VIEWS: All / Completed Jobs / Invoices / Links / Files & Notes
   const filtered = searched.filter((item) => {
     if (filter === 'jobs') return item.kind === 'completed_job';
-    if (filter === 'invoices') return item.kind === 'invoice';
+    if (filter === 'invoices') return item.kind === 'invoice' || item.kind === 'receipt';
     if (filter === 'links') return (item.sentLinks || []).length > 0 || item.kind === 'customer_link' || item.kind === 'saved_link' || item.kind === 'variation_link';
-    if (filter === 'files') return item.kind === 'saved_file' || item.kind === 'saved_note' || item.kind === 'cleaned_doc' || (item.files || []).length > 0;
+    if (filter === 'files') return item.kind === 'saved_file' || item.kind === 'saved_note' || item.kind === 'cleaned_doc' || item.kind === 'receipt' || (item.files || []).length > 0;
     return true;
   });
 
@@ -1784,8 +1785,8 @@ function renderVault() {
             .map(
               (p) => `
             <div class="thumb-card">
-              <a href="${escapeHtml(photoSrc(p))}" class="${item.kind === 'logo' ? 'vault-logo-zoom' : ''}" data-zoom-src="${escapeHtml(photoSrc(p))}" target="_blank" title="${item.kind === 'logo' ? 'Click to view large logo' : 'Open full photo'}">
-                <img src="${escapeHtml(photoSrc(p))}" alt="${escapeHtml(p.name || 'Photo')}" style="height:76px; ${item.kind === 'logo' ? 'object-fit:contain; background:#fff; padding:4px; cursor:zoom-in' : ''}" loading="lazy" />
+              <a href="${escapeHtml(photoSrc(p))}" class="${item.kind === 'logo' ? 'vault-logo-zoom' : item.kind === 'receipt' ? 'vault-receipt-zoom' : ''}" data-zoom-src="${escapeHtml(photoSrc(p))}" data-zoom-title="${escapeHtml(item.title || 'Receipt Photo')}" target="_blank" title="${item.kind === 'logo' ? 'Click to view large logo' : item.kind === 'receipt' ? 'Click to zoom receipt photo' : 'Open full photo'}">
+                <img src="${escapeHtml(photoSrc(p))}" alt="${escapeHtml(p.name || 'Photo')}" style="height:76px; ${item.kind === 'logo' ? 'object-fit:contain; background:#fff; padding:4px; cursor:zoom-in' : item.kind === 'receipt' ? 'cursor:zoom-in' : ''}" loading="lazy" />
               </a>
               <div class="thumb-footer">
                 <span class="thumb-label">${escapeHtml(p.tag || p.name || 'Photo')}</span>
@@ -1860,6 +1861,21 @@ function renderVault() {
       a.addEventListener('click', (e) => {
         e.preventDefault();
         openLogoLightbox(a.dataset.zoomSrc || a.getAttribute('href'));
+      });
+    });
+    card.querySelectorAll('.vault-receipt-zoom').forEach((a) => {
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        const modal = $('receipt-zoom-modal');
+        const img = $('receipt-zoom-img');
+        const titleEl = $('receipt-zoom-title');
+        const src = a.dataset.zoomSrc || a.getAttribute('href');
+        if (modal && img && src) {
+          img.src = src;
+          if (titleEl) titleEl.textContent = `🧤 ${a.dataset.zoomTitle || 'Receipt Photo'}`;
+          modal.dataset.currentSrc = src;
+          modal.classList.add('open');
+        }
       });
     });
     card.querySelector('.vault-open-btn')?.addEventListener('click', () => openVaultJobInWorkspace(item));
@@ -2607,6 +2623,7 @@ async function init() {
     compressImageFile,
     showToast,
     escapeHtml,
+    chooseVaultFolder,
     refreshVault: () => Promise.all([fetchVault(), fetchRecycleBin()]),
   });
   window.__expensesTracker.refreshExpenses();

@@ -46,7 +46,7 @@ function fmtMoney(n) {
   return `$${(Number(n) || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, refreshVault }) {
+export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, refreshVault, chooseVaultFolder }) {
   const $ = (id) => document.getElementById(id);
 
   let expenses = [];
@@ -299,7 +299,8 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
             <div style="font-size:18px; font-weight:900; color:#f8fafc">${fmtMoney(it.totalIncGst)}</div>
             <div style="font-size:11.5px; color:#6ee7b7; font-weight:700">GST: ${fmtMoney(it.hasGst === false ? 0 : it.gstAmount)}</div>
             <div style="font-size:11px; color:var(--text-dim)">Ex-GST: ${fmtMoney(it.exGst)}</div>
-            <div style="display:flex; gap:5px; margin-top:4px">
+            <div style="display:flex; gap:5px; margin-top:4px; flex-wrap:wrap; justify-content:flex-end">
+              <button class="btn ${it.vaultItemId ? 'btn-secondary' : 'btn-purple'} btn-sm exp-vault-btn" type="button" title="Save or move this receipt into a Job Vault folder">${it.vaultItemId ? '📁 Vault Folder' : '🔐 Save to Vault'}</button>
               <button class="btn btn-secondary btn-sm exp-edit-btn" type="button">✏️ Edit</button>
               <button class="btn btn-danger btn-sm exp-del-btn" type="button" title="Move receipt to Recycle Bin">🗑️</button>
             </div>
@@ -309,6 +310,27 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
 
       card.querySelector('.exp-photo-thumb-btn')?.addEventListener('click', () => {
         openReceiptModal(photo.url, `${it.supplier || 'Receipt'} (${it.date || ''})`);
+      });
+      card.querySelector('.exp-vault-btn')?.addEventListener('click', async () => {
+        const picked = chooseVaultFolder
+          ? await chooseVaultFolder({ title: `🔐 Save "${it.supplier || 'Receipt'}" to Folder`, currentFolderId: it.vaultFolderId || '' })
+          : { folderId: '', folderName: 'Job Vault' };
+        if (!picked) return;
+        const r = await fetch(`/api/expenses/${encodeURIComponent(it.id)}/save-to-vault`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ folderId: picked.folderId }),
+        });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          it.vaultItemId = d.expense.vaultItemId;
+          it.vaultFolderId = d.expense.vaultFolderId;
+          renderExpenses();
+          refreshVault?.();
+          showToast(`🔐 Saved receipt into "${picked.folderName}"!`);
+        } else {
+          showToast(d.error || 'Could not save receipt to Vault');
+        }
       });
       card.querySelector('.exp-edit-btn')?.addEventListener('click', () => populateFormForEdit(it));
       card.querySelector('.exp-del-btn')?.addEventListener('click', async () => {
@@ -455,10 +477,21 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
         showToast('✅ Receipt updated!');
       } else {
         const saveToVault = Boolean($('exp-f-save-vault')?.checked);
+        let folderId = '';
+        let folderName = 'Job Vault';
+        if (saveToVault && chooseVaultFolder) {
+          const picked = await chooseVaultFolder({ title: `🔐 Pick Vault Folder for "${supplier}" Receipt` });
+          if (!picked) {
+            if (btn) { btn.disabled = false; btn.textContent = origText; }
+            return;
+          }
+          folderId = picked.folderId;
+          folderName = picked.folderName || 'Job Vault';
+        }
         const res = await fetch('/api/expenses', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...payload, receiptPhotos: pendingPhotos, saveToVault }),
+          body: JSON.stringify({ ...payload, receiptPhotos: pendingPhotos, saveToVault, folderId }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save receipt');
@@ -466,7 +499,11 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
         resetForm();
         renderExpenses();
         if (saveToVault) refreshVault?.();
-        showToast(`✅ Saved ${supplier} (${fmtMoney(data.expense.totalIncGst)} • GST ${fmtMoney(data.expense.gstAmount)}) to BAS Tracker!`);
+        showToast(
+          saveToVault
+            ? `✅ Saved ${supplier} (${fmtMoney(data.expense.totalIncGst)}) to BAS + "${folderName}"!`
+            : `✅ Saved ${supplier} (${fmtMoney(data.expense.totalIncGst)} • GST ${fmtMoney(data.expense.gstAmount)}) to BAS Tracker!`
+        );
       }
     } catch (err) {
       showToast(`Save error: ${err.message}`);

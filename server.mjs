@@ -728,19 +728,30 @@ function moveToRecycleBin({ binType, title, subtitle = '', category = 'Item', ic
 function permanentlyPurgeBinEntryFiles(entry) {
   if (!entry) return;
   const scoped = getScopedDirs();
+  // Collect URLs still referenced by live expenses or vault items so deleting a copy never breaks the other!
+  const activeUrls = new Set();
+  loadExpenses().forEach((e) => (e.receiptPhotos || []).forEach((f) => { if (f?.url) activeUrls.add(f.url); }));
+  loadVaultIndex().forEach((it) => {
+    [...(it.files || []), ...(it.photos || []), ...(it.sitePhotos || []), ...(it.paperworkPhotos || [])].forEach((f) => {
+      if (f?.url) activeUrls.add(f.url);
+    });
+  });
+
   if (entry.binType === 'expense') {
     const exp = entry.payload?.expense;
     if (!exp) return;
     const safeId = String(exp.id || '').replace(/[^a-zA-Z0-9-_]/g, '_');
-    (exp.receiptPhotos || []).forEach((f) => {
-      if (f?.url && f.url.startsWith(scoped.mediaPrefix + '/')) {
+    const photos = exp.receiptPhotos || [];
+    const anyStillUsed = photos.some((f) => f?.url && activeUrls.has(f.url));
+    photos.forEach((f) => {
+      if (f?.url && !activeUrls.has(f.url) && f.url.startsWith(scoped.mediaPrefix + '/')) {
         const fp = path.resolve(scoped.vaultDir, decodeURIComponent(f.url.slice((scoped.mediaPrefix + '/').length)));
         if (fp.startsWith(scoped.vaultDir) && fs.existsSync(fp) && !fs.statSync(fp).isDirectory()) {
           try { fs.unlinkSync(fp); } catch { /* ignore */ }
         }
       }
     });
-    if (safeId) {
+    if (safeId && !anyStillUsed) {
       try { fs.rmSync(path.join(scoped.vaultDir, safeId), { recursive: true, force: true }); } catch { /* ignore */ }
     }
     return;
@@ -749,15 +760,18 @@ function permanentlyPurgeBinEntryFiles(entry) {
   const item = entry.payload?.item;
   if (!item) return;
   const safeId = String(item.id || '').replace(/[^a-zA-Z0-9-_]/g, '_');
-  [...(item.files || []), ...(item.photos || [])].forEach((f) => {
-    if (f?.url && f.url.startsWith(scoped.filesPrefix + '/')) {
-      const fp = path.resolve(scoped.vaultDir, decodeURIComponent(f.url.slice((scoped.filesPrefix + '/').length)));
+  const itemMedia = [...(item.files || []), ...(item.photos || []), ...(item.sitePhotos || []), ...(item.paperworkPhotos || [])];
+  const anyStillUsed = itemMedia.some((f) => f?.url && activeUrls.has(f.url));
+  itemMedia.forEach((f) => {
+    if (f?.url && !activeUrls.has(f.url) && (f.url.startsWith(scoped.filesPrefix + '/') || f.url.startsWith(scoped.mediaPrefix + '/'))) {
+      const prefix = f.url.startsWith(scoped.filesPrefix + '/') ? scoped.filesPrefix + '/' : scoped.mediaPrefix + '/';
+      const fp = path.resolve(scoped.vaultDir, decodeURIComponent(f.url.slice(prefix.length)));
       if (fp.startsWith(scoped.vaultDir) && fs.existsSync(fp) && !fs.statSync(fp).isDirectory()) {
         try { fs.unlinkSync(fp); } catch { /* ignore */ }
       }
     }
   });
-  if (safeId) {
+  if (safeId && !anyStillUsed) {
     try { fs.rmSync(path.join(scoped.vaultDir, safeId), { recursive: true, force: true }); } catch { /* ignore */ }
   }
 }
@@ -6655,6 +6669,7 @@ Return ONLY valid JSON:
       const kindLabels = {
         completed_job: { label: 'Job Report', icon: '📋' },
         cleaned_doc: { label: 'Cleaned Paperwork', icon: '✨' },
+        receipt: { label: 'Receipt / BAS', icon: '🧤' },
         invoice: { label: 'Invoice', icon: '🧾' },
         quote: { label: '3-Tier Quote', icon: '💰' },
         variation: { label: 'Variation', icon: '🛡️' },
@@ -6881,10 +6896,10 @@ Return ONLY valid JSON:
       all.unshift(entry);
       saveExpenses(all);
 
-      if (body.saveToVault) {
-        upsertVaultEntry({
+      if (body.saveToVault !== false) {
+        const vEntry = upsertVaultEntry({
           id: `v-${id}`,
-          kind: 'cleaned_doc',
+          kind: 'receipt',
           title: `Receipt: ${entry.supplier} ($${entry.totalIncGst.toFixed(2)})`,
           ref: entry.invoiceRef || `${entry.fyLabel} ${entry.quarter}`,
           clientName: entry.jobTag || entry.category,
@@ -6895,12 +6910,46 @@ Return ONLY valid JSON:
           photos: receiptPhotos,
           folderId: String(body.folderId || ''),
         });
+        entry.vaultItemId = vEntry.id;
+        entry.vaultFolderId = String(body.folderId || '');
+        const idxSaved = all.findIndex((x) => x.id === id);
+        if (idxSaved !== -1) {
+          all[idxSaved] = entry;
+          saveExpenses(all);
+        }
       }
 
       return sendJson(res, 200, { ok: true, expense: entry });
     } catch (err) {
       return sendJson(res, 500, { ok: false, error: err.message || 'Could not save receipt expense.' });
     }
+  }
+
+  const expVaultMatch = urlPath.match(/^\/api\/expenses\/([^/]+)\/save-to-vault$/);
+  if (req.method === 'POST' && expVaultMatch) {
+    const id = decodeURIComponent(expVaultMatch[1]);
+    const body = await readJsonBody(req);
+    const folderId = String(body.folderId || '');
+    const all = loadExpenses();
+    const idx = all.findIndex((x) => x.id === id);
+    if (idx === -1) return sendJson(res, 404, { ok: false, error: 'Expense not found.' });
+    const entry = all[idx];
+    const vEntry = upsertVaultEntry({
+      id: `v-${entry.id}`,
+      kind: 'receipt',
+      title: `Receipt: ${entry.supplier} ($${(Number(entry.totalIncGst) || 0).toFixed(2)})`,
+      ref: entry.invoiceRef || `${entry.fyLabel || ''} ${entry.quarter || ''}`.trim(),
+      clientName: entry.jobTag || entry.category,
+      amount: `$${(Number(entry.totalIncGst) || 0).toFixed(2)} (GST $${(Number(entry.gstAmount) || 0).toFixed(2)})`,
+      dateCompleted: entry.date,
+      summary: `${entry.category || 'Other'} • ${entry.supplierAbn ? `ABN ${entry.supplierAbn} • ` : ''}${entry.notes || (entry.lineItems || []).join(', ')}`.trim(),
+      status: 'BAS Logged',
+      photos: entry.receiptPhotos || [],
+      folderId,
+    });
+    all[idx] = { ...entry, vaultItemId: vEntry.id, vaultFolderId: folderId, updatedAt: new Date().toISOString() };
+    saveExpenses(all);
+    return sendJson(res, 200, { ok: true, expense: all[idx], vaultItem: vEntry });
   }
 
   const expenseIdMatch = urlPath.match(/^\/api\/expenses\/([^/]+)$/);
