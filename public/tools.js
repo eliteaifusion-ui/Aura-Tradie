@@ -2,7 +2,7 @@ import { buildSupplierUrl, getSuppliersForTrade, renderSupplierBuyChipsHtml } fr
 import { attachLiveVoiceButton } from './voice.js';
 
 // Modular Desktop Controller for Trade Power Tools:
-// 1. 30-Second Good / Better / Best Quotes
+// 1. Single "Can't Resist" Quotes (Job List + Live Editor)
 // 2. Morning Crew Run Sheets & Wholesaler Pick-List
 // 3. Blueprint / Scope -> Material Takeoff & Wastage Calculator
 // 4. 15-Second "While You're Here" Variation Sign-Off (with live /v/:id approval tracking)
@@ -89,9 +89,13 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
   }
 
   // =========================================================================
-  // 1. "CAN'T RESIST" GOOD / BETTER / BEST CLOSING QUOTE ENGINE + LIVE EDITOR
+  // 1. SINGLE "CAN'T RESIST" QUOTE ENGINE (CHECKLIST + LIVE EDITOR)
   // =========================================================================
-  let quoteScopeItems = [];
+  // Start with 2 clean editable boxes right away so tradies can type straight in!
+  let quoteScopeItems = [
+    { task: '', price: '' },
+    { task: '', price: '' },
+  ];
   let activeQuote = null;
 
   wireFileZone('q-dropzone', 'q-file-input', 'q-file-btn', 'quote', 'q-thumbs');
@@ -111,58 +115,83 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     });
   });
 
+  function syncQuoteListTotal() {
+    const totalEl = $('q-list-total');
+    if (!totalEl) return;
+    const filled = quoteScopeItems.filter((it) => String(it.task || '').trim());
+    const sum = filled.reduce((s, it) => s + (Number(it.price) > 0 ? Number(it.price) : 0), 0);
+    totalEl.textContent = sum > 0
+      ? `Total: $${sum.toFixed(2)} ex GST ($${(sum * 1.1).toFixed(2)} inc)`
+      : filled.length
+        ? `${filled.length} item(s)`
+        : '';
+  }
+
   function renderQuoteScopeList() {
     const box = $('q-scope-list');
-    const totalEl = $('q-list-total');
     if (!box) return;
-    const sum = quoteScopeItems.reduce((s, it) => s + (Number(it.price) > 0 ? Number(it.price) : 0), 0);
-    if (totalEl) {
-      totalEl.textContent = sum > 0 ? `List Total: $${sum.toFixed(2)} ex GST ($${(sum * 1.1).toFixed(2)} inc)` : quoteScopeItems.length ? `${quoteScopeItems.length} item(s)` : '';
-    }
-    if (!quoteScopeItems.length) {
-      box.innerHTML = '';
-      return;
-    }
+    const placeholders = [
+      'e.g. Replace gas line',
+      'e.g. Installing 2 toilets',
+      'e.g. Fit new hot water tempering valve',
+      'e.g. Test pressure & clean up site',
+    ];
     box.innerHTML = quoteScopeItems.map((it, i) => `
-      <div style="display:flex; align-items:center; gap:7px; background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:6px 9px; font-size:12.5px">
-        <span style="color:var(--accent); font-weight:800">${i + 1}.</span>
-        <span style="flex:1; min-width:0; word-break:break-word">${escapeHtml(it.task)}</span>
-        ${Number(it.price) > 0 ? `<strong style="color:#6ee7b7; white-space:nowrap">$${Number(it.price).toFixed(2)}</strong>` : '<span style="font-size:11px; color:var(--text-dim); white-space:nowrap">AI priced</span>'}
-        <button class="btn btn-ghost btn-sm q-del-scope-item" type="button" data-idx="${i}" style="padding:2px 6px; min-height:auto" title="Remove item">×</button>
+      <div style="display:flex; align-items:center; gap:6px; background:var(--surface-2); border:1px solid var(--border); border-radius:9px; padding:6px 8px">
+        <span style="color:var(--accent); font-weight:800; font-size:12px; min-width:18px">${i + 1}.</span>
+        <input type="text" class="field-input q-box-task" data-idx="${i}" value="${escapeHtml(it.task || '')}" placeholder="${placeholders[i % placeholders.length]}" style="flex:1; min-width:130px; padding:7px 9px; font-size:13px" />
+        <input type="number" step="1" min="0" class="field-input q-box-price" data-idx="${i}" value="${it.price !== '' && it.price !== null && it.price !== undefined ? escapeHtml(String(it.price)) : ''}" placeholder="$ (opt)" style="width:92px; padding:7px 8px; font-size:12.5px; text-align:right" />
+        <button class="btn btn-ghost btn-sm q-del-scope-item" type="button" data-idx="${i}" style="padding:5px 7px; min-height:auto; color:#fca5a5" title="Delete this box">🗑️</button>
       </div>
     `).join('');
+
+    box.querySelectorAll('.q-box-task').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        quoteScopeItems[Number(inp.dataset.idx)].task = inp.value;
+        syncQuoteListTotal();
+      });
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const idx = Number(inp.dataset.idx);
+          if (idx === quoteScopeItems.length - 1) {
+            addQuoteScopeItem();
+          } else {
+            box.querySelector(`.q-box-task[data-idx="${idx + 1}"]`)?.focus();
+          }
+        }
+      });
+    });
+    box.querySelectorAll('.q-box-price').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const raw = inp.value.trim();
+        quoteScopeItems[Number(inp.dataset.idx)].price = raw !== '' ? Math.max(0, Number(raw) || 0) : '';
+        syncQuoteListTotal();
+      });
+    });
     box.querySelectorAll('.q-del-scope-item').forEach((b) => {
       b.addEventListener('click', () => {
-        quoteScopeItems.splice(Number(b.dataset.idx), 1);
+        const idx = Number(b.dataset.idx);
+        if (quoteScopeItems.length <= 1) {
+          quoteScopeItems[0] = { task: '', price: '' };
+        } else {
+          quoteScopeItems.splice(idx, 1);
+        }
         renderQuoteScopeList();
       });
     });
+    syncQuoteListTotal();
   }
 
   function addQuoteScopeItem() {
-    const taskInp = $('q-item-task');
-    const priceInp = $('q-item-price');
-    const task = (taskInp?.value || '').trim();
-    if (!task) {
-      taskInp?.focus();
-      return;
-    }
-    const rawPrice = (priceInp?.value || '').trim();
-    const price = rawPrice !== '' ? Math.max(0, Number(rawPrice) || 0) : '';
-    quoteScopeItems.push({ task, price });
-    if (taskInp) taskInp.value = '';
-    if (priceInp) priceInp.value = '';
+    quoteScopeItems.push({ task: '', price: '' });
     renderQuoteScopeList();
-    taskInp?.focus();
+    const inputs = $('q-scope-list')?.querySelectorAll('.q-box-task');
+    if (inputs?.length) inputs[inputs.length - 1].focus();
   }
 
   $('btn-q-add-item')?.addEventListener('click', addQuoteScopeItem);
-  $('q-item-task')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); addQuoteScopeItem(); }
-  });
-  $('q-item-price')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); addQuoteScopeItem(); }
-  });
+  renderQuoteScopeList();
 
   function calcIncGstLabel(priceExGst, providedInc) {
     const n = Number(String(priceExGst || '').replace(/[^0-9.]/g, '')) || 0;
@@ -183,18 +212,16 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
   }
 
   $('btn-run-quote')?.addEventListener('click', async (e) => {
-    // Auto-add any item currently typed in the task box if the tradie forgot to press + Add
-    if (($('q-item-task')?.value || '').trim()) addQuoteScopeItem();
-
     const btn = e.currentTarget;
     const inquiryNote = $('q-note').value.trim();
-    if (!inquiryNote && !quoteScopeItems.length && !toolFiles.quote.length) {
-      showToast('Add items to your list, drop photos, or enter your quote notes first.');
-      $('q-item-task')?.focus();
+    const filledItems = quoteScopeItems.filter((it) => String(it.task || '').trim());
+    if (!inquiryNote && !filledItems.length && !toolFiles.quote.length) {
+      showToast('Type at least one job in a box above (e.g. "Replace gas line") first!');
+      $('q-scope-list')?.querySelector('.q-box-task')?.focus();
       return;
     }
     btn.disabled = true;
-    btn.textContent = '⏳ Crafting Can\'t-Resist Proposal...';
+    btn.textContent = '⏳ Crafting Can\'t-Resist Quote...';
     try {
       const res = await fetch('/api/tools/quote', {
         method: 'POST',
@@ -202,7 +229,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         body: JSON.stringify({
           ...getAiConfig(),
           inquiryNote,
-          scopeItems: quoteScopeItems,
+          scopeItems: filledItems,
           images: toolFiles.quote,
           profile: getProfile(),
           audience: $('q-audience').value,
@@ -215,7 +242,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Quote generation failed');
       renderQuoteOutput(data.quote);
-      showToast('🔥 Your Can\'t-Resist Proposal is ready — click any word or price to edit!');
+      showToast('🔥 Your Can\'t-Resist Quote is ready — click any word or price to edit!');
     } catch (err) {
       showToast(`Quote error: ${err.message}`);
     } finally {
@@ -228,77 +255,167 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     const q = structuredClone(qInput || {});
     q.heroPitch = q.heroPitch || q.summary || '';
     q.whyUs = Array.isArray(q.whyUs) ? q.whyUs : [];
-    q.tiers = Array.isArray(q.tiers) ? q.tiers : [];
     q.inclusions = Array.isArray(q.inclusions) ? q.inclusions : [];
     q.exclusions = Array.isArray(q.exclusions) ? q.exclusions : [];
     q.clientEmail = q.clientEmail || { subject: '', body: '' };
+    q.taxRate = Number.isFinite(Number(q.taxRate)) ? Number(q.taxRate) : 10;
+
+    // Gracefully support any older Vault quote that had tiers[]
+    if (!Array.isArray(q.lineItems) || !q.lineItems.length) {
+      if (Array.isArray(q.tiers) && q.tiers.length) {
+        const picked = q.tiers[1] || q.tiers[0];
+        const parsed = Number(String(picked.priceExGst || '').replace(/[^0-9.]/g, '')) || 0;
+        q.estimatedTime = q.estimatedTime || picked.estimatedTime || '';
+        q.warranty = q.warranty || picked.warranty || '';
+        q.lineItems = [{
+          description: [picked.headline, ...(picked.bullets || [])].filter(Boolean).join(' — ') || q.jobTitle || 'Quoted Trade Work',
+          qty: 1,
+          unitPrice: parsed,
+        }];
+      } else {
+        q.lineItems = [{ description: q.jobTitle || 'Trade Services', qty: 1, unitPrice: 0 }];
+      }
+    }
+    q.lineItems = q.lineItems.map((li) => ({
+      description: String(li?.description || '').trim(),
+      qty: Math.max(0, Number(li?.qty ?? 1) || 1),
+      unitPrice: Math.max(0, Number(li?.unitPrice ?? 0) || 0),
+    }));
     activeQuote = q;
 
     const out = $('q-output');
     const p = getProfile();
     const accent = p.accentColor || '#d97706';
+    const fmt = (n) => `$${(Number(n) || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-    const convertTierToInvoice = (tierObj) => {
-      const prof = getProfile();
-      const parsedPrice = Number(String(tierObj?.priceExGst || '').replace(/[^0-9.]/g, '')) || Number(prof.calloutFee ?? 95);
+    const calcQuoteTotals = () => {
+      const subtotal = q.lineItems.reduce((s, li) => s + (Number(li.qty) || 0) * (Number(li.unitPrice) || 0), 0);
+      const gst = subtotal * ((Number(q.taxRate) || 0) / 100);
+      return { subtotal, gst, total: subtotal + gst };
+    };
+
+    const syncQuoteTotalsUi = () => {
+      const t = calcQuoteTotals();
+      if ($('q-tot-sub')) $('q-tot-sub').textContent = fmt(t.subtotal);
+      if ($('q-tot-gst')) $('q-tot-gst').textContent = fmt(t.gst);
+      if ($('q-tot-inc')) $('q-tot-inc').textContent = fmt(t.total);
+    };
+
+    const renderQuoteLinesEditor = () => {
+      const tbody = $('q-lines-tbody');
+      if (!tbody) return;
+      tbody.innerHTML = q.lineItems.map((li, i) => `
+        <tr>
+          <td style="padding:6px 4px">
+            <input type="text" class="field-input q-li-desc" data-li="${i}" value="${escapeHtml(li.description)}" placeholder="Item / scope description" style="font-size:12.5px; padding:6px 8px" />
+          </td>
+          <td style="padding:6px 4px; width:72px">
+            <input type="number" step="0.5" min="0" class="field-input q-li-qty" data-li="${i}" value="${li.qty}" style="font-size:12.5px; padding:6px 7px; text-align:right" />
+          </td>
+          <td style="padding:6px 4px; width:112px">
+            <input type="number" step="0.01" min="0" class="field-input q-li-price" data-li="${i}" value="${Number(li.unitPrice).toFixed(2)}" style="font-size:12.5px; padding:6px 7px; text-align:right" />
+          </td>
+          <td class="q-li-rowtotal" data-li="${i}" style="padding:6px 6px; width:100px; text-align:right; font-weight:700; color:#f8fafc; font-size:12.5px; white-space:nowrap">${fmt(li.qty * li.unitPrice)}</td>
+          <td style="padding:6px 2px; width:34px; text-align:center">
+            <button class="btn btn-ghost btn-sm q-li-del" data-li="${i}" type="button" style="padding:2px 6px; min-height:auto" title="Remove row">×</button>
+          </td>
+        </tr>
+      `).join('');
+
+      tbody.querySelectorAll('.q-li-desc').forEach((inp) => inp.addEventListener('input', () => {
+        q.lineItems[Number(inp.dataset.li)].description = inp.value;
+      }));
+      tbody.querySelectorAll('.q-li-qty').forEach((inp) => inp.addEventListener('input', () => {
+        const i = Number(inp.dataset.li);
+        q.lineItems[i].qty = Math.max(0, Number(inp.value) || 0);
+        const rt = tbody.querySelector(`.q-li-rowtotal[data-li="${i}"]`);
+        if (rt) rt.textContent = fmt(q.lineItems[i].qty * q.lineItems[i].unitPrice);
+        syncQuoteTotalsUi();
+      }));
+      tbody.querySelectorAll('.q-li-price').forEach((inp) => inp.addEventListener('input', () => {
+        const i = Number(inp.dataset.li);
+        q.lineItems[i].unitPrice = Math.max(0, Number(inp.value) || 0);
+        const rt = tbody.querySelector(`.q-li-rowtotal[data-li="${i}"]`);
+        if (rt) rt.textContent = fmt(q.lineItems[i].qty * q.lineItems[i].unitPrice);
+        syncQuoteTotalsUi();
+      }));
+      tbody.querySelectorAll('.q-li-del').forEach((btn) => btn.addEventListener('click', () => {
+        if (q.lineItems.length <= 1) {
+          q.lineItems[0] = { description: '', qty: 1, unitPrice: 0 };
+        } else {
+          q.lineItems.splice(Number(btn.dataset.li), 1);
+        }
+        renderQuoteLinesEditor();
+        syncQuoteTotalsUi();
+      }));
+      syncQuoteTotalsUi();
+    };
+
+    const convertQuoteToInvoice = () => {
       const today = new Date().toISOString().slice(0, 10);
       const due = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
       const invNo = `INV-${Date.now().toString().slice(-4)}`;
       if ($('inv-client')) $('inv-client').value = q.clientName || '';
       if ($('inv-address')) $('inv-address').value = q.propertyAddress || '';
-      if ($('inv-notes')) $('inv-notes').value = `${q.jobTitle || ''}\n${tierObj?.tier || ''} — ${tierObj?.headline || ''}\n${(tierObj?.bullets || []).join(', ')}`.trim();
+      if ($('inv-notes')) $('inv-notes').value = q.heroPitch || q.jobTitle || '';
       renderInvoiceOutput({
         invoiceNumber: invNo,
         issueDate: today,
         dueDate: due,
         paymentTerms: 'Net 7 Days',
         clientName: q.clientName || '',
-        clientEmail: '',
+        clientEmail: q.clientContact && q.clientContact.includes('@') ? q.clientContact : '',
         propertyAddress: q.propertyAddress || '',
-        jobTitle: q.jobTitle || tierObj?.headline || 'Trade Services',
-        workDescription: tierObj?.description || q.heroPitch,
-        taxRate: 10,
-        lineItems: [{ description: `${q.jobTitle || 'Quoted Work'} — ${tierObj?.tier || ''}: ${tierObj?.headline || ''}`, qty: 1, unitPrice: parsedPrice }],
+        jobTitle: q.jobTitle || 'Trade Services',
+        workDescription: q.heroPitch || '',
+        taxRate: Number(q.taxRate ?? 10),
+        lineItems: q.lineItems.filter((li) => li.description || li.unitPrice > 0).map((li) => ({
+          description: li.description || 'Trade Work',
+          qty: Number(li.qty) || 1,
+          unitPrice: Number(li.unitPrice) || 0,
+        })),
         payment: getInvoicePaymentObj(),
         paymentDetails: formatPaymentSummaryText(getInvoicePaymentObj(), invNo),
-        notes: `Converted from Quote ${q.quoteRef || ''} (${tierObj?.tier || 'Selected Option'}). Please use ${invNo} as your payment reference.`,
+        notes: `Converted from Quote ${q.quoteRef || ''}. Please use ${invNo} as your payment reference.`,
       });
       switchTab('invoices');
-      showToast(`🧾 Converted "${tierObj?.tier || 'Option'}" straight into Invoice ${invNo}!`);
+      showToast(`🧾 Converted Quote ${q.quoteRef || ''} straight into Invoice ${invNo}!`);
     };
 
     out.innerHTML = `
       <!-- LIVE AI EDIT BAR -->
       <div class="card no-print" style="margin-bottom:12px; padding:10px 14px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; border:1px solid rgba(167,139,250,0.4)">
-        <input type="text" id="q-refine-input" class="field-input" style="flex:1; min-width:210px" placeholder='✨ Ask AI to edit this quote (e.g. "drop Option 2 to $890", "add gutter guard", "make it punchier")...' />
+        <input type="text" id="q-refine-input" class="field-input" style="flex:1; min-width:210px" placeholder='✨ Ask AI to edit this quote (e.g. "add gutter clean $120", "drop total to $890", "make it friendlier")...' />
         <button class="btn btn-purple btn-sm" type="button" id="btn-q-refine">✨ AI Edit Quote</button>
-        <span style="font-size:11px; color:var(--text-dim)">Tip: click ANY text or price below to edit directly!</span>
+        <span style="font-size:11px; color:var(--text-dim)">Click ANY text, item or price below to edit directly!</span>
       </div>
 
       <div class="card" style="margin-bottom:14px; padding:0; overflow:hidden; border:1px solid rgba(245,158,11,0.35)">
-        <!-- BRANDED PROPOSAL BANNER -->
+        <!-- BRANDED QUOTE BANNER -->
         <div style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%); padding:20px 22px; border-bottom:4px solid ${escapeHtml(accent)}; display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap">
           <div style="display:flex; align-items:center; gap:14px; min-width:0; flex:1">
             ${p.logoDataUrl ? `<img src="${p.logoDataUrl}" alt="Logo" style="width:62px; height:62px; object-fit:contain; border-radius:10px; background:#fff; padding:4px; flex-shrink:0" />` : ''}
             <div style="min-width:0; flex:1">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px">
-                <span class="step-tag" style="background:rgba(245,158,11,0.2); color:#fde68a; border-color:rgba(245,158,11,0.45)">${escapeHtml(q.quoteRef || 'PROPOSAL')}</span>
+                <span class="step-tag" style="background:rgba(245,158,11,0.2); color:#fde68a; border-color:rgba(245,158,11,0.45)">${escapeHtml(q.quoteRef || 'QUOTE')}</span>
                 <span style="font-size:11.5px; color:#94a3b8">Valid <span contenteditable="true" class="editable" id="q-ed-valid" style="color:#fff; padding:0 3px">${escapeHtml(String(q.validDays || 14))}</span> days • ${escapeHtml(q.date || '')}</span>
+                ${q.estimatedTime || q.warranty ? `<span style="font-size:11.5px; color:#cbd5e1">• ⏱️ <span contenteditable="true" class="editable" id="q-ed-time">${escapeHtml(q.estimatedTime || '')}</span> • 🛡️ <span contenteditable="true" class="editable" id="q-ed-war">${escapeHtml(q.warranty || '')}</span></span>` : `<span style="font-size:11.5px; color:#cbd5e1">• ⏱️ <span contenteditable="true" class="editable" id="q-ed-time">TBC</span> • 🛡️ <span contenteditable="true" class="editable" id="q-ed-war">Workmanship Guarantee</span></span>`}
               </div>
-              <h2 contenteditable="true" class="editable" id="q-ed-title" style="margin:0; font-size:20px; color:#fff; letter-spacing:-0.015em; line-height:1.25">${escapeHtml(q.jobTitle || 'Your Custom Proposal')}</h2>
+              <h2 contenteditable="true" class="editable" id="q-ed-title" style="margin:0; font-size:20px; color:#fff; letter-spacing:-0.015em; line-height:1.25">${escapeHtml(q.jobTitle || 'Your Custom Quote')}</h2>
               <div style="font-size:12.5px; color:#cbd5e1; margin-top:4px">Prepared for <strong contenteditable="true" class="editable" id="q-ed-client" style="color:#fff">${escapeHtml(q.clientName || 'Valued Client')}</strong> • <span contenteditable="true" class="editable" id="q-ed-address">${escapeHtml(q.propertyAddress || 'To be confirmed')}</span></div>
             </div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap">
-            <button class="btn btn-primary btn-sm" type="button" id="q-to-invoice">🧾 Invoice Option 2</button>
+            <button class="btn btn-secondary btn-sm" type="button" id="q-copy-full">📋 Copy Quote</button>
+            <button class="btn btn-primary btn-sm" type="button" id="q-to-invoice">🧾 Convert to Invoice</button>
             <button class="btn btn-success btn-sm" type="button" id="q-send-gmail">📧 Send via Gmail</button>
             <button class="btn btn-purple btn-sm" type="button" id="q-save-vault">🔐 Save to Vault</button>
-            <button class="btn btn-secondary btn-sm" type="button" id="q-print-btn">🖨️ Save Proposal PDF</button>
+            <button class="btn btn-secondary btn-sm" type="button" id="q-print-btn">🖨️ Save Quote PDF</button>
           </div>
         </div>
 
         <div style="padding:18px 20px; display:grid; gap:16px">
-          <!-- HERO PITCH + COST OF WAITING -->
+          <!-- HERO PITCH + COST OF WAITING + BONUS -->
           <div style="display:grid; gap:10px">
             <p contenteditable="true" class="editable" id="q-ed-pitch" style="margin:0; font-size:14.5px; color:#f1f5f9; line-height:1.6">${escapeHtml(q.heroPitch)}</p>
             <div style="background:rgba(245,158,11,0.09); border-left:3px solid #f59e0b; padding:9px 13px; border-radius:0 8px 8px 0; font-size:12.5px; color:#fde68a">
@@ -309,32 +426,42 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             </div>
           </div>
 
-          <!-- 3-TIER EDITABLE IRRESISTIBLE OPTIONS -->
-          <div class="tier-grid">
-            ${q.tiers.map((t, i) => {
-              const incLabel = calcIncGstLabel(t.priceExGst, t.priceIncGst);
-              const isRec = i === 1;
-              return `
-                <div class="tier-card ${isRec ? 'recommended' : ''}" style="${isRec ? 'box-shadow:0 0 0 2px rgba(245,158,11,0.5), 0 12px 28px rgba(0,0,0,0.35); background:linear-gradient(180deg, rgba(245,158,11,0.09) 0%, var(--surface-2) 100%)' : ''}; display:flex; flex-direction:column">
-                  <div class="tier-head">
-                    <span class="step-tag">${i + 1}. ${escapeHtml(t.tier)}</span>
-                    <span contenteditable="true" class="editable q-ed-t-badge" data-ti="${i}" style="font-size:11px; color:${isRec ? '#fbbf24' : 'var(--accent)'}; font-weight:800">${escapeHtml(t.badge || '')}</span>
-                  </div>
-                  <h3 contenteditable="true" class="editable q-ed-t-head" data-ti="${i}" style="margin:8px 0 3px; font-size:16.5px">${escapeHtml(t.headline || '')}</h3>
-                  <div contenteditable="true" class="editable q-ed-t-ideal" data-ti="${i}" style="font-size:11.5px; color:#94a3b8; font-style:italic; margin-bottom:8px">${escapeHtml(t.idealFor || '')}</div>
-                  <div class="tier-price"><span contenteditable="true" class="editable q-ed-t-price" data-ti="${i}">${escapeHtml(t.priceExGst || '')}</span> <small style="font-size:11px; color:var(--text-muted); font-weight:600">ex GST</small></div>
-                  <div class="q-t-inc-label" data-ti="${i}" style="font-size:11.5px; color:#6ee7b7; font-weight:700; margin-top:-4px; margin-bottom:8px">${incLabel ? `${escapeHtml(incLabel)} inc GST` : ''}</div>
-                  <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px">⏱️ <span contenteditable="true" class="editable q-ed-t-time" data-ti="${i}">${escapeHtml(t.estimatedTime || '')}</span> • 🛡️ <span contenteditable="true" class="editable q-ed-t-war" data-ti="${i}">${escapeHtml(t.warranty || '')}</span></div>
-                  <p contenteditable="true" class="editable q-ed-t-desc" data-ti="${i}" style="font-size:12.5px; color:#cbd5e1; margin:0 0 8px; line-height:1.45">${escapeHtml(t.description || '')}</p>
-                  <label style="font-size:10.5px; color:var(--text-dim); margin-bottom:3px">Bullets (1 per line — edit freely):</label>
-                  <textarea class="field-textarea q-ed-t-bullets" data-ti="${i}" style="min-height:92px; font-size:12px; line-height:1.45; margin-bottom:10px; padding:7px 9px">${escapeHtml((t.bullets || []).join('\n'))}</textarea>
-                  <div style="background:rgba(16,185,129,0.12); border:1px dashed rgba(16,185,129,0.4); border-radius:7px; padding:6px 8px; font-size:11.5px; color:#6ee7b7; font-weight:700; margin-bottom:10px">🎁 <span contenteditable="true" class="editable q-ed-t-bonus" data-ti="${i}">${escapeHtml(t.bonusIncluded || '')}</span></div>
-                  <button class="btn ${isRec ? 'btn-primary' : 'btn-secondary'} btn-sm q-select-tier-inv" data-tier-idx="${i}" type="button" style="margin-top:auto; width:100%; justify-content:center">
-                    ${isRec ? '⚡ Invoice Recommended Option' : `Select Option ${i + 1} → Invoice`}
-                  </button>
+          <!-- LIVE EDITABLE ITEMIZED QUOTE TABLE -->
+          <div style="background:var(--surface-2); border:1px solid var(--border-strong); border-radius:12px; padding:12px 14px">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap">
+              <strong style="font-size:14px">📋 Itemized Scope &amp; Pricing (ex GST)</strong>
+              <button class="btn btn-secondary btn-sm" type="button" id="btn-q-add-line">➕ Add Line Item</button>
+            </div>
+            <div style="overflow-x:auto">
+              <table style="width:100%; border-collapse:collapse; min-width:480px">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); font-size:11px; color:var(--text-dim); text-transform:uppercase">
+                    <th style="text-align:left; padding:5px 4px">Description</th>
+                    <th style="text-align:right; padding:5px 4px; width:72px">Qty</th>
+                    <th style="text-align:right; padding:5px 4px; width:112px">Unit $</th>
+                    <th style="text-align:right; padding:5px 6px; width:100px">Amount</th>
+                    <th style="width:34px"></th>
+                  </tr>
+                </thead>
+                <tbody id="q-lines-tbody"></tbody>
+              </table>
+            </div>
+            <div style="display:flex; justify-content:flex-end; margin-top:12px; padding-top:10px; border-top:1px solid var(--border)">
+              <div style="min-width:250px; display:grid; gap:6px; font-size:13px">
+                <div style="display:flex; justify-content:space-between; color:var(--text-muted)">
+                  <span>Subtotal (ex GST)</span>
+                  <strong id="q-tot-sub" style="color:#f8fafc">$0.00</strong>
                 </div>
-              `;
-            }).join('')}
+                <div style="display:flex; justify-content:space-between; align-items:center; color:var(--text-muted)">
+                  <span>GST (<input type="number" id="q-ed-tax" min="0" max="30" step="0.5" value="${q.taxRate}" style="width:46px; background:var(--surface); border:1px solid var(--border); color:#f8fafc; border-radius:4px; padding:1px 4px; text-align:right; font-size:12px" />%)</span>
+                  <strong id="q-tot-gst" style="color:#6ee7b7">$0.00</strong>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:18px; padding-top:6px; border-top:1px solid var(--border-strong); color:#fbbf24">
+                  <strong>TOTAL (inc GST)</strong>
+                  <strong id="q-tot-inc">$0.00</strong>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- WHY CHOOSE US TRUST STRIP -->
@@ -357,14 +484,14 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             </div>
             <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.4); border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; justify-content:center">
               <div style="font-weight:800; font-size:13px; color:#fbbf24; margin-bottom:4px">👉 Ready to Go Ahead?</div>
-              <div contenteditable="true" class="editable" id="q-ed-cta" style="font-size:12.5px; color:#f8fafc; line-height:1.45">${escapeHtml(q.nextStepCta || 'Simply reply YES with Option 1, 2, or 3 and we will lock in your spot.')}</div>
+              <div contenteditable="true" class="editable" id="q-ed-cta" style="font-size:12.5px; color:#f8fafc; line-height:1.45">${escapeHtml(q.nextStepCta || 'Simply reply YES to approve this quote and we will lock in your spot.')}</div>
             </div>
           </div>
 
           <!-- SCOPE PROTECTION (EDITABLE) -->
           <div class="capture-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:12px">
             <div class="kv-card">
-              <small>✅ Included in Every Option (1 per line)</small>
+              <small>✅ Included (1 per line)</small>
               <textarea class="field-textarea" id="q-ed-inclusions" style="min-height:76px; font-size:12px; margin-top:6px; padding:7px 9px">${escapeHtml(q.inclusions.join('\n'))}</textarea>
             </div>
             <div class="kv-card">
@@ -406,11 +533,24 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       </div>
     `;
 
-    // Bind live in-place editing straight back into `q`
+    renderQuoteLinesEditor();
+    $('btn-q-add-line')?.addEventListener('click', () => {
+      q.lineItems.push({ description: '', qty: 1, unitPrice: 0 });
+      renderQuoteLinesEditor();
+      const descs = out.querySelectorAll('.q-li-desc');
+      descs[descs.length - 1]?.focus();
+    });
+    $('q-ed-tax')?.addEventListener('input', (e) => {
+      q.taxRate = Math.max(0, Math.min(30, Number(e.target.value) || 0));
+      syncQuoteTotalsUi();
+    });
+
     $('q-ed-title')?.addEventListener('input', (e) => { q.jobTitle = e.target.textContent.trim(); });
     $('q-ed-client')?.addEventListener('input', (e) => { q.clientName = e.target.textContent.trim(); });
     $('q-ed-address')?.addEventListener('input', (e) => { q.propertyAddress = e.target.textContent.trim(); });
     $('q-ed-valid')?.addEventListener('input', (e) => { q.validDays = Number(e.target.textContent.replace(/[^0-9]/g, '')) || 14; });
+    $('q-ed-time')?.addEventListener('input', (e) => { q.estimatedTime = e.target.textContent.trim(); });
+    $('q-ed-war')?.addEventListener('input', (e) => { q.warranty = e.target.textContent.trim(); });
     $('q-ed-pitch')?.addEventListener('input', (e) => { q.heroPitch = e.target.textContent.trim(); });
     $('q-ed-wait')?.addEventListener('input', (e) => { q.costOfWaiting = e.target.textContent.trim(); });
     $('q-ed-bonus')?.addEventListener('input', (e) => { q.bonusBanner = e.target.textContent.trim(); });
@@ -423,25 +563,6 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     $('q-ed-email-body')?.addEventListener('input', (e) => { q.clientEmail.body = e.target.value; });
     $('q-ed-sms')?.addEventListener('input', (e) => { q.clientSms = e.target.value; });
     $('q-ed-followup')?.addEventListener('input', (e) => { q.followUpSms = e.target.value; });
-
-    out.querySelectorAll('.q-ed-t-badge').forEach((el) => el.addEventListener('input', () => { q.tiers[Number(el.dataset.ti)].badge = el.textContent.trim(); }));
-    out.querySelectorAll('.q-ed-t-head').forEach((el) => el.addEventListener('input', () => { q.tiers[Number(el.dataset.ti)].headline = el.textContent.trim(); }));
-    out.querySelectorAll('.q-ed-t-ideal').forEach((el) => el.addEventListener('input', () => { q.tiers[Number(el.dataset.ti)].idealFor = el.textContent.trim(); }));
-    out.querySelectorAll('.q-ed-t-time').forEach((el) => el.addEventListener('input', () => { q.tiers[Number(el.dataset.ti)].estimatedTime = el.textContent.trim(); }));
-    out.querySelectorAll('.q-ed-t-war').forEach((el) => el.addEventListener('input', () => { q.tiers[Number(el.dataset.ti)].warranty = el.textContent.trim(); }));
-    out.querySelectorAll('.q-ed-t-desc').forEach((el) => el.addEventListener('input', () => { q.tiers[Number(el.dataset.ti)].description = el.textContent.trim(); }));
-    out.querySelectorAll('.q-ed-t-bonus').forEach((el) => el.addEventListener('input', () => { q.tiers[Number(el.dataset.ti)].bonusIncluded = el.textContent.trim(); }));
-    out.querySelectorAll('.q-ed-t-bullets').forEach((el) => el.addEventListener('input', () => {
-      q.tiers[Number(el.dataset.ti)].bullets = el.value.split('\n').map((s) => s.trim()).filter(Boolean);
-    }));
-    out.querySelectorAll('.q-ed-t-price').forEach((el) => el.addEventListener('input', () => {
-      const ti = Number(el.dataset.ti);
-      q.tiers[ti].priceExGst = el.textContent.trim();
-      const inc = calcIncGstLabel(q.tiers[ti].priceExGst, '');
-      q.tiers[ti].priceIncGst = inc;
-      const incEl = out.querySelector(`.q-t-inc-label[data-ti="${ti}"]`);
-      if (incEl) incEl.textContent = inc ? `${inc} inc GST` : '';
-    }));
     out.querySelectorAll('.q-ed-why-title').forEach((el) => el.addEventListener('input', () => { q.whyUs[Number(el.dataset.wi)].title = el.textContent.trim(); }));
     out.querySelectorAll('.q-ed-why-detail').forEach((el) => el.addEventListener('input', () => { q.whyUs[Number(el.dataset.wi)].detail = el.textContent.trim(); }));
 
@@ -475,16 +596,38 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       if (e.key === 'Enter') { e.preventDefault(); runAiQuoteRefine(); }
     });
 
-    $('q-to-invoice')?.addEventListener('click', () => convertTierToInvoice(q.tiers[1] || q.tiers[0] || {}));
-    out.querySelectorAll('.q-select-tier-inv').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.tierIdx || 0);
-        convertTierToInvoice(q.tiers[idx] || q.tiers[0] || {});
-      });
+    $('q-copy-full')?.addEventListener('click', async () => {
+      const totals = calcQuoteTotals();
+      const lines = [
+        `${p.businessName || 'QUOTE'}${q.quoteRef ? ` — ${q.quoteRef}` : ''}`,
+        [p.tradeType, p.phone, p.email, p.license].filter(Boolean).join(' • '),
+        '',
+        q.jobTitle || 'Quote',
+        `Prepared for: ${q.clientName || 'Valued Client'}${q.propertyAddress ? ` (${q.propertyAddress})` : ''}`,
+        `Valid: ${q.validDays || 14} days${q.estimatedTime ? ` • Est. Time: ${q.estimatedTime}` : ''}${q.warranty ? ` • ${q.warranty}` : ''}`,
+        '',
+        q.heroPitch || '',
+        q.bonusBanner ? `\n${q.bonusBanner}` : '',
+        '',
+        'SCOPE & PRICING (AUD):',
+        ...q.lineItems.map((li, i) => `${i + 1}. ${li.description || 'Trade Work'} — ${li.qty} x ${fmt(li.unitPrice)} = ${fmt(li.qty * li.unitPrice)} ex GST`),
+        '',
+        `Subtotal (ex GST): ${fmt(totals.subtotal)}`,
+        `GST (${Number(q.taxRate ?? 10)}%): ${fmt(totals.gst)}`,
+        `TOTAL (inc GST): ${fmt(totals.total)}`,
+        '',
+        ...(q.inclusions?.length ? ['Included:', ...q.inclusions.map((x) => `• ${x}`), ''] : []),
+        ...(q.exclusions?.length ? ['Exclusions:', ...q.exclusions.map((x) => `• ${x}`), ''] : []),
+        q.guaranteeText ? `${q.guaranteeTitle || 'Guarantee'}: ${q.guaranteeText}\n` : '',
+        q.nextStepCta || 'Reply YES to approve this quote and lock in your booking.',
+      ].filter((x) => x !== null && x !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      await navigator.clipboard.writeText(lines);
+      showToast('📋 Full quote copied — paste straight into SMS, WhatsApp, or Email!');
     });
 
+    $('q-to-invoice')?.addEventListener('click', convertQuoteToInvoice);
     $('q-send-gmail')?.addEventListener('click', async (e) => {
-      const to = prompt('Enter client email address to send this proposal via Gmail:', '');
+      const to = prompt('Enter client email address to send this quote via Gmail:', '');
       if (!to || !to.trim()) return;
       const btn = e.currentTarget;
       btn.disabled = true;
@@ -495,13 +638,13 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             to: to.trim(),
-            subject: q.clientEmail?.subject || `Proposal ${q.quoteRef} — ${q.jobTitle}`,
+            subject: q.clientEmail?.subject || `Quote ${q.quoteRef} — ${q.jobTitle}`,
             text: q.clientEmail?.body || '',
           }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
-        showToast(`📧 Proposal sent via Gmail (${data.from || ''})!`);
+        showToast(`📧 Quote sent via Gmail (${data.from || ''})!`);
       } catch (err) {
         showToast(err.message);
         if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
@@ -511,8 +654,9 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       }
     });
     $('q-save-vault')?.addEventListener('click', async () => {
-      const picked = await chooseVaultFolder?.({ title: '🔐 Save Proposal to Folder' });
+      const picked = await chooseVaultFolder?.({ title: '🔐 Save Quote to Folder' });
       if (!picked) return;
+      const totals = calcQuoteTotals();
       const res = await fetch('/api/vault/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -520,11 +664,11 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           id: `quote-${(q.quoteRef || Date.now().toString(36)).toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`,
           kind: 'quote',
           folderId: picked.folderId,
-          title: q.jobTitle || '3-Tier Proposal',
+          title: q.jobTitle || 'Quote',
           ref: q.quoteRef || 'QUOTE',
           clientName: q.clientName || '',
           address: q.propertyAddress || '',
-          amount: q.tiers[1]?.priceExGst || q.tiers[0]?.priceExGst || '',
+          amount: `${fmt(totals.total)} inc GST`,
           status: 'Quote Saved',
           sitePhotos: toolFiles.quote,
           summary: q.heroPitch,
@@ -533,12 +677,12 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       });
       if (res.ok) {
         refreshVault?.();
-        showToast(`🔐 Proposal saved into "${picked.folderName}"!`);
+        showToast(`🔐 Quote saved into "${picked.folderName}"!`);
       }
     });
     $('q-copy-email')?.addEventListener('click', async () => {
       await navigator.clipboard.writeText(`Subject: ${q.clientEmail?.subject}\n\n${q.clientEmail?.body}`);
-      showToast('📋 Proposal email copied!');
+      showToast('📋 Quote email copied!');
     });
     $('q-copy-sms')?.addEventListener('click', async () => {
       await navigator.clipboard.writeText(q.clientSms || '');
@@ -549,27 +693,27 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       showToast('⏰ 48-Hr follow-up SMS copied!');
     });
     $('q-print-btn')?.addEventListener('click', () => {
+      const totals = calcQuoteTotals();
       const w = window.open('', '_blank', 'width=940,height=980');
-      w.document.write(`<!DOCTYPE html><html><head><title>Proposal ${escapeHtml(q.quoteRef || '')}</title>
+      w.document.write(`<!DOCTYPE html><html><head><title>Quote ${escapeHtml(q.quoteRef || '')}</title>
         <style>
           *{box-sizing:border-box}
-          body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;padding:24px;color:#0f172a;max-width:900px;margin:0 auto}
+          body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;padding:24px;color:#0f172a;max-width:860px;margin:0 auto}
           .head{background:#0f172a;color:#fff;padding:22px 26px;border-bottom:6px solid ${escapeHtml(accent)};display:flex;justify-content:space-between;align-items:center;border-radius:12px 12px 0 0;gap:16px}
           .brand-wrap{display:flex;align-items:center;gap:14px}
           .logo{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:10px;padding:4px}
           .pitch{padding:18px 22px;background:#f8fafc;border:1px solid #e2e8f0;border-top:none;margin-bottom:16px;border-radius:0 0 12px 12px}
-          .pitch h2{margin:0 0 6px;font-size:20px;color:#0f172a}
+          .pitch h2{margin:0 0 6px;font-size:21px;color:#0f172a}
           .pitch p{margin:0;font-size:13.5px;color:#334155;line-height:1.55}
           .wait{margin-top:10px;padding:8px 12px;background:#fffbeb;border-left:4px solid #f59e0b;font-size:12px;color:#92400e;border-radius:0 6px 6px 0}
           .bonus{margin-top:10px;padding:8px 12px;background:#ecfdf5;border:1px solid #6ee7b7;font-size:12.5px;color:#065f46;font-weight:700;border-radius:8px}
-          .tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}
-          .t{border:1.5px solid #cbd5e1;border-radius:12px;padding:14px;display:flex;flex-direction:column}
-          .t.rec{border:2.5px solid #f59e0b;background:#fffbeb;box-shadow:0 8px 20px rgba(245,158,11,0.18)}
-          .tbadge{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;color:#b45309}
-          .pr{font-size:24px;font-weight:900;color:#0f172a;margin:6px 0 2px}
-          .inc{font-size:11.5px;color:#047857;font-weight:700;margin-bottom:6px}
-          .t ul{margin:6px 0 8px;padding-left:16px;font-size:12px;line-height:1.45}
-          .tbonus{margin-top:auto;padding:6px 8px;background:#ecfdf5;border:1px dashed #34d399;border-radius:6px;font-size:11px;color:#065f46;font-weight:700}
+          table{width:100%;border-collapse:collapse;margin:16px 0;font-size:13px}
+          th{background:#f1f5f9;text-align:left;padding:10px 12px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#475569;border-bottom:2px solid #cbd5e1}
+          td{padding:10px 12px;border-bottom:1px solid #e2e8f0;vertical-align:top}
+          .num{text-align:right;white-space:nowrap}
+          .totals{width:280px;margin-left:auto;font-size:13.5px;margin-top:4px;margin-bottom:16px}
+          .totals div{display:flex;justify-content:space-between;padding:5px 0}
+          .grand{border-top:2px solid #0f172a;font-size:18px;font-weight:900;color:#0f172a;padding-top:8px!important;margin-top:4px}
           .why{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
           .why-card{border:1px solid #e2e8f0;border-radius:8px;padding:10px;font-size:11.5px;background:#f8fafc}
           .guar{background:#eff6ff;border:1.5px solid #93c5fd;border-radius:10px;padding:12px 16px;margin:12px 0;font-size:12.5px;color:#1e3a8a}
@@ -583,49 +727,45 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           <div class="brand-wrap">
             ${p.logoDataUrl ? `<img class="logo" src="${p.logoDataUrl}" alt="Logo" />` : ''}
             <div>
-              <h1 style="margin:0;font-size:22px">${escapeHtml(p.businessName || 'Trade Proposal')}</h1>
+              <h1 style="margin:0;font-size:22px">${escapeHtml(p.businessName || 'Trade Quote')}</h1>
               <div style="font-size:12px;color:#cbd5e1;margin-top:3px">${escapeHtml([p.tradeType, p.phone, p.email, p.license].filter(Boolean).join(' • '))}</div>
             </div>
           </div>
           <div style="text-align:right;font-size:12px">
-            <strong style="font-size:14px">${escapeHtml(q.quoteRef || '')}</strong><br/>
+            <strong style="font-size:14px">${escapeHtml(q.quoteRef || 'QUOTE')}</strong><br/>
             Issued: ${escapeHtml(q.date || '')}<br/>
             Valid: ${q.validDays || 14} Days
           </div>
         </div>
         <div class="pitch">
-          <div style="font-size:11.5px;color:#64748b;margin-bottom:4px">Prepared for <strong>${escapeHtml(q.clientName || 'Valued Client')}</strong> • ${escapeHtml(q.propertyAddress || 'To be confirmed')}</div>
+          <div style="font-size:11.5px;color:#64748b;margin-bottom:4px">Prepared for <strong>${escapeHtml(q.clientName || 'Valued Client')}</strong> • ${escapeHtml(q.propertyAddress || 'To be confirmed')}${q.estimatedTime ? ` • Est. ${escapeHtml(q.estimatedTime)}` : ''}${q.warranty ? ` • ${escapeHtml(q.warranty)}` : ''}</div>
           <h2>${escapeHtml(q.jobTitle || '')}</h2>
           <p>${escapeHtml(q.heroPitch)}</p>
           ${q.costOfWaiting ? `<div class="wait"><strong>Why act sooner:</strong> ${escapeHtml(q.costOfWaiting)}</div>` : ''}
           ${q.bonusBanner ? `<div class="bonus">🎁 ${escapeHtml(q.bonusBanner)}</div>` : ''}
         </div>
-        <div class="tiers">
-          ${q.tiers.map((t, i) => `
-            <div class="t ${i === 1 ? 'rec' : ''}">
-              <div class="tbadge">Option ${i + 1}: ${escapeHtml(t.tier)} — ${escapeHtml(t.badge || '')}</div>
-              <h3 style="margin:6px 0 3px;font-size:15.5px">${escapeHtml(t.headline || '')}</h3>
-              ${t.idealFor ? `<div style="font-size:11px;color:#64748b;font-style:italic">${escapeHtml(t.idealFor)}</div>` : ''}
-              <div class="pr">${escapeHtml(t.priceExGst || '')} <span style="font-size:11px;font-weight:600;color:#64748b">ex GST</span></div>
-              <div class="inc">${escapeHtml(calcIncGstLabel(t.priceExGst, t.priceIncGst))} inc GST</div>
-              <div style="font-size:11px;color:#475569;margin-bottom:6px">⏱️ ${escapeHtml(t.estimatedTime || '')} • 🛡️ ${escapeHtml(t.warranty || '')}</div>
-              <p style="margin:0 0 6px;font-size:11.5px;color:#334155">${escapeHtml(t.description || '')}</p>
-              <ul>${(t.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join('')}</ul>
-              ${t.bonusIncluded ? `<div class="tbonus">🎁 ${escapeHtml(t.bonusIncluded)}</div>` : ''}
-            </div>
-          `).join('')}
+        <table>
+          <thead><tr><th>Description of Work</th><th class="num">Qty</th><th class="num">Unit Price (ex GST)</th><th class="num">Amount (ex GST)</th></tr></thead>
+          <tbody>
+            ${q.lineItems.map((li) => `<tr><td>${escapeHtml(li.description || '')}</td><td class="num">${li.qty}</td><td class="num">${fmt(li.unitPrice)}</td><td class="num"><strong>${fmt(li.qty * li.unitPrice)}</strong></td></tr>`).join('')}
+          </tbody>
+        </table>
+        <div class="totals">
+          <div><span>Subtotal (ex GST)</span><strong>${fmt(totals.subtotal)}</strong></div>
+          <div><span>GST (${Number(q.taxRate ?? 10)}%)</span><strong>${fmt(totals.gst)}</strong></div>
+          <div class="grand"><span>TOTAL (inc GST)</span><span>${fmt(totals.total)}</span></div>
         </div>
         ${q.whyUs.length ? `<div class="why">${q.whyUs.slice(0, 4).map((x) => `<div class="why-card"><strong>${escapeHtml(x.icon || '✅')} ${escapeHtml(x.title || '')}</strong><div style="color:#475569;margin-top:3px">${escapeHtml(x.detail || '')}</div></div>`).join('')}</div>` : ''}
         ${q.guaranteeText ? `<div class="guar"><strong>🛡️ ${escapeHtml(q.guaranteeTitle || 'Workmanship Guarantee')}:</strong> ${escapeHtml(q.guaranteeText)}</div>` : ''}
         <div class="inc-exc">
-          <div class="box"><strong>✅ Included in Every Option</strong><ul style="margin:5px 0 0;padding-left:16px">${q.inclusions.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>
+          <div class="box"><strong>✅ Included</strong><ul style="margin:5px 0 0;padding-left:16px">${q.inclusions.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>
           <div class="box"><strong>🛡️ Clear Exclusions</strong><ul style="margin:5px 0 0;padding-left:16px">${q.exclusions.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>
         </div>
         <div class="sign">
-          <div><strong>To Accept &amp; Lock In Your Booking:</strong><br/>${escapeHtml(q.nextStepCta || 'Tick your chosen option & sign below, or reply YES with Option 1, 2 or 3.')}<div style="margin-top:8px">☐ Option 1 &nbsp;&nbsp; ☐ Option 2 (Recommended) &nbsp;&nbsp; ☐ Option 3</div></div>
+          <div><strong>To Accept &amp; Lock In Your Booking:</strong><br/>${escapeHtml(q.nextStepCta || 'Sign below or reply YES to approve this quote and lock in your spot.')}</div>
           <div><div class="sigline"></div><div style="font-size:11px;color:#64748b;margin-top:3px">Client Signature &amp; Date</div></div>
         </div>
-        <script>setTimeout(()=>window.print(),180)<\/script></body></html>`);
+        <script>setTimeout(()=>window.print(),180)</script></body></html>`);
       w.document.close();
     });
   }
@@ -2435,7 +2575,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px">
           <button class="btn btn-secondary btn-sm" type="button" id="cl-to-invoice">🧾 Turn Into Invoice</button>
-          <button class="btn btn-secondary btn-sm" type="button" id="cl-to-quote">💰 Turn Into 3-Tier Quote</button>
+          <button class="btn btn-secondary btn-sm" type="button" id="cl-to-quote">💰 Turn Into Quote</button>
           <button class="btn btn-secondary btn-sm" type="button" id="cl-to-report">📋 Load Into Job Report</button>
         </div>
       </div>
@@ -2681,7 +2821,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     $('cl-to-quote')?.addEventListener('click', () => {
       $('q-note').value = `${activeCleanDoc.title || ''}\n${activeCleanDoc.cleanSummary || ''}\n${(activeCleanDoc.lineItems || []).map((li) => `- ${li.qty || 1}x ${li.item} ${li.amount || ''}`).join('\n')}`.trim();
       switchTab('quotes');
-      showToast('💰 Loaded cleaned scope into 3-Tier Quote Builder!');
+      showToast('💰 Loaded cleaned scope into Quotes!');
     });
 
     $('cl-to-parts')?.addEventListener('click', () => {

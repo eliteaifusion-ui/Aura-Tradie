@@ -278,7 +278,7 @@
             <ul class="plan-features">
               <li>✅ 1 User / 1 Van — unlimited jobs &amp; invoices</li>
               <li>✅ Branded Customer Photo Links (yourbiz/request/...)</li>
-              <li>✅ Instant PDF Invoices, 3-Tier Quotes &amp; Variations</li>
+              <li>✅ Instant PDF Invoices, Quotes &amp; Variations</li>
               <li>✅ Permanent Job Vault with custom folders &amp; uploads</li>
               <li>✅ Upload or AI-create your custom Business Logo on all PDFs &amp; links</li>
               <li>✅ Smart Calendar, Live GPS Map + Xero &amp; Gmail sync</li>
@@ -557,7 +557,7 @@
               </div>
               <div class="copilot-chips" id="agent-quick-prompts">
                 <button class="copilot-chip" type="button" data-agent-prompt="Create an invoice for Sarah at 14 King St Norwood for replacing a leaking kitchen mixer tap (2 hrs labour + $110 tap), create a folder called Sarah Norwood, and save the invoice into that folder">🧾 Invoice + Folder</button>
-                <button class="copilot-chip" type="button" data-agent-prompt="Make a can't-resist 3-tier quote for Dave to replace his hot water system for $1,450 ex GST, with free safety check &amp; clean-up included">🔥 Can't-Resist Quote</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="Make a can't-resist quote for Dave to replace his hot water system for $1,450 ex GST, with free safety check &amp; clean-up included">🔥 Can't-Resist Quote</button>
                 <button class="copilot-chip" type="button" data-agent-prompt="Log this receipt into my BAS GST tracker and save a copy in a folder called Tax Receipts 2026">🧤 Log Receipt &amp; BAS</button>
                 <button class="copilot-chip" type="button" data-agent-prompt="How much GST can I claim this quarter? Show my BAS summary and give me the accountant CSV download">📊 BAS GST Summary</button>
                 <button class="copilot-chip" type="button" data-agent-prompt="What is currently in my Recycle Bin?">🗑️ Check Recycle Bin</button>
@@ -1100,11 +1100,11 @@
           <div class="history-list" id="intake-leads-list"></div>
         </section>
 
-        <!-- TAB 3: 3-TIER QUOTES (Unified Money Hub) -->
+        <!-- TAB 3: QUOTES (Unified Money Hub) -->
         <section id="tab-quotes" class="tab-panel">
           <div class="subtabs" style="margin-bottom:14px; width:fit-content">
             <button class="subtab-btn" type="button" data-tab="invoices">🧾 Invoices</button>
-            <button class="subtab-btn active" type="button" data-tab="quotes">💰 3-Tier Quotes</button>
+            <button class="subtab-btn active" type="button" data-tab="quotes">💰 Quotes</button>
             <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
             <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
             <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; BAS</button>
@@ -1112,8 +1112,8 @@
           <div class="workspace-split">
             <div class="pane-stack">
               <div class="card">
-                <h2 class="card-title">🔥 Can't-Resist Quote Builder</h2>
-                <p class="card-desc">Type or speak your rough quote + price — AI rewrites it into a psychology-backed Good / Better / Best proposal built to win the YES fast.</p>
+                <h2 class="card-title">🔥 Quotes</h2>
+                <p class="card-desc">Add a list of what you're doing (with optional prices) — AI turns it into one clean, professional, can't-resist quote you can edit anytime.</p>
 
                 <div class="form-grid" style="margin:12px 0">
                   <div class="form-group">
@@ -1134,8 +1134,8 @@
                     </select>
                   </div>
                   <div class="form-group">
-                    <label>Your Quote Price ($ ex GST — Optional)</label>
-                    <input type="number" step="1" min="0" id="q-target-price" class="field-input" placeholder="e.g. 850 (locks Option 2)" />
+                    <label>Target Total ($ ex GST — Optional)</label>
+                    <input type="number" step="1" min="0" id="q-target-price" class="field-input" placeholder="e.g. 850 (locks total)" />
                   </div>
                   <div class="form-group">
                     <label>Next Available Spot (Optional)</label>
@@ -1151,17 +1151,13 @@
                 <div class="thumb-grid" id="q-thumbs"></div>
 
                 <div class="form-group" style="margin-top:12px">
-                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px">
-                    <label style="margin:0">📋 List What You're Doing (Optional Prices)</label>
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px">
+                    <label style="margin:0">📋 What Are You Doing? (Add a Box Per Job)</label>
                     <span id="q-list-total" style="font-size:11.5px; font-weight:800; color:#6ee7b7"></span>
                   </div>
-                  <div style="display:flex; gap:6px; flex-wrap:wrap">
-                    <input type="text" id="q-item-task" class="field-input" style="flex:1; min-width:170px" placeholder="e.g. Replace kitchen mixer tap" />
-                    <input type="number" step="1" min="0" id="q-item-price" class="field-input" style="width:105px" placeholder="$ (opt)" />
-                    <button class="btn btn-secondary btn-sm" type="button" id="btn-q-add-item">➕ Add</button>
-                  </div>
-                  <div id="q-scope-list" style="display:grid; gap:5px; margin-top:7px"></div>
-                  <div style="font-size:11px; color:var(--text-dim); margin-top:2px">Add every task or part you're doing — leave prices blank for AI to price it, or type prices to lock your exact total.</div>
+                  <div id="q-scope-list" style="display:grid; gap:7px"></div>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btn-q-add-item" style="margin-top:8px; width:100%; justify-content:center">➕ Add Another Box</button>
+                  <div style="font-size:11px; color:var(--text-dim); margin-top:4px">Type one job per box (e.g. Box 1: <em>Replace gas line</em>, Box 2: <em>Installing 2 toilets</em>). Delete any box with 🗑️. Leave \$ blank for AI to price it, or put your price in.</div>
                 </div>
 
                 <div class="form-group" style="margin-top:12px">
@@ -1188,7 +1184,7 @@
               </div>
             </div>
             <div class="output-pane" id="q-output">
-              <div class="card empty-state"><div style="font-size:38px">🔥</div><h3 style="color:var(--text)">Your Can't-Resist Proposal</h3><p>Drop your rough quote notes or price — AI builds a branded Good / Better / Best proposal with Guarantee, Why Choose Us, Email, SMS &amp; 48-Hr Follow-Up ready to send.</p></div>
+              <div class="card empty-state"><div style="font-size:38px">💰</div><h3 style="color:var(--text)">Your Can't-Resist Quote</h3><p>Add your job list on the left — AI builds one clean, branded, fully editable quote with itemized prices, GST, Guarantee, Email, SMS &amp; 48-Hr Follow-Up ready to send.</p></div>
             </div>
           </div>
         </section>
@@ -1197,7 +1193,7 @@
         <section id="tab-invoices" class="tab-panel">
           <div class="subtabs" style="margin-bottom:14px; width:fit-content">
             <button class="subtab-btn active" type="button" data-tab="invoices">🧾 Invoices</button>
-            <button class="subtab-btn" type="button" data-tab="quotes">💰 3-Tier Quotes</button>
+            <button class="subtab-btn" type="button" data-tab="quotes">💰 Quotes</button>
             <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
             <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
             <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; BAS</button>
@@ -1281,7 +1277,7 @@
         <section id="tab-variations" class="tab-panel">
           <div class="subtabs" style="margin-bottom:14px; width:fit-content">
             <button class="subtab-btn" type="button" data-tab="invoices">🧾 Invoices</button>
-            <button class="subtab-btn" type="button" data-tab="quotes">💰 3-Tier Quotes</button>
+            <button class="subtab-btn" type="button" data-tab="quotes">💰 Quotes</button>
             <button class="subtab-btn active" type="button" data-tab="variations">✍️ Extra Work</button>
             <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
             <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; BAS</button>
@@ -1319,7 +1315,7 @@
         <section id="tab-chaser" class="tab-panel">
           <div class="subtabs" style="margin-bottom:14px; width:fit-content">
             <button class="subtab-btn" type="button" data-tab="invoices">🧾 Invoices</button>
-            <button class="subtab-btn" type="button" data-tab="quotes">💰 3-Tier Quotes</button>
+            <button class="subtab-btn" type="button" data-tab="quotes">💰 Quotes</button>
             <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
             <button class="subtab-btn active" type="button" data-tab="chaser">💸 Chase Overdue</button>
             <button class="subtab-btn" type="button" data-tab="expenses">🧤 Receipts &amp; BAS</button>
@@ -1349,7 +1345,7 @@
         <section id="tab-expenses" class="tab-panel">
           <div class="subtabs" style="margin-bottom:14px; width:fit-content">
             <button class="subtab-btn" type="button" data-tab="invoices">🧾 Invoices</button>
-            <button class="subtab-btn" type="button" data-tab="quotes">💰 3-Tier Quotes</button>
+            <button class="subtab-btn" type="button" data-tab="quotes">💰 Quotes</button>
             <button class="subtab-btn" type="button" data-tab="variations">✍️ Extra Work</button>
             <button class="subtab-btn" type="button" data-tab="chaser">💸 Chase Overdue</button>
             <button class="subtab-btn active" type="button" data-tab="expenses">🧤 Receipts &amp; BAS</button>
@@ -1774,8 +1770,8 @@
               <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px">
                 Paste your free <strong>Google Cloud</strong> &amp; <strong>Xero Developer</strong> OAuth Client ID &amp; Secret once. Set these exact Redirect URIs in your Google/Xero app settings:
                 <div style="margin-top:6px; font-family:monospace; font-size:11.5px; color:#7dd3fc">
-                  Gmail Redirect URI: <span id="oauth-gmail-redir">http://127.0.0.1:3456/api/oauth/gmail/callback</span><br/>
-                  Xero Redirect URI: <span id="oauth-xero-redir">http://127.0.0.1:3456/api/oauth/xero/callback</span>
+                  Gmail Redirect URI: <span id="oauth-gmail-redir">https://www.auratradie.com/api/oauth/gmail/callback</span><br/>
+                  Xero Redirect URI: <span id="oauth-xero-redir">https://www.auratradie.com/api/oauth/xero/callback</span>
                 </div>
               </div>
               <div class="form-grid">

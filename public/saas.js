@@ -54,7 +54,7 @@ export function initSaasPlatform(ctx) {
       steps: [
         ['📸 Customer Uploaded 4 Photos + Job Description', 'No 45-min drive'],
         ['🤖 Private AI Review & Ballpark Price for Your Eyes First', 'Tradie approves'],
-        ['💰 1-Click Convert to 3-Tier Quote or Calendar Booking', 'Instant'],
+        ['💰 1-Click Convert to Quote or Calendar Booking', 'Instant'],
         ['🔐 Photos & Link Stay Saved Forever in Job Vault', 'Permanent'],
       ],
     },
@@ -908,7 +908,7 @@ export function initSaasPlatform(ctx) {
         } else {
           statusBanner.innerHTML = b.stripeConfigured
             ? `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · Web checkout secured by Stripe (AUD, cancel anytime with 1 click) · 🎟️ Promo codes accepted at Stripe Checkout.`
-            : `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · <span style="color:#fde68a">Live Stripe checkout ready once you add <code>STRIPE_SECRET_KEY</code> to <code>.env</code> (zero fake/mock payments).</span>`;
+            : `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · <span style="color:#fde68a">Online billing is temporarily unavailable — please try again shortly.</span>`;
         }
       }
       if (portalBtn) portalBtn.style.display = b.hasCustomerPortal ? 'inline-flex' : 'none';

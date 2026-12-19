@@ -156,7 +156,7 @@ const TAB_TITLES = {
   workspace: 'Job Reports & Paperwork',
   cleaner: 'AI Messy Paperwork Cleaner',
   intake: 'Send Customer Photo Link',
-  quotes: '3-Tier Quote Builder',
+  quotes: 'Quotes — Can\'t-Resist Quote Builder',
   invoices: 'Branded Invoice Creator',
   runsheets: 'Morning Crew Run Sheets',
   takeoff: 'Material Takeoff & Wastage',
@@ -1579,7 +1579,7 @@ function vaultKindMeta(kind) {
   if (kind === 'saved_note') return { icon: '📝', label: 'Saved Note', color: '#fde68a' };
   if (kind === 'cleaned_doc') return { icon: '✨', label: 'Cleaned Paperwork', color: '#a78bfa' };
   if (kind === 'receipt') return { icon: '🧤', label: 'Receipt / BAS', color: '#34d399' };
-  if (kind === 'quote') return { icon: '💰', label: '3-Tier Quote', color: '#fbbf24' };
+  if (kind === 'quote') return { icon: '💰', label: 'Quote', color: '#fbbf24' };
   if (kind === 'runsheet') return { icon: '🚐', label: 'Run Sheet', color: '#7dd3fc' };
   if (kind === 'takeoff') return { icon: '📐', label: 'Material Takeoff', color: '#6ee7b7' };
   if (kind === 'customer_submission') return { icon: '📥', label: 'Customer Photos', color: '#fbbf24' };

@@ -322,7 +322,7 @@ const SAAS_PLANS = [
     features: [
       '1 User / 1 Van — unlimited jobs & invoices',
       'Branded Customer Photo Links (yourbiz/request/...)',
-      'Instant PDF Invoices, 3-Tier Quotes & Variations',
+      'Instant PDF Invoices, Quotes & Variations',
       'Permanent Job Vault with custom folders & file uploads',
       'Smart Job Calendar + direct Xero & Gmail sync',
     ],
@@ -3698,7 +3698,7 @@ RULES:
   // 7 SUPER-ADVANCED LIVE GEMINI 4 NEON TRADE TIME-SAVERS
   // =========================================================================
 
-  // 1. 30-Second Good / Better / Best Quote Engine
+  // 1. Single "Can't Resist" Quote Engine (with Checklist + AI Live Editing)
   if (req.method === 'POST' && urlPath === '/api/tools/quote') {
     try {
       const body = await readJsonBody(req);
@@ -3719,7 +3719,7 @@ RULES:
 
       // Live AI Edit / Refine mode for an existing generated quote
       if (existingQuote && String(instruction || '').trim()) {
-        const refinePrompt = `You are Australia's #1 Trade Proposal Copywriter editing an existing Good / Better / Best quote for "${profile.businessName || 'Trade Services'}".
+        const refinePrompt = `You are Australia's #1 Trade Quote Copywriter editing an existing single professional quote for "${profile.businessName || 'Trade Services'}".
 EXISTING QUOTE JSON:
 ${JSON.stringify(existingQuote)}
 
@@ -3727,7 +3727,7 @@ TRADIE'S EXACT EDIT INSTRUCTION:
 "${String(instruction).trim()}"
 
 RULES:
-- Apply ONLY the edits requested (plus keep priceIncGst = priceExGst × 1.10 accurate whenever a price changes!).
+- Apply ONLY the edits requested (keep lineItems qty & unitPrice accurate in AUD ex GST).
 - Keep all other untouched fields, quoteRef, and client details intact.
 - Never invent fake reviews, ratings, testimonials, awards, or street addresses.
 Return ONLY the complete updated JSON object matching the exact same schema.`;
@@ -3753,47 +3753,48 @@ Return ONLY the complete updated JSON object matching the exact same schema.`;
       const callout = Number(profile.calloutFee ?? 95);
       const today = new Date().toISOString().slice(0, 10);
       const cleanTarget = String(targetPrice || '').trim();
-      const targetNum = Number(cleanTarget.replace(/[^0-9.]/g, '')) || (scopeSum > 0 ? scopeSum : 0);
+      const targetNum = Number(cleanTarget.replace(/[^0-9.]/g, '')) || 0;
       const bizName = profile.businessName || 'Our Trade Team';
       const tradeType = profile.tradeType || 'Trade Services';
       const licenseText = profile.license ? `Licence/ABN: ${profile.license}` : 'Qualified Australian Tradesperson';
 
       const scopeListText = cleanScopeItems.length
-        ? `\nTRADIE'S EXACT JOB CHECKLIST (MANDATORY — INCLUDE EVERY SINGLE ITEM, REWRITTEN INTO PROFESSIONAL OUTCOME-FOCUSED WORDING):\n${cleanScopeItems.map((it, idx) => `${idx + 1}. ${it.task}${it.price > 0 ? ` — $${it.price.toFixed(2)} ex GST` : ''}`).join('\n')}${scopeSum > 0 ? `\nChecklist Priced Total: $${scopeSum.toFixed(2)} ex GST ($${(scopeSum * 1.1).toFixed(2)} inc GST)` : ''}\n`
+        ? `\nTRADIE'S EXACT JOB LIST (MANDATORY — TURN EVERY SINGLE ITEM INTO A PROFESSIONAL, OUTCOME-FOCUSED LINE ITEM):\n${cleanScopeItems.map((it, idx) => `${idx + 1}. ${it.task}${it.price > 0 ? ` — EXACT UNIT PRICE $${it.price.toFixed(2)} ex GST` : ' — (estimate realistic AUD ex GST price)'}`).join('\n')}${scopeSum > 0 ? `\nChecklist Priced Subtotal: $${scopeSum.toFixed(2)} ex GST` : ''}\n`
         : '';
 
       const toneGuide = {
-        warm_closer: 'Warm, reassuring, plain-English Australian tone that makes a homeowner feel completely safe and excited to book today — zero pushy salesman jargon.',
-        straight_shooter: 'Sharp, direct, no-fluff tradie tone — crystal-clear outcomes, fixed prices, fast turnaround, instant confidence.',
-        premium_white_glove: 'Refined, high-end architectural/premium service tone emphasizing craftsmanship, longevity, spotless handover, and peace of mind.',
+        warm_closer: 'Warm, reassuring, plain-English Australian tone that makes a homeowner feel completely safe and excited to say YES today — zero pushy salesman jargon.',
+        straight_shooter: 'Sharp, direct, no-fluff tradie tone — crystal-clear scope, fixed prices, fast turnaround, instant confidence.',
+        premium_white_glove: 'Refined, high-end service tone emphasizing craftsmanship, longevity, spotless handover, and peace of mind.',
         strata_corporate: 'Crisp, accountable, compliance-focused tone built to get fast approval from property managers, strata committees, and facility managers.',
       }[tone] || 'Warm, reassuring, plain-English Australian tone.';
 
       const priceRule = targetNum > 0
-        ? `EXACT PRICE ANCHOR (MANDATORY): The tradie wants to charge $${targetNum.toFixed(2)} ex GST. Make the **Better (Recommended)** tier price EXACTLY "$${targetNum.toFixed(2)}" (inc GST = "$${(targetNum * 1.1).toFixed(2)}"). Build **Good** as a lighter essential scope (~20–30% lower) and **Best** as a complete long-life upgrade (~30–50% higher) — NEVER undercut the tradie's target price on the Recommended tier!`
-        : `No fixed target price given — price realistically for Australia (AUD, ex GST & inc GST = ex GST × 1.10) using Callout $${callout}, Labour $${hourly}/hr, Material Markup ${markup}%. If the tradie wrote a specific dollar figure inside their notes, anchor the Recommended (**Better**) tier right on that exact figure!`;
+        ? `EXACT TOTAL PRICE ANCHOR (MANDATORY): Make the sum of lineItems (qty × unitPrice ex GST) equal EXACTLY $${targetNum.toFixed(2)} ex GST ($${(targetNum * 1.1).toFixed(2)} inc 10% GST). Never undercut or exceed this target.`
+        : scopeSum > 0
+          ? `KEEP EVERY PRICED ITEM FROM THE TRADIE'S LIST AT ITS EXACT DOLLAR PRICE (ex GST). Only estimate realistic AUD ex GST prices for items the tradie left unpriced.`
+          : `No fixed target price given — price realistically for Australia (AUD ex GST) using Callout $${callout}, Labour $${hourly}/hr, Material Markup ${markup}%. If the tradie wrote a dollar amount inside their notes, make lineItems total match that exact amount.`;
 
-      const promptText = `You are Australia's #1 High-Converting Trade Proposal Copywriter for "${bizName}" (${tradeType}).
+      const promptText = `You are Australia's #1 High-Converting Trade Quote Copywriter for "${bizName}" (${tradeType}).
 ${licenseText} | Phone: ${profile.phone || ''} | Email: ${profile.email || ''} | Audience: ${audience} | Date: ${today}.
 Writing Style: ${toneGuide}
 ${scopeListText}
 TRADIE'S ROUGH QUOTE / EXTRA NOTES:
-${inquiryNote ? `"${inquiryNote}"` : cleanScopeItems.length ? '(Use the checklist above!)' : '(Read directly from attached customer photos/screenshots)'}
+${inquiryNote ? `"${inquiryNote}"` : cleanScopeItems.length ? '(Use the job list above!)' : '(Read directly from attached customer photos/screenshots)'}
 
 ${priceRule}
 ${bonusOffer.trim() ? `REAL BONUS / SWEETENER TO FEATURE (exact, do not exaggerate): "${bonusOffer.trim()}"` : ''}
 ${availability.trim() ? `REAL AVAILABILITY / SCHEDULE NOTE: "${availability.trim()}"` : ''}
 
 YOUR MISSION:
-Turn the tradie's rough quote notes into an **IRRESISTIBLE, "CAN'T RESIST" Good / Better / Best proposal** that wins the job at higher margins — using honest sales psychology (clarity, contrast, outcome benefits, risk reversal, ease of saying YES).
+Turn the tradie's job list into **ONE single, clear, professional, "CAN'T RESIST" quote** (NOT multiple tiers/options!) that wins the job fast — using honest sales psychology (clarity, outcome benefits, risk reversal, spotless professionalism, effortless 1-line YES approval).
 
 CRITICAL INTEGRITY RULES:
+- Return ONE single quote with itemized "lineItems" — NO "tiers" array!
 - NEVER invent fake star ratings, fake review counts, fake testimonials, fake "20 years experience", fake awards, or fake street addresses (use "To be confirmed" if absent).
-- NEVER invent discounts or warranties that contradict what the tradie wrote — stick to realistic Australian workmanship guarantees (e.g. 12-Month / 2-Year / 5-Year or "Written Workmanship Guarantee" if unsure).
-- Rewrite boring technical tasks into **outcome-focused bullets** (what it DOES for the client — e.g. "Heavy-duty brass isolation valves — stops leaks and makes future servicing effortless" instead of "Install valve").
-- Make the **Better** option effortlessly feel like the smartest, safest, no-brainer choice.
+- NEVER invent discounts or warranties that contradict what the tradie wrote.
+- Rewrite every rough task into crisp, **outcome-focused line item descriptions** (what it DOES for the client — e.g. "Supply & install heavy-duty brass mixer tap — smooth drip-free flow & long-life reliability" instead of "swap tap").
 - Make accepting absurdly easy (1 short line to reply YES).
-- Calculate EVERY price accurately: priceIncGst = priceExGst × 1.10 (Australian 10% GST).
 
 Return ONLY valid JSON:
 {
@@ -3803,64 +3804,29 @@ Return ONLY valid JSON:
   "clientName": "Extracted client name or 'Valued Client'",
   "clientContact": "Extracted email/phone or ''",
   "propertyAddress": "Extracted address or 'To be confirmed'",
-  "jobTitle": "Magnetic outcome-focused headline (e.g. 'Complete Hot Water Restoration — Fixed Right First Time')",
-  "heroPitch": "2-3 warm, persuasive sentences reflecting the client's exact problem, the clean result they'll enjoy, and why choosing a proper fix saves money & headaches.",
+  "jobTitle": "Magnetic outcome-focused headline (e.g. 'Complete Kitchen Mixer Upgrade — Done Right First Time')",
+  "heroPitch": "2-3 warm, persuasive sentences reflecting the client's exact job, the clean result they'll enjoy, and why getting it sorted properly saves money & headaches.",
   "costOfWaiting": "1 honest, practical sentence explaining why delaying this job typically causes bigger disruption, damage, or higher repair costs later.",
+  "estimatedTime": "e.g. 2-3 hrs",
+  "warranty": "e.g. 2-Year Workmanship",
+  "taxRate": 10,
+  "lineItems": [
+    { "description": "Professional outcome-focused line item", "qty": 1, "unitPrice": 280.00 }
+  ],
   "whyUs": [
     { "icon": "🛡️", "title": "Short trust title", "detail": "1 crisp factual line (e.g. fixed written price, licensed Aussie workmanship, zero mess left behind, clear communication)" }
-  ],
-  "tiers": [
-    {
-      "tier": "Good",
-      "badge": "Essential Fix",
-      "headline": "Short memorable option name",
-      "idealFor": "Best if you want the job sorted cleanly on a tighter budget.",
-      "priceExGst": "$480.00",
-      "priceIncGst": "$528.00",
-      "estimatedTime": "2 hrs",
-      "warranty": "12-Month Workmanship",
-      "description": "Plain-English outcome summary",
-      "bullets": ["Outcome-driven bullet 1", "Outcome-driven bullet 2", "Outcome-driven bullet 3"],
-      "bonusIncluded": ""
-    },
-    {
-      "tier": "Better",
-      "badge": "⭐ Recommended — Best Value",
-      "headline": "Smart Long-Life Standard",
-      "idealFor": "The #1 smart choice — fixes the root cause properly with zero hassle.",
-      "priceExGst": "$790.00",
-      "priceIncGst": "$869.00",
-      "estimatedTime": "3 hrs",
-      "warranty": "2-Year Workmanship",
-      "description": "Plain-English outcome summary explaining why this beats Good long-term",
-      "bullets": ["Everything in Good, PLUS:", "Outcome upgrade 1", "Outcome upgrade 2", "Outcome upgrade 3"],
-      "bonusIncluded": "Real included value-add (e.g. full pressure/safety check & spotless clean-up)"
-    },
-    {
-      "tier": "Best",
-      "badge": "Complete Peace of Mind",
-      "headline": "Ultimate Future-Proof Package",
-      "idealFor": "Best if you want top-spec gear, maximum protection & never thinking about it again.",
-      "priceExGst": "$1,290.00",
-      "priceIncGst": "$1,419.00",
-      "estimatedTime": "4.5 hrs",
-      "warranty": "5-Year Workmanship",
-      "description": "Plain-English outcome summary",
-      "bullets": ["Everything in Better, PLUS:", "Premium outcome upgrade 1", "Premium outcome upgrade 2", "Premium outcome upgrade 3"],
-      "bonusIncluded": "Priority scheduling + top-tier handover walkthrough"
-    }
   ],
   "guaranteeTitle": "Our Straight-Up No-Headache Guarantee",
   "guaranteeText": "2 short sentences promising fixed-price transparency (no surprise charges without approval), tidy site clean-up, and solid workmanship backing.",
   "bonusBanner": "${bonusOffer.trim() ? bonusOffer.trim() : 'Fixed-Price Protection — Any unexpected extra work is always discussed & approved with you FIRST.'}",
-  "nextStepCta": "Simply reply YES with Option 1, 2, or 3 — we'll confirm your booking time straight away.",
+  "nextStepCta": "Simply reply YES to this quote — we'll confirm your booking time straight away.",
   "inclusions": ["Clean-up and removal of old fittings/packaging", "Full safety & function test before handover", "Fixed transparent pricing as quoted"],
   "exclusions": ["Hidden structural, asbestos, or concealed issues outside the visible work area", "Extra work requested on-site (always quoted clearly first before starting)"],
   "clientEmail": {
     "subject": "Irresistible, clear email subject line with job outcome & client name",
-    "body": "Punchy, warm, easy-to-scan email (short paragraphs!) highlighting the 3 clear options with prices, recommending Option 2, featuring any bonus/availability, and ending with a 1-line easy reply CTA."
+    "body": "Punchy, warm, easy-to-scan email (short paragraphs!) summarizing the work, exact total (ex & inc GST), any bonus/availability, and ending with a 1-line easy YES reply CTA."
   },
-  "clientSms": "Short, warm, high-reply SMS telling the client their 3-option fixed-price quote is ready (with the key price anchor & easy reply).",
+  "clientSms": "Short, warm, high-reply SMS letting the client know their fixed-price quote is ready (with the total price & easy reply YES).",
   "followUpSms": "Friendly 48-hour nudge SMS (zero pressure!) checking if they have any questions or want to lock in a spot before the schedule fills."
 }`;
 
@@ -5472,7 +5438,7 @@ AVAILABLE ACTIONS (you may chain as many as needed in exact execution order):
 RULES:
 - If the tradie asks to create a folder AND save something into it (e.g. "log this receipt into a folder called Tax 2026"), include BOTH "create_folder" and "log_receipt" with "folderName": "Tax 2026"!
 - When creating an invoice from rough details, apply standard rates ($${callout} callout if applicable, $${hourly}/hr labour if hours mentioned, +${markup}% markup on wholesale part cost if cost is mentioned — or use the exact price if the tradie stated a fixed price). ALWAYS rewrite workDescription and lineItems into spotless professional trade wording!
-- When the tradie asks to create a quote, craft a high-converting "Can't Resist" Good / Better / Best proposal (never fake reviews/ratings/awards — anchor Option 2 on their exact targetPrice if they mentioned one!).
+- When the tradie asks to create a quote, craft ONE single, high-converting, "Can't Resist" itemized quote (NO 3-tier options! Never fake reviews/ratings/awards — match exact prices if stated!).
 - If the tradie only asks a question about their Vault, Calendar, BAS/GST totals, spending, or Recycle Bin contents, return "actions": [] and answer accurately using the LIVE APP STATE above in "reply".
 
 Return ONLY valid JSON:
@@ -5643,27 +5609,28 @@ Return ONLY valid JSON:
           const targetFolder = resolveFolder(args.folderName);
           const targetNum = Number(String(args.targetPrice || '').replace(/[^0-9.]/g, '')) || 0;
           const priceGuide = targetNum > 0
-            ? `ANCHOR Option 2 (Better - Recommended) price EXACTLY on "$${targetNum.toFixed(2)}" ex GST ("$${(targetNum * 1.1).toFixed(2)}" inc GST). Build Good ~25% lower and Best ~35-45% higher.`
-            : `Price realistically in AUD (ex GST & inc GST = ex GST × 1.10) using Callout $${callout}, Labour $${hourly}/hr, Markup +${markup}%. If notes state a price, anchor Option 2 (Better) right on it!`;
-          const qPrompt = `You are Australia's #1 High-Converting Trade Proposal Copywriter for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}).
+            ? `Make lineItems total EXACTLY $${targetNum.toFixed(2)} ex GST ($${(targetNum * 1.1).toFixed(2)} inc 10% GST).`
+            : `Price realistically in AUD ex GST using Callout $${callout}, Labour $${hourly}/hr, Markup +${markup}%. If notes state a price, make lineItems total match it!`;
+          const qPrompt = `You are Australia's #1 High-Converting Trade Quote Copywriter for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}).
 Client: ${args.clientName || 'Valued Client'} | Address: ${args.propertyAddress || 'To be confirmed'} | Audience: ${args.audience || 'homeowner'} | Tone: ${args.tone || 'warm_closer'}.
 ${priceGuide}
 ${args.bonusOffer ? `Real Bonus: "${args.bonusOffer}"` : ''} ${args.availability ? `Real Availability: "${args.availability}"` : ''}
-Scope: "${args.inquiryNote || command}"
-NEVER invent fake reviews, ratings, testimonials, years, or street addresses. Write outcome-focused, irresistible plain-English copy that makes Option 2 (Better) an obvious YES.
+Job list / scope: "${args.inquiryNote || command}"
+Create ONE single clear itemized Can't-Resist quote (NO tiers!). Rewrite every item into outcome-focused wording. NEVER invent fake reviews, ratings, testimonials, years, or street addresses.
 Return ONLY valid JSON:
-{"quoteRef":"Q-${Date.now().toString().slice(-4)}","date":"${today}","validDays":14,"clientName":"${args.clientName || 'Valued Client'}","propertyAddress":"${args.propertyAddress || 'To be confirmed'}","jobTitle":"Magnetic outcome headline","heroPitch":"2-3 persuasive sentences","costOfWaiting":"1 practical sentence on why delaying costs more","whyUs":[{"icon":"🛡️","title":"...","detail":"..."}],"tiers":[{"tier":"Good","badge":"Essential Fix","headline":"...","idealFor":"...","priceExGst":"$...","priceIncGst":"$...","estimatedTime":"...","warranty":"12-Month Workmanship","description":"...","bullets":["..."],"bonusIncluded":""},{"tier":"Better","badge":"⭐ Recommended — Best Value","headline":"...","idealFor":"...","priceExGst":"$...","priceIncGst":"$...","estimatedTime":"...","warranty":"2-Year Workmanship","description":"...","bullets":["..."],"bonusIncluded":"..."},{"tier":"Best","badge":"Complete Peace of Mind","headline":"...","idealFor":"...","priceExGst":"$...","priceIncGst":"$...","estimatedTime":"...","warranty":"5-Year Workmanship","description":"...","bullets":["..."],"bonusIncluded":"..."}],"guaranteeTitle":"Our Straight-Up No-Headache Guarantee","guaranteeText":"...","bonusBanner":"...","nextStepCta":"Simply reply YES with Option 1, 2, or 3 — we'll lock in your spot straight away.","inclusions":["..."],"exclusions":["..."],"clientEmail":{"subject":"...","body":"..."},"clientSms":"...","followUpSms":"..."}`;
+{"quoteRef":"Q-${Date.now().toString().slice(-4)}","date":"${today}","validDays":14,"clientName":"${args.clientName || 'Valued Client'}","propertyAddress":"${args.propertyAddress || 'To be confirmed'}","jobTitle":"Magnetic outcome headline","heroPitch":"2-3 persuasive sentences","costOfWaiting":"1 practical sentence on why delaying costs more","estimatedTime":"2-3 hrs","warranty":"2-Year Workmanship","taxRate":10,"lineItems":[{"description":"Outcome-focused item","qty":1,"unitPrice":250}],"whyUs":[{"icon":"🛡️","title":"...","detail":"..."}],"guaranteeTitle":"Our Straight-Up No-Headache Guarantee","guaranteeText":"...","bonusBanner":"...","nextStepCta":"Simply reply YES to this quote — we'll lock in your spot straight away.","inclusions":["..."],"exclusions":["..."],"clientEmail":{"subject":"...","body":"..."},"clientSms":"...","followUpSms":"..."}`;
           const quote = await callVisionJson({ ...aiConfig, promptText: qPrompt, images: planImgs });
+          const qSub = (Array.isArray(quote.lineItems) ? quote.lineItems : []).reduce((s, li) => s + (Number(li.qty) || 1) * (Number(li.unitPrice) || 0), 0);
           const qId = `quote-${(quote.quoteRef || Date.now().toString(36)).toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`;
           upsertVaultEntry({
             id: qId,
             kind: 'quote',
             folderId: targetFolder?.id || '',
-            title: quote.jobTitle || '3-Tier Proposal',
+            title: quote.jobTitle || 'Quote',
             ref: quote.quoteRef || 'QUOTE',
             clientName: quote.clientName || '',
             address: quote.propertyAddress || '',
-            amount: quote.tiers?.[1]?.priceExGst || quote.tiers?.[0]?.priceExGst || '',
+            amount: qSub > 0 ? `$${(qSub * 1.1).toFixed(2)} inc GST` : '',
             status: 'Quote Saved',
             photos: images.length ? persistVaultImages(qId, images, 'quote') : [],
             summary: quote.heroPitch || quote.summary || '',
@@ -5671,10 +5638,10 @@ Return ONLY valid JSON:
           });
           steps.push({
             ok: true,
-            icon: '🔥',
-            label: `Built Can't-Resist Proposal "${quote.jobTitle}" (${quote.quoteRef})${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ''}`,
+            icon: '💰',
+            label: `Built Can't-Resist Quote "${quote.jobTitle}" (${quote.quoteRef})${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ''}`,
           });
-          openActions.push({ kind: 'open_quote', label: `🔥 Open Proposal ${quote.quoteRef || ''}`, data: quote });
+          openActions.push({ kind: 'open_quote', label: `💰 Open Quote ${quote.quoteRef || ''}`, data: quote });
         } else if (type === 'create_variation') {
           const targetFolder = resolveFolder(args.folderName);
           const varRef = `VAR-${Date.now().toString().slice(-4)}`;
@@ -7037,7 +7004,7 @@ Return ONLY valid JSON:
         cleaned_doc: { label: 'Cleaned Paperwork', icon: '✨' },
         receipt: { label: 'Receipt / BAS', icon: '🧤' },
         invoice: { label: 'Invoice', icon: '🧾' },
-        quote: { label: '3-Tier Quote', icon: '💰' },
+        quote: { label: 'Quote', icon: '💰' },
         variation: { label: 'Variation', icon: '🛡️' },
         customer_link: { label: 'Customer Link', icon: '🔗' },
         customer_submission: { label: 'Customer Photos', icon: '📥' },
