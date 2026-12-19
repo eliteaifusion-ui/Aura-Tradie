@@ -5,6 +5,7 @@ export function initSaasPlatform(ctx) {
   const {
     $,
     getProfile,
+    replaceProfileForAccount,
     applyProfilePatch,
     switchTab,
     showToast,
@@ -448,15 +449,12 @@ export function initSaasPlatform(ctx) {
       if (!res.ok || !data.ok) throw new Error(data.error || 'Authentication failed.');
       currentUser = data.user;
       currentBilling = data.billing;
-      if (businessName || currentUser?.profile) {
-        applyProfilePatch({
-          ...getProfile(),
-          ...(currentUser.profile || {}),
-          ...(businessName ? { businessName } : {}),
-          ...(tradeType ? { tradeType } : {}),
-          email: currentUser.email,
-        });
-      }
+      replaceProfileForAccount?.(currentUser?.id || '', {
+        ...(currentUser?.profile || {}),
+        ...(businessName ? { businessName } : {}),
+        ...(tradeType ? { tradeType } : {}),
+        email: currentUser?.email || '',
+      });
       renderAccountAndPlanBadges();
       if (currentBilling?.hasAccess) {
         await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);
@@ -483,6 +481,7 @@ export function initSaasPlatform(ctx) {
     await fetch('/api/auth/logout', { method: 'POST' });
     currentUser = null;
     landingAuthRequested = false;
+    replaceProfileForAccount?.('', null);
     authModal?.classList.remove('open');
     await syncAuthState();
     await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);
@@ -643,14 +642,7 @@ export function initSaasPlatform(ctx) {
       if (!res.ok || !data.ok) return;
       currentUser = data.user || null;
       currentBilling = data.billing || null;
-      if (currentUser?.profile) {
-        const cur = getProfile();
-        const merged = { ...cur };
-        Object.entries(currentUser.profile).forEach(([k, v]) => {
-          if (v !== undefined && v !== '' && !cur[k]) merged[k] = v;
-        });
-        applyProfilePatch(merged);
-      }
+      replaceProfileForAccount?.(currentUser?.id || '', currentUser?.profile || null);
       renderAccountAndPlanBadges();
     } catch { /* ignore */ }
   }
@@ -905,15 +897,12 @@ export function initSaasPlatform(ctx) {
 
       currentUser = data.user;
       currentBilling = data.billing;
-      if (businessName || currentUser?.profile) {
-        applyProfilePatch({
-          ...getProfile(),
-          ...(currentUser.profile || {}),
-          ...(businessName ? { businessName } : {}),
-          ...(tradeType ? { tradeType } : {}),
-          email: currentUser.email,
-        });
-      }
+      replaceProfileForAccount?.(currentUser?.id || '', {
+        ...(currentUser?.profile || {}),
+        ...(businessName ? { businessName } : {}),
+        ...(tradeType ? { tradeType } : {}),
+        email: currentUser?.email || '',
+      });
       renderAccountAndPlanBadges();
       authModal?.classList.remove('open');
       await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);
@@ -940,6 +929,7 @@ export function initSaasPlatform(ctx) {
   $('auth-logout-btn')?.addEventListener('click', async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     currentUser = null;
+    replaceProfileForAccount?.('', null);
     await syncAuthState();
     authModal?.classList.remove('open');
     await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);

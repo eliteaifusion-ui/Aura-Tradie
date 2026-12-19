@@ -10,6 +10,69 @@ import { initExpensesTracker } from './expenses.js';
 const STORAGE_KEYS = {
   PROFILE: 'sitesnap_profile_v2',
 };
+let activeProfileUserId = '';
+function getScopedProfileKey(userId = activeProfileUserId) {
+  return userId ? `${STORAGE_KEYS.PROFILE}:${userId}` : `${STORAGE_KEYS.PROFILE}:guest`;
+}
+function saveCurrentProfile(syncToServer = true) {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.PROFILE); // remove legacy shared key so accounts never bleed
+    if (activeProfileUserId) {
+      localStorage.setItem(getScopedProfileKey(activeProfileUserId), JSON.stringify(state.profile));
+    }
+  } catch { /* ignore storage quota errors */ }
+  if (syncToServer && activeProfileUserId) {
+    fetch('/api/auth/onboarding', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile: state.profile, completeOnboarding: false }),
+    }).catch(() => {});
+  }
+}
+function replaceProfileForAccount(userId, serverProfile = null) {
+  activeProfileUserId = userId ? String(userId) : '';
+  try {
+    localStorage.removeItem(STORAGE_KEYS.PROFILE); // wipe legacy global key on every switch/signout
+  } catch { /* ignore */ }
+  if (!activeProfileUserId) {
+    state.profile = { ...DEFAULT_PROFILE };
+    state.logoSourceForAi = '';
+    state.currentJob = null;
+  } else {
+    let scopedSaved = {};
+    try {
+      const raw = localStorage.getItem(getScopedProfileKey(activeProfileUserId));
+      if (raw) scopedSaved = JSON.parse(raw) || {};
+    } catch { scopedSaved = {}; }
+    const srv = serverProfile && typeof serverProfile === 'object' ? serverProfile : {};
+    // Build a clean profile strictly for THIS account — never inherit previous account's logo or fields
+    const next = { ...DEFAULT_PROFILE };
+    Object.entries(scopedSaved).forEach(([k, v]) => {
+      if (v !== undefined) next[k] = v;
+    });
+    Object.entries(srv).forEach(([k, v]) => {
+      if (v !== undefined) next[k] = v;
+    });
+    // Explicitly enforce blank logo unless THIS account actually saved one
+    next.logoDataUrl = typeof srv.logoDataUrl === 'string'
+      ? srv.logoDataUrl
+      : (typeof scopedSaved.logoDataUrl === 'string' ? scopedSaved.logoDataUrl : '');
+    state.profile = next;
+    state.logoSourceForAi = next.logoDataUrl || '';
+    try {
+      localStorage.setItem(getScopedProfileKey(activeProfileUserId), JSON.stringify(state.profile));
+    } catch { /* ignore */ }
+  }
+  hydrateSettingsForm();
+  refreshLogoPreview();
+  if ($('in-business-name')) $('in-business-name').value = state.profile.businessName || '';
+  if ($('logo-lightbox-modal')) {
+    $('logo-lightbox-modal').classList.remove('open');
+    delete $('logo-lightbox-modal').dataset.currentSrc;
+  }
+  window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
+  window.__sitesnapTools?.refreshSupplierChips?.();
+}
 
 const DEFAULT_PROFILE = {
   businessName: '',
@@ -37,7 +100,7 @@ const state = {
   paperworkImages: [],
   sitePhotos: [],
   voiceNote: '',
-  profile: loadJson(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE),
+  profile: { ...DEFAULT_PROFILE },
   vaultItems: [],
   vaultFolders: [],
   vaultFolderId: 'all',
@@ -1152,7 +1215,7 @@ async function generateVisualAsset(kind, btnEl, { tweakExisting = false } = {}) 
     if (kind === 'logo') {
       state.logoSourceForAi = data.dataUrl;
       state.profile.logoDataUrl = await normalizeLogoToJpeg(data.dataUrl, 320);
-      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+      saveCurrentProfile(true);
       refreshLogoPreview();
       const box = $('logo-preview-box');
       if (box) {
@@ -2460,11 +2523,11 @@ async function init() {
       calloutFee: Number($('set-callout').value || 95),
       accentColor: $('set-color').value || '#d97706',
     };
-    localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+    saveCurrentProfile(false);
     fetch('/api/auth/onboarding', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ profile: state.profile }),
+      body: JSON.stringify({ profile: state.profile, completeOnboarding: false }),
     }).catch(() => {});
     if ($('in-business-name')) $('in-business-name').value = state.profile.businessName;
     window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
@@ -2481,7 +2544,7 @@ async function init() {
     const hiResForAi = await compressImageFile(f, 1024, 0.94);
     state.logoSourceForAi = hiResForAi;
     state.profile.logoDataUrl = await normalizeLogoToJpeg(hiResForAi, 320);
-    localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+    saveCurrentProfile(true);
     refreshLogoPreview();
     if (state.currentJob) renderReportView(state.currentJob);
     showToast('Logo uploaded! Click it to zoom, or click ✨ AI Upgrade / Edit Logo to make a pro version.');
@@ -2490,7 +2553,7 @@ async function init() {
   $('btn-clear-logo').addEventListener('click', () => {
     state.logoSourceForAi = '';
     state.profile.logoDataUrl = '';
-    localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+    saveCurrentProfile(true);
     refreshLogoPreview();
     if (state.currentJob) renderReportView(state.currentJob);
     showToast('Logo removed');
@@ -2583,13 +2646,13 @@ async function init() {
     getCurrentJob: () => state.currentJob,
     setBusinessName(name) {
       state.profile.businessName = name;
-      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+      saveCurrentProfile(true);
       if ($('set-biz-name')) $('set-biz-name').value = name;
     },
     async setLogoDataUrl(dataUrl) {
       state.logoSourceForAi = dataUrl;
       state.profile.logoDataUrl = await normalizeLogoToJpeg(dataUrl, 320);
-      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+      saveCurrentProfile(true);
       refreshLogoPreview();
       if (state.currentJob) renderReportView(state.currentJob);
     },
@@ -2654,12 +2717,14 @@ async function init() {
   window.__tradieSnapSaas = initSaasPlatform({
     $,
     getProfile: () => state.profile,
+    replaceProfileForAccount,
     applyProfilePatch(patch) {
       state.profile = { ...state.profile, ...patch };
-      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
+      saveCurrentProfile(false);
       hydrateSettingsForm();
-      if ($('in-business-name') && state.profile.businessName) {
-        $('in-business-name').value = state.profile.businessName;
+      refreshLogoPreview();
+      if ($('in-business-name')) {
+        $('in-business-name').value = state.profile.businessName || '';
       }
       window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
       window.__sitesnapTools?.refreshSupplierChips?.();

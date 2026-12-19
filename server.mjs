@@ -3077,7 +3077,9 @@ async function handleRequest(req, res) {
       target.tradeType = String(p.tradeType || target.tradeType || 'Plumbing & Gas').trim().slice(0, 60);
       target.phone = String(p.phone || target.phone || '').trim().slice(0, 40);
       target.profile = { ...(target.profile || {}), ...p };
-      target.onboardingDone = true;
+      if (body.completeOnboarding !== false) {
+        target.onboardingDone = true;
+      }
       target.updatedAt = new Date().toISOString();
       saveUsers(users);
       backupUserToStripe(target).catch(() => {});
