@@ -2196,7 +2196,7 @@ async function init() {
 
   $('btn-copilot-run').addEventListener('click', () => runCopilotRefine($('copilot-input').value));
   $('copilot-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') runCopilotRefine($('copilot-input').value); });
-  document.querySelectorAll('.copilot-chip').forEach((c) => c.addEventListener('click', () => runCopilotRefine(c.dataset.refine)));
+  document.querySelectorAll('.copilot-chip[data-refine]').forEach((c) => c.addEventListener('click', () => runCopilotRefine(c.dataset.refine)));
 
   $('btn-publish-portal').addEventListener('click', publishLivePortal);
   $('btn-refresh-receipt').addEventListener('click', refreshPortalReceipt);

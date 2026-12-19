@@ -542,6 +542,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
     buttonEl: $('btn-exp-mic'),
     inputEl: $('exp-voice-note'),
     statusEl: $('exp-mic-status'),
+    idleLabel: '🎤',
     showToast,
   });
 

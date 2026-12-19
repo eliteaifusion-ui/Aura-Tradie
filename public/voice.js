@@ -1,7 +1,8 @@
 // Real-Time Live Voice-to-Text Engine (Writes AS you talk — NEVER auto-sends!)
+// - Append-only delta writes: ALWAYS respects manual edits, Backspace, Delete, Cut, or Clear!
+//   Deleted mistaken words NEVER come back while talking OR after clicking Stop.
 // - Instant live word-by-word typing via Web Speech API when available
-// - Sub-second ordered streaming audio chunks via fast AI (/api/transcribe) as automatic live engine
-//   so words appear continuously WHILE you speak in EVERY browser (Chrome, Edge, embedded webviews, Firefox)
+// - Sub-second streaming audio chunks via fast AI (/api/transcribe) as automatic fallback
 // - Live audio waveform bars (▁▂▃▄▅▆▇) so you see your mic level in real time
 // - Strictly NEVER sends or submits — waits until the tradie clicks Send!
 
@@ -22,31 +23,58 @@ export function attachLiveVoiceButton({
   let speechWorking = false;
   let sliceLoopTimer = null;
   let currentRecorder = null;
-  let baseText = '';
-  let seqCounter = 0;
-  let orderedChunks = new Map();
-  let srCommitted = '';
   let inFlightCount = 0;
+
+  // Edit-safe state (NEVER rebuilds from a stale snapshot!)
+  let activeInterimText = '';
+  let lastWrittenValue = '';
+  let lastUserEditAt = 0;
+  let editEpoch = 0;
+  let internalUpdate = false;
+
+  // Track user edits/deletes directly inside the input box
+  inputEl.addEventListener('input', () => {
+    if (internalUpdate) return;
+    // The user typed, hit Backspace/Delete, cut, or cleared text!
+    activeInterimText = '';
+    lastWrittenValue = inputEl.value;
+    lastUserEditAt = Date.now();
+    editEpoch++;
+    onTextChange(inputEl.value);
+  });
 
   function setStatus(msg) {
     if (statusEl) statusEl.textContent = msg;
   }
 
-  function buildFullStreamingText() {
-    const ordered = Array.from(orderedChunks.entries())
-      .sort((a, b) => a[0] - b[0])
-      .map(([, txt]) => txt)
-      .filter(Boolean)
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return [baseText, ordered].filter(Boolean).join(' ').trim();
+  function writeValue(nextVal) {
+    internalUpdate = true;
+    inputEl.value = nextVal;
+    lastWrittenValue = nextVal;
+    onTextChange(nextVal);
+    if (inputEl.tagName === 'TEXTAREA') {
+      inputEl.scrollTop = inputEl.scrollHeight;
+    }
+    internalUpdate = false;
   }
 
-  function setInput(text) {
-    inputEl.value = text;
-    onTextChange(text);
-    inputEl.scrollTop = inputEl.scrollHeight;
+  function stripTrailingInterim(curVal) {
+    if (!activeInterimText) return curVal;
+    if (curVal.endsWith(activeInterimText)) {
+      return curVal.slice(0, curVal.length - activeInterimText.length);
+    }
+    // User manually changed/deleted part of the interim tail — keep their edit untouched!
+    activeInterimText = '';
+    return curVal;
+  }
+
+  function joinClean(base, addition) {
+    const a = String(base || '');
+    const b = String(addition || '').trim();
+    if (!b) return a;
+    if (!a.trim()) return b;
+    const needsSpace = !/\s$/.test(a);
+    return `${a}${needsSpace ? ' ' : ''}${b}`;
   }
 
   function resetUi(statusMsg = '') {
@@ -61,10 +89,19 @@ export function attachLiveVoiceButton({
     clearTimeout(sliceLoopTimer);
     sliceLoopTimer = null;
 
+    // Lock in any visible interim text cleanly so nothing disappears on stop
+    activeInterimText = '';
+    lastWrittenValue = inputEl.value;
+
     if (recognition) {
       const r = recognition;
       recognition = null;
-      try { r.onend = null; r.onerror = null; r.stop(); } catch { /* ignore */ }
+      try {
+        r.onresult = null;
+        r.onend = null;
+        r.onerror = null;
+        r.stop();
+      } catch { /* ignore */ }
     }
     if (currentRecorder && currentRecorder.state === 'recording') {
       try { currentRecorder.stop(); } catch { /* ignore */ }
@@ -80,11 +117,11 @@ export function attachLiveVoiceButton({
       stream = null;
     }
 
-    resetUi(inFlightCount > 0 ? '✍️ Finishing last words...' : '✓ Ready — review your text and click Send when ready');
+    resetUi(inFlightCount > 0 ? '✍️ Finishing last words...' : '✓ Ready — edit anything or click Send when ready');
     inputEl.focus();
   }
 
-  async function transcribeSlice(seq, blob, hadSound) {
+  async function transcribeSlice(myEpoch, blob, hadSound) {
     if (speechWorking) return;
     if (!blob || blob.size < 250 || !hadSound) return;
 
@@ -97,7 +134,10 @@ export function attachLiveVoiceButton({
         fr.onerror = reject;
         fr.readAsDataURL(blob);
       });
-      const contextTail = buildFullStreamingText().slice(-120);
+      // If user edited or deleted text while this slice was uploading/transcribing, discard stale text
+      if (myEpoch !== editEpoch) return;
+
+      const contextTail = String(inputEl.value || '').trim().slice(-120);
       const res = await fetch('/api/transcribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -105,15 +145,18 @@ export function attachLiveVoiceButton({
       });
       const data = await res.json();
       if (!res.ok || !data.ok) return;
+      if (myEpoch !== editEpoch) return;
+
       const chunk = String(data.text || '').trim();
       if (chunk && !speechWorking) {
-        orderedChunks.set(seq, chunk);
-        setInput(buildFullStreamingText());
+        const base = stripTrailingInterim(inputEl.value || '');
+        activeInterimText = '';
+        writeValue(joinClean(base, chunk));
       }
     } catch { /* ignore single slice blip */ } finally {
       inFlightCount = Math.max(0, inFlightCount - 1);
       if (!active && inFlightCount === 0) {
-        setStatus('✓ Ready — review your text and click Send when ready');
+        setStatus('✓ Ready — edit anything or click Send when ready');
       } else if (active && inFlightCount === 0) {
         setStatus('🎤 Listening live — keep talking...');
       }
@@ -121,14 +164,12 @@ export function attachLiveVoiceButton({
   }
 
   async function startListening() {
-    baseText = (inputEl.value || '').trim();
-    orderedChunks = new Map();
-    seqCounter = 0;
-    srCommitted = '';
+    activeInterimText = '';
+    lastWrittenValue = inputEl.value || '';
     speechWorking = false;
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      showToast('Microphone is unavailable here — open http://127.0.0.1:3456 in Chrome or Edge.');
+      showToast('Microphone is unavailable in this browser — open AuraTradie in Chrome, Safari, or Edge.');
       return;
     }
 
@@ -138,9 +179,9 @@ export function attachLiveVoiceButton({
       });
     } catch (err) {
       const msg = err?.name === 'NotAllowedError'
-        ? 'Microphone blocked — allow Microphone in your browser bar (or open http://127.0.0.1:3456 in Chrome/Edge).'
+        ? 'Microphone blocked — allow Microphone access in your browser bar and try again.'
         : err?.name === 'NotFoundError'
-          ? 'No microphone detected on this PC.'
+          ? 'No microphone detected on this device.'
           : `Could not open mic: ${err?.message || 'Permission error'}`;
       setStatus(msg);
       showToast(msg);
@@ -150,7 +191,7 @@ export function attachLiveVoiceButton({
     active = true;
     buttonEl.classList.add('btn-danger', 'recording');
     buttonEl.textContent = '⏹️ Stop';
-    setStatus('🎤 Listening live — words write as you talk (click Send when ready)');
+    setStatus('🎤 Listening live — edit or delete any word anytime');
 
     // 1. Live Waveform Meter
     let slicePeak = 0;
@@ -181,7 +222,8 @@ export function attachLiveVoiceButton({
       slicePeak = 10;
     }
 
-    // 2. Web Speech API in parallel for instant word-by-word typing in Chrome/Edge
+    // 2. Web Speech API in parallel — STRICT APPEND-ONLY DELTA WRITES!
+    // Never rebuilds from old baseText/srCommitted so deleted words can NEVER come back.
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SR) {
       const launchSR = () => {
@@ -192,24 +234,55 @@ export function attachLiveVoiceButton({
           rec.continuous = true;
           rec.interimResults = true;
           recognition = rec;
-          let sessionFinal = '';
+          const appendedFinalIdx = new Set();
+
           rec.onresult = (ev) => {
+            if (!active) return;
             speechWorking = true;
+
+            let newFinal = '';
             let interim = '';
             for (let i = ev.resultIndex; i < ev.results.length; i++) {
-              const piece = ev.results[i][0].transcript;
-              if (ev.results[i].isFinal) sessionFinal += piece + ' ';
-              else interim += piece;
+              const res = ev.results[i];
+              const piece = String(res?.[0]?.transcript || '');
+              if (res.isFinal) {
+                if (!appendedFinalIdx.has(i)) {
+                  appendedFinalIdx.add(i);
+                  newFinal += piece + ' ';
+                }
+              } else {
+                interim += piece;
+              }
             }
-            const combined = [baseText, srCommitted, sessionFinal.trim(), interim.trim()].filter(Boolean).join(' ');
-            setInput(combined);
+
+    // If user just pressed Backspace/Delete inside the last 500ms, wait before showing new interim echoes
+            const justEdited = Date.now() - lastUserEditAt < 500;
+            if (justEdited && !newFinal.trim()) return;
+
+            let currentBase = stripTrailingInterim(inputEl.value || '');
+            if (newFinal.trim()) {
+              currentBase = joinClean(currentBase, newFinal.trim());
+            }
+
+            const cleanInterim = justEdited ? '' : interim.trim();
+            if (cleanInterim) {
+              const withInterim = joinClean(currentBase, cleanInterim);
+              // Track the exact suffix written so the next tick replaces ONLY that interim suffix
+              activeInterimText = withInterim.slice(currentBase.length);
+              writeValue(withInterim);
+            } else {
+              activeInterimText = '';
+              if (newFinal.trim()) {
+                writeValue(currentBase);
+              }
+            }
           };
+
           rec.onerror = () => { recognition = null; };
           rec.onend = () => {
-            if (sessionFinal.trim()) {
-              srCommitted = [srCommitted, sessionFinal.trim()].filter(Boolean).join(' ').trim();
-              sessionFinal = '';
-            }
+            // Keep whatever is currently in inputEl — NEVER re-append old text!
+            activeInterimText = '';
+            lastWrittenValue = inputEl.value;
             if (active && speechWorking) launchSR();
           };
           rec.start();
@@ -220,7 +293,7 @@ export function attachLiveVoiceButton({
       launchSR();
     }
 
-    // 3. Fast Live 1.5s Self-Contained Audio Slices -> /api/transcribe
+    // 3. Fast Live 1.5s Self-Contained Audio Slices -> /api/transcribe (fallback engine)
     const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
       ? 'audio/webm;codecs=opus'
       : MediaRecorder.isTypeSupported('audio/webm')
@@ -231,7 +304,7 @@ export function attachLiveVoiceButton({
 
     const runNextSlice = () => {
       if (!active || !stream || speechWorking) return;
-      const mySeq = ++seqCounter;
+      const myEpoch = editEpoch;
       const chunks = [];
       let localPeak = 0;
       slicePeak = 0;
@@ -244,7 +317,7 @@ export function attachLiveVoiceButton({
         const peak = Math.max(localPeak, slicePeak);
         const hadSound = peak >= 2 || !audioCtx;
         const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-        transcribeSlice(mySeq, blob, hadSound);
+        transcribeSlice(myEpoch, blob, hadSound);
       };
       rec.start();
       sliceLoopTimer = setTimeout(() => {

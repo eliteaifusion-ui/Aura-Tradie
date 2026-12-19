@@ -3705,6 +3705,7 @@ RULES:
       const aiConfig = resolveAiConfig(body);
       const {
         inquiryNote = '',
+        scopeItems = [],
         images = [],
         profile = {},
         audience = 'homeowner',
@@ -3712,19 +3713,54 @@ RULES:
         bonusOffer = '',
         availability = '',
         tone = 'warm_closer',
+        existingQuote = null,
+        instruction = '',
       } = body;
-      if (!inquiryNote.trim() && !images.length) {
-        return sendJson(res, 400, { ok: false, error: 'Drop customer inquiry photos/screenshots or enter your quote notes first.' });
+
+      // Live AI Edit / Refine mode for an existing generated quote
+      if (existingQuote && String(instruction || '').trim()) {
+        const refinePrompt = `You are Australia's #1 Trade Proposal Copywriter editing an existing Good / Better / Best quote for "${profile.businessName || 'Trade Services'}".
+EXISTING QUOTE JSON:
+${JSON.stringify(existingQuote)}
+
+TRADIE'S EXACT EDIT INSTRUCTION:
+"${String(instruction).trim()}"
+
+RULES:
+- Apply ONLY the edits requested (plus keep priceIncGst = priceExGst × 1.10 accurate whenever a price changes!).
+- Keep all other untouched fields, quoteRef, and client details intact.
+- Never invent fake reviews, ratings, testimonials, awards, or street addresses.
+Return ONLY the complete updated JSON object matching the exact same schema.`;
+        const updated = await callVisionJson({ ...aiConfig, promptText: refinePrompt, images: [] });
+        return sendJson(res, 200, { ok: true, quote: updated });
+      }
+
+      const cleanScopeItems = Array.isArray(scopeItems)
+        ? scopeItems
+            .map((it) => ({
+              task: String(it?.task || '').trim(),
+              price: it?.price !== '' && it?.price !== null && it?.price !== undefined ? Number(String(it.price).replace(/[^0-9.]/g, '')) || 0 : 0,
+            }))
+            .filter((it) => it.task)
+        : [];
+      const scopeSum = cleanScopeItems.reduce((s, it) => s + (it.price > 0 ? it.price : 0), 0);
+
+      if (!inquiryNote.trim() && !cleanScopeItems.length && !images.length) {
+        return sendJson(res, 400, { ok: false, error: 'Add items to your list, drop customer photos, or enter your quote notes first.' });
       }
       const markup = Number(profile.materialMarkupPct ?? 35);
       const hourly = Number(profile.hourlyRate ?? 125);
       const callout = Number(profile.calloutFee ?? 95);
       const today = new Date().toISOString().slice(0, 10);
       const cleanTarget = String(targetPrice || '').trim();
-      const targetNum = Number(cleanTarget.replace(/[^0-9.]/g, '')) || 0;
+      const targetNum = Number(cleanTarget.replace(/[^0-9.]/g, '')) || (scopeSum > 0 ? scopeSum : 0);
       const bizName = profile.businessName || 'Our Trade Team';
       const tradeType = profile.tradeType || 'Trade Services';
       const licenseText = profile.license ? `Licence/ABN: ${profile.license}` : 'Qualified Australian Tradesperson';
+
+      const scopeListText = cleanScopeItems.length
+        ? `\nTRADIE'S EXACT JOB CHECKLIST (MANDATORY — INCLUDE EVERY SINGLE ITEM, REWRITTEN INTO PROFESSIONAL OUTCOME-FOCUSED WORDING):\n${cleanScopeItems.map((it, idx) => `${idx + 1}. ${it.task}${it.price > 0 ? ` — $${it.price.toFixed(2)} ex GST` : ''}`).join('\n')}${scopeSum > 0 ? `\nChecklist Priced Total: $${scopeSum.toFixed(2)} ex GST ($${(scopeSum * 1.1).toFixed(2)} inc GST)` : ''}\n`
+        : '';
 
       const toneGuide = {
         warm_closer: 'Warm, reassuring, plain-English Australian tone that makes a homeowner feel completely safe and excited to book today — zero pushy salesman jargon.',
@@ -3740,9 +3776,9 @@ RULES:
       const promptText = `You are Australia's #1 High-Converting Trade Proposal Copywriter for "${bizName}" (${tradeType}).
 ${licenseText} | Phone: ${profile.phone || ''} | Email: ${profile.email || ''} | Audience: ${audience} | Date: ${today}.
 Writing Style: ${toneGuide}
-
-TRADIE'S ROUGH QUOTE / NOTES:
-${inquiryNote ? `"${inquiryNote}"` : '(Read directly from attached customer photos/screenshots)'}
+${scopeListText}
+TRADIE'S ROUGH QUOTE / EXTRA NOTES:
+${inquiryNote ? `"${inquiryNote}"` : cleanScopeItems.length ? '(Use the checklist above!)' : '(Read directly from attached customer photos/screenshots)'}
 
 ${priceRule}
 ${bonusOffer.trim() ? `REAL BONUS / SWEETENER TO FEATURE (exact, do not exaggerate): "${bonusOffer.trim()}"` : ''}

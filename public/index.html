@@ -1151,11 +1151,25 @@
                 <div class="thumb-grid" id="q-thumbs"></div>
 
                 <div class="form-group" style="margin-top:12px">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px">
+                    <label style="margin:0">📋 List What You're Doing (Optional Prices)</label>
+                    <span id="q-list-total" style="font-size:11.5px; font-weight:800; color:#6ee7b7"></span>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap">
+                    <input type="text" id="q-item-task" class="field-input" style="flex:1; min-width:170px" placeholder="e.g. Replace kitchen mixer tap" />
+                    <input type="number" step="1" min="0" id="q-item-price" class="field-input" style="width:105px" placeholder="$ (opt)" />
+                    <button class="btn btn-secondary btn-sm" type="button" id="btn-q-add-item">➕ Add</button>
+                  </div>
+                  <div id="q-scope-list" style="display:grid; gap:5px; margin-top:7px"></div>
+                  <div style="font-size:11px; color:var(--text-dim); margin-top:2px">Add every task or part you're doing — leave prices blank for AI to price it, or type prices to lock your exact total.</div>
+                </div>
+
+                <div class="form-group" style="margin-top:12px">
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:8px">
-                    <label style="margin:0">Your Rough Quote / Job Scope</label>
+                    <label style="margin:0">Extra Notes / Client Details (Optional)</label>
                     <button class="btn btn-secondary btn-sm" type="button" id="btn-q-mic" title="Speak your quote notes">🎤 Speak</button>
                   </div>
-                  <textarea id="q-note" class="field-textarea" style="min-height:110px; margin-top:6px" placeholder="Dump your rough quote here — e.g. Sarah at 14 King St Norwood needs kitchen mixer replaced + braided flexi hoses + check leak under sink. Quoted $480 ex GST..."></textarea>
+                  <textarea id="q-note" class="field-textarea" style="min-height:84px; margin-top:6px" placeholder="Client name, address, or any extra notes — e.g. Sarah at 14 King St Norwood, wants job done before Friday..."></textarea>
                   <div id="q-mic-status" style="font-size:11px; color:var(--text-dim); margin-top:3px"></div>
                 </div>
 
