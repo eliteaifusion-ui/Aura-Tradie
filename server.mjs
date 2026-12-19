@@ -130,7 +130,7 @@ async function hydrateDataFromCloud() {
     for (const rel of files) {
       if (typeof rel !== 'string' || rel.includes('..')) continue;
       const targetPath = path.resolve(DATA_DIR, rel);
-      if (!targetPath.startsWith(DATA_DIR)) continue;
+      if (!targetPath.startsWith(DATA_DIR + path.sep)) continue;
       const raw = await upstashCmd(['GET', `auratradie:file:${rel}`]);
       if (typeof raw === 'string' && raw.length) {
         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
@@ -594,6 +594,20 @@ function getActiveUser() {
   return requestContext.getStore()?.user || null;
 }
 
+function safeDecode(val) {
+  try {
+    return decodeURIComponent(String(val ?? ''));
+  } catch {
+    return String(val ?? '');
+  }
+}
+
+function belongsToActiveUser(ownerUserId) {
+  const activeUid = getActiveUser()?.id || '';
+  if (!activeUid) return !ownerUserId;
+  return ownerUserId === activeUid;
+}
+
 function buildViralFooterHtml(profile = {}, dark = false) {
   if (profile?.removeBranding === true) return '';
   const fg = dark ? '#94a3b8' : '#64748b';
@@ -745,8 +759,8 @@ function permanentlyPurgeBinEntryFiles(entry) {
     const anyStillUsed = photos.some((f) => f?.url && activeUrls.has(f.url));
     photos.forEach((f) => {
       if (f?.url && !activeUrls.has(f.url) && f.url.startsWith(scoped.mediaPrefix + '/')) {
-        const fp = path.resolve(scoped.vaultDir, decodeURIComponent(f.url.slice((scoped.mediaPrefix + '/').length)));
-        if (fp.startsWith(scoped.vaultDir) && fs.existsSync(fp) && !fs.statSync(fp).isDirectory()) {
+        const fp = path.resolve(scoped.vaultDir, safeDecode(f.url.slice((scoped.mediaPrefix + '/').length)));
+        if (fp.startsWith(scoped.vaultDir + path.sep) && fs.existsSync(fp) && !fs.statSync(fp).isDirectory()) {
           try { fs.unlinkSync(fp); } catch { /* ignore */ }
         }
       }
@@ -765,8 +779,8 @@ function permanentlyPurgeBinEntryFiles(entry) {
   itemMedia.forEach((f) => {
     if (f?.url && !activeUrls.has(f.url) && (f.url.startsWith(scoped.filesPrefix + '/') || f.url.startsWith(scoped.mediaPrefix + '/'))) {
       const prefix = f.url.startsWith(scoped.filesPrefix + '/') ? scoped.filesPrefix + '/' : scoped.mediaPrefix + '/';
-      const fp = path.resolve(scoped.vaultDir, decodeURIComponent(f.url.slice(prefix.length)));
-      if (fp.startsWith(scoped.vaultDir) && fs.existsSync(fp) && !fs.statSync(fp).isDirectory()) {
+      const fp = path.resolve(scoped.vaultDir, safeDecode(f.url.slice(prefix.length)));
+      if (fp.startsWith(scoped.vaultDir + path.sep) && fs.existsSync(fp) && !fs.statSync(fp).isDirectory()) {
         try { fs.unlinkSync(fp); } catch { /* ignore */ }
       }
     }
@@ -3243,7 +3257,16 @@ async function handleRequest(req, res) {
     try {
       const rawBuf = await new Promise((resolve, reject) => {
         const chunks = [];
-        req.on('data', (c) => chunks.push(c));
+        let total = 0;
+        req.on('data', (c) => {
+          total += c.length;
+          if (total > 2 * 1024 * 1024) {
+            reject(new Error('Webhook payload too large.'));
+            req.destroy();
+            return;
+          }
+          chunks.push(c);
+        });
         req.on('end', () => resolve(Buffer.concat(chunks)));
         req.on('error', reject);
       });
@@ -3264,10 +3287,12 @@ async function handleRequest(req, res) {
       const users = loadUsers();
       let changed = false;
 
+      let updatedUser = null;
       if (event.type === 'checkout.session.completed') {
         const uid = obj.metadata?.userId;
         const planId = obj.metadata?.planId || 'pro';
-        const target = users.find((u) => u.id === uid || (obj.customer_email && u.email === obj.customer_email.toLowerCase()));
+        const custEmail = String(obj.customer_email || obj.customer_details?.email || '').trim().toLowerCase();
+        const target = users.find((u) => (uid && u.id === uid) || (custEmail && String(u.email || '').toLowerCase() === custEmail));
         if (target) {
           target.plan = planId;
           target.subscriptionStatus = obj.payment_status === 'no_payment_required' ? 'trialing' : 'active';
@@ -3278,12 +3303,14 @@ async function handleRequest(req, res) {
           if (obj.customer) target.stripeCustomerId = obj.customer;
           if (obj.subscription) target.stripeSubscriptionId = obj.subscription;
           changed = true;
+          updatedUser = target;
         }
       } else if (event.type === 'invoice.payment_failed') {
         const target = users.find((u) => u.stripeCustomerId === obj.customer || u.stripeSubscriptionId === obj.subscription);
         if (target) {
           target.subscriptionStatus = 'past_due';
           changed = true;
+          updatedUser = target;
         }
       } else if (event.type === 'invoice.paid') {
         const target = users.find((u) => u.stripeCustomerId === obj.customer || u.stripeSubscriptionId === obj.subscription);
@@ -3291,6 +3318,7 @@ async function handleRequest(req, res) {
           target.subscriptionStatus = 'active';
           if (target.plan === 'none') target.plan = 'pro';
           changed = true;
+          updatedUser = target;
         }
       } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
         const target = users.find((u) => u.stripeCustomerId === obj.customer || u.stripeSubscriptionId === obj.id);
@@ -3302,9 +3330,13 @@ async function handleRequest(req, res) {
           if (obj.trial_end) target.trialEndsAt = new Date(Number(obj.trial_end) * 1000).toISOString();
           if (event.type === 'customer.subscription.deleted') target.plan = 'none';
           changed = true;
+          updatedUser = target;
         }
       }
-      if (changed) saveUsers(users);
+      if (changed) {
+        saveUsers(users);
+        if (updatedUser) backupUserToStripe(updatedUser).catch(() => {});
+      }
       return sendJson(res, 200, { ok: true, received: true });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
@@ -3327,7 +3359,8 @@ async function handleRequest(req, res) {
     const vaultItems = loadVaultIndex();
     const vaultFolders = loadVaultFolders();
     const intakeStore = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
-    const recentLeads = (intakeStore.leads || []).slice(0, 5);
+    const myLeads = (intakeStore.leads || []).filter((l) => belongsToActiveUser(l.ownerUserId));
+    const recentLeads = myLeads.slice(0, 5);
     const recoveredTotal = vaultItems.reduce((s, x) => s + Number(x.recoveredDollars || 0), 0);
     const conn = loadConnections();
     const u = getActiveUser();
@@ -3341,7 +3374,7 @@ async function handleRequest(req, res) {
         totalScheduled: calEvents.filter((e) => e.status !== 'completed').length,
         vaultItemsCount: vaultItems.length,
         vaultFoldersCount: vaultFolders.length,
-        openLeadsCount: (intakeStore.leads || []).filter((l) => l.status !== 'reviewed').length,
+        openLeadsCount: myLeads.filter((l) => l.status !== 'reviewed').length,
         recoveredDollars: recoveredTotal,
         hoursSaved: Number((vaultItems.length * 0.65).toFixed(1)),
       },
@@ -4033,6 +4066,7 @@ Return ONLY valid JSON:
       store.links[linkId] = {
         linkId,
         slug,
+        ownerUserId: getActiveUser()?.id || '',
         ...store.configs[slug],
         customerName: customerFor,
         url: intakeUrl,
@@ -4074,20 +4108,28 @@ Return ONLY valid JSON:
 
   if (req.method === 'GET' && urlPath === '/api/intake/leads') {
     const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
-    return sendJson(res, 200, { ok: true, leads: store.leads || [], configs: store.configs || {}, links: store.links || {} });
+    const leads = (store.leads || []).filter((l) => belongsToActiveUser(l.ownerUserId));
+    const links = Object.fromEntries(Object.entries(store.links || {}).filter(([, lnk]) => belongsToActiveUser(lnk.ownerUserId)));
+    return sendJson(res, 200, { ok: true, leads, configs: store.configs || {}, links });
   }
 
   if (req.method === 'GET' && urlPath === '/api/intake/links') {
     const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
-    const links = Object.values(store.links || {}).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const links = Object.values(store.links || {})
+      .filter((lnk) => belongsToActiveUser(lnk.ownerUserId))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     return sendJson(res, 200, { ok: true, links });
   }
 
   const delLinkMatch = urlPath.match(/^\/api\/intake\/links\/([^/]+)$/);
   if (req.method === 'DELETE' && delLinkMatch) {
-    const linkId = decodeURIComponent(delLinkMatch[1]);
+    const linkId = safeDecode(delLinkMatch[1]);
     const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
-    const removedLink = store.links?.[linkId] || null;
+    const existingLink = store.links?.[linkId] || null;
+    if (existingLink && !belongsToActiveUser(existingLink.ownerUserId)) {
+      return sendJson(res, 403, { ok: false, error: 'You do not have permission to delete this link.' });
+    }
+    const removedLink = existingLink;
     const removedLeads = (store.leads || []).filter((l) => l.linkId === linkId);
     if (store.links && store.links[linkId]) {
       delete store.links[linkId];
@@ -4118,15 +4160,19 @@ Return ONLY valid JSON:
 
   const delLeadMatch = urlPath.match(/^\/api\/intake\/leads\/([^/]+)$/);
   if (req.method === 'DELETE' && delLeadMatch) {
-    const leadId = decodeURIComponent(delLeadMatch[1]);
+    const leadId = safeDecode(delLeadMatch[1]);
     const store = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
-    const removedLead = (store.leads || []).find((l) => l.id === leadId) || null;
+    const existingLead = (store.leads || []).find((l) => l.id === leadId) || null;
+    if (existingLead && !belongsToActiveUser(existingLead.ownerUserId)) {
+      return sendJson(res, 403, { ok: false, error: 'You do not have permission to delete this request.' });
+    }
+    const removedLead = existingLead;
     store.leads = (store.leads || []).filter((l) => l.id !== leadId);
     saveJsonFile(INTAKE_FILE, store);
     if (removedLead) {
       moveToRecycleBin({
         binType: 'intake_lead',
-        title: `${removedLead.clientName || 'Customer'} — ${removedLead.address || 'Job Request'}`,
+        title: `${removedLead.clientName || removedLead.name || 'Customer'} — ${removedLead.address || removedLead.suburb || 'Job Request'}`,
         subtitle: (removedLead.description || '').slice(0, 110),
         category: 'Customer Request',
         icon: '📥',
@@ -4208,8 +4254,10 @@ Return ONLY valid JSON:
         dataUrl: p.dataUrl,
       }));
       const vaultId = linkId || `lead-${Date.now().toString(36)}`;
+      const ownerUid = String(linkObj?.ownerUserId || getActiveUser()?.id || '').trim();
+      const runInOwner = (fn) => (ownerUid ? requestContext.run({ userId: ownerUid, user: null }, fn) : fn());
       const uniquePrefix = `customer-${Date.now().toString(36)}`;
-      const vaultPhotos = persistVaultImages(vaultId, savedPhotos, uniquePrefix);
+      const vaultPhotos = runInOwner(() => persistVaultImages(vaultId, savedPhotos, uniquePrefix));
       const baseUrl = getPublicBaseUrl(req);
       const linkUrl = linkObj?.url || (linkId ? `${baseUrl}/${slug}/request/${linkId}` : `${baseUrl}/${slug}/request`);
 
@@ -4233,6 +4281,7 @@ Return ONLY valid JSON:
 
       const lead = {
         id: `lead-${Date.now().toString(36)}`,
+        ownerUserId: ownerUid,
         linkId: linkId || '',
         linkUrl,
         createdAt: new Date().toISOString(),
@@ -4251,28 +4300,30 @@ Return ONLY valid JSON:
       store.leads.unshift(lead);
       saveJsonFile(INTAKE_FILE, store);
 
-      // Update the Vault entry for this link so the link, all photos & customer text live together
-      const existingVault = loadVaultIndex().find((x) => x.id === vaultId);
-      const combinedPhotos = [...(existingVault?.photos || []), ...vaultPhotos];
-      const combinedSummary = linkObj
-        ? linkObj.submissions.map((s) => s.description).filter(Boolean).join('\n\n')
-        : lead.description;
+      // Update the owning tradie's private Vault entry so link, photos & text live together securely
+      runInOwner(() => {
+        const existingVault = loadVaultIndex().find((x) => x.id === vaultId);
+        const combinedPhotos = [...(existingVault?.photos || []), ...vaultPhotos];
+        const combinedSummary = linkObj
+          ? linkObj.submissions.map((s) => s.description).filter(Boolean).join('\n\n')
+          : lead.description;
 
-      upsertVaultEntry({
-        id: vaultId,
-        kind: linkId ? 'customer_link' : 'customer_submission',
-        title: `${lead.name} — ${lead.suburb || 'Customer Job Request'}`,
-        ref: vaultId.toUpperCase(),
-        clientName: lead.name,
-        contact: lead.contact,
-        address: lead.suburb || '',
-        status: `Customer Submitted (${combinedPhotos.length} photo${combinedPhotos.length === 1 ? '' : 's'})`,
-        sentLinks: [{ label: 'Customer Job Link (Photos & Details Inside)', url: linkUrl }],
-        smsInvite: linkObj?.smsInvite || existingVault?.smsInvite || '',
-        photos: combinedPhotos,
-        summary: combinedSummary,
-        aiBrief: aiAssessment.tradieBrief || '',
-        amount: aiAssessment.privateBallparkForTradie || '',
+        upsertVaultEntry({
+          id: vaultId,
+          kind: linkId ? 'customer_link' : 'customer_submission',
+          title: `${lead.name} — ${lead.suburb || 'Customer Job Request'}`,
+          ref: vaultId.toUpperCase(),
+          clientName: lead.name,
+          contact: lead.contact,
+          address: lead.suburb || '',
+          status: `Customer Submitted (${combinedPhotos.length} photo${combinedPhotos.length === 1 ? '' : 's'})`,
+          sentLinks: [{ label: 'Customer Job Link (Photos & Details Inside)', url: linkUrl }],
+          smsInvite: linkObj?.smsInvite || existingVault?.smsInvite || '',
+          photos: combinedPhotos,
+          summary: combinedSummary,
+          aiBrief: aiAssessment.tradieBrief || '',
+          amount: aiAssessment.privateBallparkForTradie || '',
+        });
       });
 
       // Do NOT expose private AI ballpark or assessment to the customer response
@@ -4288,6 +4339,9 @@ Return ONLY valid JSON:
       const store = loadJsonFile(INTAKE_FILE, { configs: {}, leads: [] });
       const lead = (store.leads || []).find((l) => l.id === body.id);
       if (!lead) return sendJson(res, 404, { ok: false, error: 'Lead not found' });
+      if (!belongsToActiveUser(lead.ownerUserId)) {
+        return sendJson(res, 403, { ok: false, error: 'Not authorized to update this lead.' });
+      }
       lead.status = String(body.status || 'approved_by_tradie');
       lead.reviewedAt = new Date().toISOString();
       saveJsonFile(INTAKE_FILE, store);
@@ -5267,6 +5321,22 @@ Return ONLY valid JSON: {"text":""}`;
 
       const existingFolders = loadVaultFolders();
       const existingItems = loadVaultIndex();
+      const allExpenses = loadExpenses();
+      const nowFy = getAuFinancialYear(new Date().toISOString().slice(0, 10));
+      const fyExpenses = allExpenses.filter((e) => getAuFinancialYear(e.date).fyLabel === nowFy.fyLabel);
+      const qExpenses = fyExpenses.filter((e) => getAuFinancialYear(e.date).quarter === nowFy.quarter);
+      const sumExp = (list) => ({
+        count: list.length,
+        totalIncGst: Number(list.reduce((s, x) => s + (Number(x.totalIncGst) || 0), 0).toFixed(2)),
+        gstClaimable: Number(list.reduce((s, x) => s + (x.hasGst !== false ? (Number(x.gstAmount) || 0) : 0), 0).toFixed(2)),
+        exGst: Number(list.reduce((s, x) => s + (Number(x.exGst) || 0), 0).toFixed(2)),
+      });
+      const binItems = loadRecycleBin();
+      const upcomingCal = loadCalendarEvents()
+        .filter((e) => (e.date || '') >= new Date().toISOString().slice(0, 10))
+        .sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`))
+        .slice(0, 15);
+
       const vaultSnapshot = {
         folders: existingFolders.map((f) => ({ id: f.id, name: f.name })),
         recentItems: existingItems.slice(0, 25).map((it) => ({
@@ -5275,7 +5345,42 @@ Return ONLY valid JSON: {"text":""}`;
           title: it.title,
           ref: it.ref,
           clientName: it.clientName,
+          amount: it.amount || '',
           folderId: it.folderId || '',
+        })),
+        upcomingCalendarJobs: upcomingCal.map((e) => ({
+          id: e.id,
+          title: e.title,
+          clientName: e.clientName,
+          date: e.date,
+          startTime: e.startTime,
+          crew: e.crew,
+          suburb: e.suburb,
+        })),
+        basTracker: {
+          currentFy: nowFy.fyLabel,
+          currentQuarter: nowFy.quarter,
+          thisQuarterTotals: sumExp(qExpenses),
+          thisFyTotals: sumExp(fyExpenses),
+          allTimeTotals: sumExp(allExpenses),
+          recentReceipts: allExpenses.slice(0, 15).map((r) => ({
+            id: r.id,
+            date: r.date,
+            supplier: r.supplier,
+            totalIncGst: r.totalIncGst,
+            gstAmount: r.gstAmount,
+            hasGst: r.hasGst !== false,
+            category: r.category,
+            jobTag: r.jobTag || '',
+          })),
+        },
+        recycleBin: binItems.slice(0, 25).map((b) => ({
+          binId: b.binId,
+          binType: b.binType,
+          category: b.category,
+          title: b.title,
+          subtitle: b.subtitle,
+          deletedAt: b.deletedAt,
         })),
       };
 
@@ -5284,13 +5389,13 @@ Return ONLY valid JSON: {"text":""}`;
       const callout = Number(profile.calloutFee ?? 95);
       const today = new Date().toISOString().slice(0, 10);
 
-      const plannerPrompt = `You are SiteSnap's Super-Advanced Autonomous Trade Operations Agent for an Australian trade business ("${profile.businessName || 'My Trade Business'}", Trade: ${profile.tradeType || 'Trade'}, Rates: Callout $${callout}, Labour $${hourly}/hr, Parts Markup +${markup}%, Today: ${today}).
+      const plannerPrompt = `You are AuraTradie's Super-Advanced Autonomous Trade Operations Agent for an Australian trade business ("${profile.businessName || 'My Trade Business'}", Trade: ${profile.tradeType || 'Trade'}, Rates: Callout $${callout}, Labour $${hourly}/hr, Parts Markup +${markup}%, Today: ${today}).
 
-You can ACTUALLY EXECUTE real actions inside SiteSnap Pro in sequence. Whatever the tradie asks you to do, plan and return the exact ordered list of actions to carry it out completely in one pass!
+You can ACTUALLY EXECUTE real actions across EVERY SINGLE feature in AuraTradie in sequence. Whatever the tradie asks you to do, plan and return the exact ordered list of actions to carry it out completely in one pass!
 
-STRICT SAFETY RULE: You NEVER delete folders or Vault items. Only the tradie can delete items manually.
+STRICT SAFETY RULE: You NEVER permanently delete anything. When the tradie asks to delete something, use "move_to_bin" so it moves safely to the Recycle Bin where they can restore it anytime (or permanently delete it manually inside the Recycle Bin).
 
-CURRENT VAULT STATE:
+LIVE APP STATE (Vault, Calendar, BAS Receipts & Recycle Bin):
 ${JSON.stringify(vaultSnapshot)}
 
 RECENT CONVERSATION:
@@ -5310,7 +5415,7 @@ AVAILABLE ACTIONS (you may chain as many as needed in exact execution order):
      "taxRate": 10, "dueDays": 7, "paymentMethod": "${profile.paymentMethod || 'both'}",
      "folderName": "Optional folder name to save into"
    }
-3. "create_quote": { "clientName": "...", "propertyAddress": "...", "audience": "homeowner|property_manager|commercial", "inquiryNote": "Full scope to quote", "folderName": "Optional folder name" }
+3. "create_quote": { "clientName": "...", "propertyAddress": "...", "audience": "homeowner|property_manager|commercial", "tone": "warm_closer|straight_shooter|premium_white_glove|strata_corporate", "targetPrice": "Optional exact $ ex GST if tradie stated a price", "bonusOffer": "Optional real sweetener/bonus", "availability": "Optional schedule note", "inquiryNote": "Full scope to quote", "folderName": "Optional folder name" }
 4. "create_customer_link": { "businessName": "${profile.businessName || ''}", "customerName": "Client name (optional)", "priceBands": "Optional guide", "folderName": "Optional folder name" }
 5. "create_variation": { "clientName": "...", "propertyAddress": "...", "extraWork": "...", "extraPrice": "+$...", "scheduleImpact": "...", "folderName": "Optional folder name" }
 6. "clean_paperwork": { "instruction": "Any specific cleanup instruction", "folderName": "Optional folder name" }
@@ -5322,11 +5427,17 @@ AVAILABLE ACTIONS (you may chain as many as needed in exact execution order):
 12. "move_item": { "query": "Title, ref, or client name of existing Vault item", "targetFolderName": "Target folder name" }
 13. "schedule_job": { "title": "Job title", "clientName": "...", "phone": "...", "address": "...", "suburb": "...", "date": "YYYY-MM-DD", "startTime": "09:00", "durationMins": 90, "crew": "Van 1", "status": "booked|urgent|quoted", "estValue": "$350", "accessNotes": "Gate code / keys", "partsNeeded": "...", "notes": "..." }
 14. "generate_logo": { "prompt": "EXACT detailed description of the logo or logo edit/upgrade the tradie asked for — keep EVERY detail, colour, icon, mascot, text, and style they requested!", "editExisting": false, "businessName": "Optional business name", "folderName": "Optional Vault folder name to save logo into" } (Set "editExisting": true if the tradie attached a logo image OR asked to improve/upgrade/edit/redesign their current logo!)
+15. "log_receipt": { "supplier": "Store name (if known)", "supplierAbn": "ABN if visible", "date": "YYYY-MM-DD", "totalIncGst": 0, "hasGst": true, "category": "Materials & Parts|Fuel & Vehicle|Tools & Equipment|Subcontractors|Workwear & PPE|Software & Phone|Insurance & Rego|Disposal & Tip Fees|Parking & Tolls|Meals & Crew|Other", "paymentMethod": "Business Card|Personal Card|Cash|Trade Account|Bank Transfer / EFT", "jobTag": "Optional job/client tag", "notes": "Items bought / summary", "saveToVault": true, "folderName": "Optional Vault folder name to save receipt into" } (Use this whenever the tradie attaches a Bunnings/Reece/fuel/supplier receipt photo OR tells you they bought/spent money on materials/fuel/tools!)
+16. "export_bas_csv": { "period": "fy_current|q1|q2|q3|q4|fy_prev|all", "category": "all or exact category name" } (Use when the tradie asks for their BAS summary, GST claimable total, or accountant CSV export!)
+17. "move_to_bin": { "targetType": "vault_item|vault_folder|calendar_event|expense", "query": "Title, supplier, client, ref or ID to safely move to Recycle Bin" }
+18. "restore_from_bin": { "query": "Title, client, supplier, category or binId of deleted item currently inside recycleBin to restore" }
+19. "open_screen": { "tab": "home|calendar|intake|invoices|quotes|variations|chaser|expenses|vault|recycle|settings", "label": "Short button label" }
 
 RULES:
-- If the tradie asks to create a folder AND save something into it (e.g. "create an invoice, create a folder named X, and save the invoice into X"), include BOTH "create_folder" and "create_invoice" with "folderName": "X"!
+- If the tradie asks to create a folder AND save something into it (e.g. "log this receipt into a folder called Tax 2026"), include BOTH "create_folder" and "log_receipt" with "folderName": "Tax 2026"!
 - When creating an invoice from rough details, apply standard rates ($${callout} callout if applicable, $${hourly}/hr labour if hours mentioned, +${markup}% markup on wholesale part cost if cost is mentioned — or use the exact price if the tradie stated a fixed price). ALWAYS rewrite workDescription and lineItems into spotless professional trade wording!
-- If the tradie only asks a question about what's in their Vault, return "actions": [] and answer accurately in "reply".
+- When the tradie asks to create a quote, craft a high-converting "Can't Resist" Good / Better / Best proposal (never fake reviews/ratings/awards — anchor Option 2 on their exact targetPrice if they mentioned one!).
+- If the tradie only asks a question about their Vault, Calendar, BAS/GST totals, spending, or Recycle Bin contents, return "actions": [] and answer accurately using the LIVE APP STATE above in "reply".
 
 Return ONLY valid JSON:
 {
@@ -5463,6 +5574,7 @@ Return ONLY valid JSON:
           store.links[linkId] = {
             linkId,
             slug,
+            ownerUserId: getActiveUser()?.id || '',
             ...store.configs[slug],
             customerName: customerFor,
             url: intakeUrl,
@@ -5493,33 +5605,40 @@ Return ONLY valid JSON:
           openActions.push({ kind: 'open_url', label: '↗️ Open Link', url: intakeUrl });
         } else if (type === 'create_quote') {
           const targetFolder = resolveFolder(args.folderName);
-          const qPrompt = `Build a 3-Tier Good / Better / Best Australian trade quote for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}, Hourly $${hourly}/hr, Callout $${callout}, Markup +${markup}%).
-Client: ${args.clientName || 'Client'} | Address: ${args.propertyAddress || 'TBC'} | Audience: ${args.audience || 'homeowner'}
+          const targetNum = Number(String(args.targetPrice || '').replace(/[^0-9.]/g, '')) || 0;
+          const priceGuide = targetNum > 0
+            ? `ANCHOR Option 2 (Better - Recommended) price EXACTLY on "$${targetNum.toFixed(2)}" ex GST ("$${(targetNum * 1.1).toFixed(2)}" inc GST). Build Good ~25% lower and Best ~35-45% higher.`
+            : `Price realistically in AUD (ex GST & inc GST = ex GST × 1.10) using Callout $${callout}, Labour $${hourly}/hr, Markup +${markup}%. If notes state a price, anchor Option 2 (Better) right on it!`;
+          const qPrompt = `You are Australia's #1 High-Converting Trade Proposal Copywriter for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}).
+Client: ${args.clientName || 'Valued Client'} | Address: ${args.propertyAddress || 'To be confirmed'} | Audience: ${args.audience || 'homeowner'} | Tone: ${args.tone || 'warm_closer'}.
+${priceGuide}
+${args.bonusOffer ? `Real Bonus: "${args.bonusOffer}"` : ''} ${args.availability ? `Real Availability: "${args.availability}"` : ''}
 Scope: "${args.inquiryNote || command}"
+NEVER invent fake reviews, ratings, testimonials, years, or street addresses. Write outcome-focused, irresistible plain-English copy that makes Option 2 (Better) an obvious YES.
 Return ONLY valid JSON:
-{"quoteRef":"Q-${Date.now().toString().slice(-4)}","date":"${today}","validDays":14,"clientName":"${args.clientName || 'Client'}","propertyAddress":"${args.propertyAddress || 'TBC'}","jobTitle":"...","summary":"...","tiers":[{"tier":"Good","badge":"Essential Fix","headline":"...","priceExGst":"$...","estimatedTime":"...","warranty":"...","description":"...","bullets":["..."]},{"tier":"Better","badge":"Most Popular","headline":"...","priceExGst":"$...","estimatedTime":"...","warranty":"...","description":"...","bullets":["..."]},{"tier":"Best","badge":"Premium Upgrade","headline":"...","priceExGst":"$...","estimatedTime":"...","warranty":"...","description":"...","bullets":["..."]}],"inclusions":["..."],"exclusions":["..."],"clientEmail":{"subject":"...","body":"..."},"clientSms":"..."}`;
+{"quoteRef":"Q-${Date.now().toString().slice(-4)}","date":"${today}","validDays":14,"clientName":"${args.clientName || 'Valued Client'}","propertyAddress":"${args.propertyAddress || 'To be confirmed'}","jobTitle":"Magnetic outcome headline","heroPitch":"2-3 persuasive sentences","costOfWaiting":"1 practical sentence on why delaying costs more","whyUs":[{"icon":"🛡️","title":"...","detail":"..."}],"tiers":[{"tier":"Good","badge":"Essential Fix","headline":"...","idealFor":"...","priceExGst":"$...","priceIncGst":"$...","estimatedTime":"...","warranty":"12-Month Workmanship","description":"...","bullets":["..."],"bonusIncluded":""},{"tier":"Better","badge":"⭐ Recommended — Best Value","headline":"...","idealFor":"...","priceExGst":"$...","priceIncGst":"$...","estimatedTime":"...","warranty":"2-Year Workmanship","description":"...","bullets":["..."],"bonusIncluded":"..."},{"tier":"Best","badge":"Complete Peace of Mind","headline":"...","idealFor":"...","priceExGst":"$...","priceIncGst":"$...","estimatedTime":"...","warranty":"5-Year Workmanship","description":"...","bullets":["..."],"bonusIncluded":"..."}],"guaranteeTitle":"Our Straight-Up No-Headache Guarantee","guaranteeText":"...","bonusBanner":"...","nextStepCta":"Simply reply YES with Option 1, 2, or 3 — we'll lock in your spot straight away.","inclusions":["..."],"exclusions":["..."],"clientEmail":{"subject":"...","body":"..."},"clientSms":"...","followUpSms":"..."}`;
           const quote = await callVisionJson({ ...aiConfig, promptText: qPrompt, images: planImgs });
           const qId = `quote-${(quote.quoteRef || Date.now().toString(36)).toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`;
           upsertVaultEntry({
             id: qId,
             kind: 'quote',
             folderId: targetFolder?.id || '',
-            title: quote.jobTitle || '3-Tier Quote',
+            title: quote.jobTitle || '3-Tier Proposal',
             ref: quote.quoteRef || 'QUOTE',
             clientName: quote.clientName || '',
             address: quote.propertyAddress || '',
             amount: quote.tiers?.[1]?.priceExGst || quote.tiers?.[0]?.priceExGst || '',
             status: 'Quote Saved',
             photos: images.length ? persistVaultImages(qId, images, 'quote') : [],
-            summary: quote.summary || '',
+            summary: quote.heroPitch || quote.summary || '',
             report: quote,
           });
           steps.push({
             ok: true,
-            icon: '💰',
-            label: `Built 3-Tier Quote "${quote.jobTitle}" (${quote.quoteRef})${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ''}`,
+            icon: '🔥',
+            label: `Built Can't-Resist Proposal "${quote.jobTitle}" (${quote.quoteRef})${targetFolder ? ` and saved into 📁 "${targetFolder.name}"` : ''}`,
           });
-          openActions.push({ kind: 'open_quote', label: `💰 Open Quote ${quote.quoteRef || ''}`, data: quote });
+          openActions.push({ kind: 'open_quote', label: `🔥 Open Proposal ${quote.quoteRef || ''}`, data: quote });
         } else if (type === 'create_variation') {
           const targetFolder = resolveFolder(args.folderName);
           const varRef = `VAR-${Date.now().toString().slice(-4)}`;
@@ -5754,7 +5873,7 @@ Obey EVERY specific icon, animal/mascot, colour, background, shape, text, and st
           const savedImgs = persistVaultImages(logoId, [{ name: `${biz.replace(/[^a-zA-Z0-9-_]/g, '_') || 'Business'}-Logo.png`, tag: 'Business Logo', dataUrl: generated.dataUrl }], 'logo');
           upsertVaultEntry({
             id: logoId,
-            kind: 'saved_photos',
+            kind: 'logo',
             folderId: targetFolder ? targetFolder.id : '',
             title: `${biz} — AI Business Logo`,
             ref: 'LOGO',
@@ -5768,6 +5887,217 @@ Obey EVERY specific icon, animal/mascot, colour, background, shape, text, and st
             label: `Generated your custom logo & saved${targetFolder ? ` into 📁 "${targetFolder.name}"` : ' in Job Vault'}`,
           });
           openActions.push({ kind: 'apply_logo', label: '✅ Set as Business Logo', dataUrl: generated.dataUrl, previewUrl: savedImgs[0]?.url || generated.dataUrl });
+        } else if (type === 'log_receipt') {
+          const targetFolder = resolveFolder(args.folderName);
+          let extracted = args;
+          if (images.length > 0 && (!args.totalIncGst || Number(args.totalIncGst) <= 0)) {
+            const scanPrompt = `Extract EXACT Australian receipt details from the attached photo(s). Note: "${command}".
+Return ONLY valid JSON: {"supplier":"","supplierAbn":"","date":"${today}","invoiceRef":"","totalIncGst":0,"gstAmount":0,"hasGst":true,"isTaxInvoice":true,"category":"Materials & Parts","paymentMethod":"Business Card","jobTag":"","notes":""}`;
+            try {
+              const ocr = await callVisionJson({ ...aiConfig, promptText: scanPrompt, images: planImgs });
+              extracted = { ...ocr, ...Object.fromEntries(Object.entries(args).filter(([, v]) => v !== '' && v !== 0 && v !== null && v !== undefined)) };
+            } catch { /* fallback to args */ }
+          }
+          const expId = `exp-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+          const date = /^\d{4}-\d{2}-\d{2}$/.test(String(extracted.date || '')) ? extracted.date : today;
+          const nums = normalizeExpenseNumbers({
+            totalIncGst: extracted.totalIncGst,
+            gstAmount: extracted.gstAmount,
+            hasGst: extracted.hasGst,
+          });
+          const fy = getAuFinancialYear(date);
+          const receiptPhotos = images.length ? persistVaultImages(expId, images.slice(0, 4), 'receipt') : [];
+          const expEntry = {
+            id: expId,
+            supplier: String(extracted.supplier || 'Supplier Receipt').trim(),
+            supplierAbn: String(extracted.supplierAbn || '').trim(),
+            date,
+            fyLabel: fy.fyLabel,
+            quarter: fy.quarter,
+            invoiceRef: String(extracted.invoiceRef || '').trim(),
+            ...nums,
+            isTaxInvoice: extracted.isTaxInvoice !== false,
+            category: String(extracted.category || 'Materials & Parts').trim(),
+            paymentMethod: String(extracted.paymentMethod || 'Business Card').trim(),
+            jobTag: String(extracted.jobTag || '').trim(),
+            notes: String(extracted.notes || command).trim().slice(0, 240),
+            lineItems: [],
+            receiptPhotos,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          if (args.saveToVault !== false) {
+            const vEntry = upsertVaultEntry({
+              id: `v-${expId}`,
+              kind: 'receipt',
+              folderId: targetFolder?.id || '',
+              title: `Receipt: ${expEntry.supplier} ($${expEntry.totalIncGst.toFixed(2)})`,
+              ref: expEntry.invoiceRef || `${expEntry.fyLabel} ${expEntry.quarter}`,
+              clientName: expEntry.jobTag || expEntry.category,
+              amount: `$${expEntry.totalIncGst.toFixed(2)} (GST $${expEntry.gstAmount.toFixed(2)})`,
+              dateCompleted: expEntry.date,
+              summary: `${expEntry.category} • ${expEntry.supplierAbn ? `ABN ${expEntry.supplierAbn} • ` : ''}${expEntry.notes}`.trim(),
+              status: 'BAS Logged',
+              photos: receiptPhotos,
+            });
+            expEntry.vaultItemId = vEntry.id;
+            expEntry.vaultFolderId = targetFolder?.id || '';
+          }
+          const curExps = loadExpenses();
+          curExps.unshift(expEntry);
+          saveExpenses(curExps);
+          steps.push({
+            ok: true,
+            icon: '🧤',
+            label: `Logged receipt "${expEntry.supplier}" ($${expEntry.totalIncGst.toFixed(2)} inc GST • GST 1B: $${expEntry.gstAmount.toFixed(2)})${args.saveToVault !== false ? (targetFolder ? ` & saved to 📁 "${targetFolder.name}"` : ' & saved to Job Vault') : ''}`,
+          });
+          openActions.push({ kind: 'open_expenses', label: '🧤 Open Receipts & BAS' });
+        } else if (type === 'export_bas_csv') {
+          const period = String(args.period || 'fy_current').toLowerCase();
+          const category = String(args.category || 'all').trim();
+          const prevFyLabel = `${nowFy.startYear - 1}-${String(nowFy.startYear % 100).padStart(2, '0')}`;
+          const matched = loadExpenses().filter((item) => {
+            if (category && category !== 'all' && item.category !== category) return false;
+            const fy = getAuFinancialYear(item.date);
+            if (period === 'all') return true;
+            if (period === 'fy_current') return fy.fyLabel === nowFy.fyLabel;
+            if (period === 'fy_prev') return fy.fyLabel === prevFyLabel;
+            if (['q1', 'q2', 'q3', 'q4'].includes(period)) return fy.fyLabel === nowFy.fyLabel && fy.quarter.toLowerCase() === period;
+            return true;
+          });
+          const s = sumExp(matched);
+          steps.push({
+            ok: true,
+            icon: '📊',
+            label: `BAS (${period.toUpperCase()}): ${s.count} receipts • G11 $${s.totalIncGst.toFixed(2)} • GST 1B $${s.gstClaimable.toFixed(2)} • Ex-GST $${s.exGst.toFixed(2)}`,
+          });
+          openActions.push({
+            kind: 'download_bas_csv',
+            label: `⬇️ Download BAS CSV (${period.toUpperCase()})`,
+            url: `/api/expenses/export-csv?period=${encodeURIComponent(period)}&fy=${encodeURIComponent(nowFy.fyLabel)}&category=${encodeURIComponent(category)}`,
+          });
+          openActions.push({ kind: 'open_expenses', label: '🧤 Open Receipts & BAS' });
+        } else if (type === 'move_to_bin') {
+          const q = String(args.query || '').toLowerCase().trim();
+          const tType = String(args.targetType || '').trim();
+          let movedLabel = '';
+          if (q) {
+            if (tType === 'vault_folder') {
+              const allF = loadVaultFolders();
+              const fHit = allF.find((f) => f.id === q || (f.name || '').toLowerCase().includes(q));
+              if (fHit) {
+                saveVaultFolders(allF.filter((f) => f.id !== fHit.id));
+                const allI = loadVaultIndex();
+                const memberItemIds = allI.filter((it) => it.folderId === fHit.id).map((it) => it.id);
+                saveVaultIndex(allI.map((it) => (it.folderId === fHit.id ? { ...it, folderId: '' } : it)));
+                moveToRecycleBin({ binType: 'vault_folder', title: fHit.name, subtitle: `${memberItemIds.length} item(s) inside kept safe`, category: 'Vault Folder', icon: '📁', originalId: fHit.id, payload: { folder: fHit, memberItemIds } });
+                movedLabel = `folder "${fHit.name}"`;
+              }
+            } else if (tType === 'calendar_event') {
+              const allE = loadCalendarEvents();
+              const eHit = allE.find((e) => e.id === q || `${e.title} ${e.clientName} ${e.suburb} ${e.date}`.toLowerCase().includes(q));
+              if (eHit) {
+                saveCalendarEvents(allE.filter((e) => e.id !== eHit.id));
+                moveToRecycleBin({ binType: 'calendar_event', title: eHit.title, subtitle: `${eHit.date} ${eHit.startTime} • ${eHit.clientName || ''}`, category: 'Calendar Job', icon: '📅', originalId: eHit.id, payload: { events: [eHit] } });
+                movedLabel = `booking "${eHit.title}"`;
+              }
+            } else if (tType === 'expense') {
+              const allX = loadExpenses();
+              const xHit = allX.find((x) => x.id === q || `${x.supplier} ${x.jobTag} ${x.notes} ${x.date}`.toLowerCase().includes(q));
+              if (xHit) {
+                saveExpenses(allX.filter((x) => x.id !== xHit.id));
+                moveToRecycleBin({ binType: 'expense', title: `${xHit.supplier} — $${(Number(xHit.totalIncGst) || 0).toFixed(2)}`, subtitle: `${xHit.date} • ${xHit.category}`, category: 'Receipt / BAS', icon: '🧤', originalId: xHit.id, payload: { expense: xHit } });
+                movedLabel = `receipt "${xHit.supplier}"`;
+              }
+            } else {
+              const allV = loadVaultIndex();
+              const vHit = allV.find((v) => v.id === q || `${v.title} ${v.ref} ${v.clientName} ${v.address}`.toLowerCase().includes(q));
+              if (vHit) {
+                saveVaultIndex(allV.filter((v) => v.id !== vHit.id));
+                const intakeStore = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+                let linkedIntake = null;
+                let linkedLeads = [];
+                if (intakeStore.links && intakeStore.links[vHit.id]) {
+                  linkedIntake = intakeStore.links[vHit.id];
+                  linkedLeads = (intakeStore.leads || []).filter((l) => l.linkId === vHit.id);
+                  delete intakeStore.links[vHit.id];
+                  intakeStore.leads = (intakeStore.leads || []).filter((l) => l.linkId !== vHit.id);
+                  saveJsonFile(INTAKE_FILE, intakeStore);
+                }
+                moveToRecycleBin({ binType: 'vault_item', title: vHit.title, subtitle: [vHit.clientName, vHit.amount, vHit.ref].filter(Boolean).join(' • '), category: vHit.kind, icon: '📄', originalId: vHit.id, payload: { item: vHit, linkedIntake, linkedLeads } });
+                movedLabel = `Vault item "${vHit.title}"`;
+              }
+            }
+          }
+          if (movedLabel) {
+            steps.push({ ok: true, icon: '🗑️', label: `Moved ${movedLabel} safely to Recycle Bin (restore anytime)` });
+            openActions.push({ kind: 'open_recycle_bin', label: '🗑️ Open Recycle Bin' });
+          } else {
+            steps.push({ ok: false, icon: '⚠️', label: `Could not find a matching item for "${args.query || ''}" to move to Recycle Bin` });
+          }
+        } else if (type === 'restore_from_bin') {
+          const q = String(args.query || '').toLowerCase().trim();
+          const curBin = loadRecycleBin();
+          const bHit = curBin.find((b) => b.binId.toLowerCase() === q || `${b.title} ${b.subtitle} ${b.category}`.toLowerCase().includes(q));
+          if (bHit) {
+            if (bHit.binType === 'vault_item' && bHit.payload?.item) {
+              const ri = { ...bHit.payload.item, updatedAt: new Date().toISOString() };
+              const fIds = new Set(loadVaultFolders().map((f) => f.id));
+              if (ri.folderId && !fIds.has(ri.folderId)) ri.folderId = '';
+              saveVaultIndex([ri, ...loadVaultIndex().filter((x) => x.id !== ri.id)]);
+              if (bHit.payload.linkedIntake) {
+                const st = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+                st.links = st.links || {};
+                st.links[ri.id] = bHit.payload.linkedIntake;
+                if (Array.isArray(bHit.payload.linkedLeads) && bHit.payload.linkedLeads.length) {
+                  const existingLeadIds = new Set((st.leads || []).map((l) => l.id));
+                  st.leads = [...bHit.payload.linkedLeads.filter((l) => !existingLeadIds.has(l.id)), ...(st.leads || [])];
+                }
+                saveJsonFile(INTAKE_FILE, st);
+              }
+            } else if (bHit.binType === 'vault_folder' && bHit.payload?.folder) {
+              const folder = bHit.payload.folder;
+              const fl = loadVaultFolders();
+              if (!fl.some((f) => f.id === folder.id)) { fl.push(folder); saveVaultFolders(fl); }
+              const ms = new Set(bHit.payload.memberItemIds || []);
+              if (ms.size) saveVaultIndex(loadVaultIndex().map((it) => (ms.has(it.id) && !it.folderId ? { ...it, folderId: folder.id } : it)));
+            } else if (bHit.binType === 'calendar_event' && Array.isArray(bHit.payload?.events)) {
+              const evs = loadCalendarEvents();
+              const ids = new Set(evs.map((e) => e.id));
+              saveCalendarEvents([...bHit.payload.events.filter((e) => !ids.has(e.id)), ...evs]);
+            } else if (bHit.binType === 'expense' && bHit.payload?.expense) {
+              const ex = bHit.payload.expense;
+              saveExpenses([ex, ...loadExpenses().filter((x) => x.id !== ex.id)]);
+            } else if (bHit.binType === 'intake_link' && bHit.payload?.link) {
+              const st = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+              st.links = st.links || {};
+              st.links[bHit.payload.linkId] = bHit.payload.link;
+              if (Array.isArray(bHit.payload.leads) && bHit.payload.leads.length) {
+                const existingLeadIds = new Set((st.leads || []).map((l) => l.id));
+                st.leads = [...bHit.payload.leads.filter((l) => !existingLeadIds.has(l.id)), ...(st.leads || [])];
+              }
+              saveJsonFile(INTAKE_FILE, st);
+              const vList = loadVaultIndex();
+              const vIt = vList.find((x) => x.id === bHit.payload.linkId);
+              if (vIt) { vIt.status = 'Active Link'; vIt.updatedAt = new Date().toISOString(); saveVaultIndex(vList); }
+            } else if (bHit.binType === 'intake_lead' && bHit.payload?.lead) {
+              const st = loadJsonFile(INTAKE_FILE, { configs: {}, links: {}, leads: [] });
+              if (!(st.leads || []).some((l) => l.id === bHit.payload.lead.id)) {
+                st.leads = [bHit.payload.lead, ...(st.leads || [])];
+                saveJsonFile(INTAKE_FILE, st);
+              }
+            }
+            saveRecycleBin(curBin.filter((x) => x.binId !== bHit.binId));
+            steps.push({ ok: true, icon: '♻️', label: `Restored "${bHit.title}" from the Recycle Bin!` });
+            if (bHit.binType === 'expense') openActions.push({ kind: 'open_expenses', label: '🧤 Open Receipts & BAS' });
+            else if (bHit.binType === 'calendar_event') openActions.push({ kind: 'open_calendar', label: '📅 Open Calendar' });
+            else openActions.push({ kind: 'open_tab', tab: 'vault', label: '🔐 Open Job Vault' });
+          } else {
+            steps.push({ ok: false, icon: '⚠️', label: `No deleted item matching "${args.query || ''}" found in Recycle Bin` });
+            openActions.push({ kind: 'open_recycle_bin', label: '🗑️ Open Recycle Bin' });
+          }
+        } else if (type === 'open_screen' && args.tab) {
+          openActions.push({ kind: 'open_tab', tab: String(args.tab), label: args.label || `↗️ Open ${args.tab}` });
         }
       }
 
@@ -7110,7 +7440,7 @@ Return ONLY valid JSON:
 
   // Serve ANY saved Vault file securely (supports both root and per-account /vault-files/u_<uid>/...)
   if (req.method === 'GET' && urlPath.startsWith('/vault-files/')) {
-    const relRaw = decodeURIComponent(urlPath.slice('/vault-files/'.length));
+    const relRaw = safeDecode(urlPath.slice('/vault-files/'.length));
     let rootDir = VAULT_DIR;
     let rel = relRaw;
     const acctMatch = relRaw.match(/^u_([a-zA-Z0-9_-]+)\/(.+)$/);
@@ -7119,7 +7449,7 @@ Return ONLY valid JSON:
       rel = acctMatch[2];
     }
     const filePath = path.resolve(rootDir, rel);
-    if (!filePath.startsWith(rootDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    if (!filePath.startsWith(rootDir + path.sep) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       res.writeHead(404);
       res.end('Not found');
       return;
@@ -7137,8 +7467,8 @@ Return ONLY valid JSON:
   const mediaAcctMatch = urlPath.match(/^\/vault-media\/u_([a-zA-Z0-9_-]+)\/([a-zA-Z0-9-_]+)\/([a-zA-Z0-9-_.]+)$/);
   if (req.method === 'GET' && mediaAcctMatch) {
     const acctVault = path.join(ACCOUNTS_DIR, mediaAcctMatch[1], 'vault');
-    const filePath = path.join(acctVault, mediaAcctMatch[2], mediaAcctMatch[3]);
-    if (!filePath.startsWith(acctVault) || !fs.existsSync(filePath)) {
+    const filePath = path.resolve(acctVault, mediaAcctMatch[2], mediaAcctMatch[3]);
+    if (!filePath.startsWith(acctVault + path.sep) || !fs.existsSync(filePath)) {
       res.writeHead(404);
       res.end('Not found');
       return;
@@ -7151,8 +7481,8 @@ Return ONLY valid JSON:
 
   const mediaMatch = urlPath.match(/^\/vault-media\/([a-zA-Z0-9-_]+)\/([a-zA-Z0-9-_.]+)$/);
   if (req.method === 'GET' && mediaMatch) {
-    const filePath = path.join(VAULT_DIR, mediaMatch[1], mediaMatch[2]);
-    if (!filePath.startsWith(VAULT_DIR) || !fs.existsSync(filePath)) {
+    const filePath = path.resolve(VAULT_DIR, mediaMatch[1], mediaMatch[2]);
+    if (!filePath.startsWith(VAULT_DIR + path.sep) || !fs.existsSync(filePath)) {
       res.writeHead(404);
       res.end('Not found');
       return;

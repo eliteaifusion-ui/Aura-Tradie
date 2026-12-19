@@ -556,10 +556,12 @@
                 <button class="btn btn-ghost btn-sm" type="button" id="btn-agent-clear">Clear Chat</button>
               </div>
               <div class="copilot-chips" id="agent-quick-prompts">
-                <button class="copilot-chip" type="button" data-agent-prompt="Create an invoice for Sarah at 14 King St Norwood for replacing a leaking kitchen mixer tap (2 hrs labour + $110 tap), create a folder called Sarah Norwood, and save the invoice into that folder">🧾 Invoice + Create Folder + Save Inside</button>
-                <button class="copilot-chip" type="button" data-agent-prompt="Create a customer photo link for Mark, create a folder called Mark Quote, and save the link into that folder">🔗 Customer Link + Folder</button>
-                <button class="copilot-chip" type="button" data-agent-prompt="Find Australian supplier parts & links for a 20mm hot water tempering valve and flexi hoses, create a folder called Hot Water Parts, and save the list there">🛒 Find Parts + Save to Folder</button>
-                <button class="copilot-chip" type="button" data-agent-prompt="Clean this messy paperwork photo, create a folder for the client, and save the cleaned document inside">✨ Clean Paperwork + File It</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="Create an invoice for Sarah at 14 King St Norwood for replacing a leaking kitchen mixer tap (2 hrs labour + $110 tap), create a folder called Sarah Norwood, and save the invoice into that folder">🧾 Invoice + Folder</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="Make a can't-resist 3-tier quote for Dave to replace his hot water system for $1,450 ex GST, with free safety check &amp; clean-up included">🔥 Can't-Resist Quote</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="Log this receipt into my BAS GST tracker and save a copy in a folder called Tax Receipts 2026">🧤 Log Receipt &amp; BAS</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="How much GST can I claim this quarter? Show my BAS summary and give me the accountant CSV download">📊 BAS GST Summary</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="What is currently in my Recycle Bin?">🗑️ Check Recycle Bin</button>
+                <button class="copilot-chip" type="button" data-agent-prompt="Upgrade my current logo to make it sharper, bolder, and more modern">🎨 Upgrade Logo</button>
               </div>
             </div>
 
@@ -1370,9 +1372,13 @@
 
                 <div class="upload-zone" id="exp-dropzone" style="margin:12px 0; padding:14px">
                   <div style="font-size:26px; margin-bottom:4px">📸</div>
-                  <div style="font-size:13px; color:var(--text-muted); margin-bottom:8px">Drop receipt photo(s) here or tap to open camera</div>
-                  <button class="btn btn-primary btn-sm" type="button" id="btn-exp-upload">📷 Take Photo / Upload Receipt</button>
-                  <input type="file" accept="image/*" capture="environment" multiple id="exp-file-input" class="hidden-input" />
+                  <div style="font-size:13px; color:var(--text-muted); margin-bottom:8px">Snap a receipt with your camera or upload a photo / screenshot</div>
+                  <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap">
+                    <button class="btn btn-primary btn-sm" type="button" id="btn-exp-cam">📷 Camera</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="btn-exp-upload">📁 Upload Receipt</button>
+                  </div>
+                  <input type="file" accept="image/*" capture="environment" id="exp-cam-input" class="hidden-input" />
+                  <input type="file" accept="image/*" multiple id="exp-file-input" class="hidden-input" />
                 </div>
                 <div class="thumb-grid" id="exp-thumbs" style="margin-bottom:10px"></div>
 

@@ -527,7 +527,10 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
   // Wire UI Events
   const dropzone = $('exp-dropzone');
   const fileInput = $('exp-file-input');
+  const camInput = $('exp-cam-input');
+  $('btn-exp-cam')?.addEventListener('click', () => camInput?.click());
   $('btn-exp-upload')?.addEventListener('click', () => fileInput?.click());
+  camInput?.addEventListener('change', (e) => { addReceiptFiles(e.target.files); e.target.value = ''; });
   fileInput?.addEventListener('change', (e) => { addReceiptFiles(e.target.files); e.target.value = ''; });
   if (dropzone) {
     ['dragenter', 'dragover'].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add('dragover'); }));

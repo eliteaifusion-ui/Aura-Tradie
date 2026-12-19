@@ -169,7 +169,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       if ($('inv-client')) $('inv-client').value = q.clientName || '';
       if ($('inv-address')) $('inv-address').value = q.propertyAddress || '';
       if ($('inv-notes')) $('inv-notes').value = `${q.jobTitle || ''}\n${tierObj?.tier || ''} — ${tierObj?.headline || ''}\n${(tierObj?.bullets || []).join(', ')}`.trim();
-      renderInvoiceView({
+      renderInvoiceOutput({
         invoiceNumber: invNo,
         issueDate: today,
         dueDate: due,
@@ -178,9 +178,8 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         clientEmail: '',
         propertyAddress: q.propertyAddress || '',
         jobTitle: q.jobTitle || tierObj?.headline || 'Trade Services',
-        workSummary: tierObj?.description || heroPitch,
-        taxLabel: 'GST',
-        taxRatePct: 10,
+        workDescription: tierObj?.description || heroPitch,
+        taxRate: 10,
         lineItems: [{ description: `${q.jobTitle || 'Quoted Work'} — ${tierObj?.tier || ''}: ${tierObj?.headline || ''}`, qty: 1, unitPrice: parsedPrice }],
         payment: getInvoicePaymentObj(),
         paymentDetails: formatPaymentSummaryText(getInvoicePaymentObj(), invNo),
@@ -2688,6 +2687,22 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             setLogoDataUrl?.(act.dataUrl);
             switchTab('settings');
             showToast('✅ Logo applied to your Business Profile!');
+          } else if (act.kind === 'open_expenses') {
+            window.__expensesTracker?.refreshExpenses?.();
+            switchTab('expenses');
+          } else if (act.kind === 'download_bas_csv' && act.url) {
+            const a = document.createElement('a');
+            a.href = act.url;
+            a.download = '';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            showToast('📊 Downloaded BAS / Accountant CSV!');
+          } else if (act.kind === 'open_recycle_bin') {
+            window.__refreshRecycleBin?.();
+            switchTab('recycle');
+          } else if (act.kind === 'open_tab' && act.tab) {
+            switchTab(act.tab);
           } else if (act.kind === 'open_url' && act.url) {
             window.open(act.url, '_blank', 'noopener');
           }
@@ -2766,6 +2781,8 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       refreshVault?.();
       refreshCustomerLinks?.();
       refreshCalendar?.();
+      window.__expensesTracker?.refreshExpenses?.();
+      window.__refreshRecycleBin?.();
       showToast('🤖 Done! All actions completed.');
     } catch (err) {
       if (thinkingEl) thinkingEl.remove();
