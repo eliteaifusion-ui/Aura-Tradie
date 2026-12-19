@@ -5,6 +5,7 @@ import { renderSupplierBuyChipsHtml } from './suppliers.js';
 import { attachLiveVoiceButton } from './voice.js';
 import { initSmartCalendar } from './calendar.js';
 import { initSaasPlatform } from './saas.js';
+import { initExpensesTracker } from './expenses.js';
 
 const STORAGE_KEYS = {
   PROFILE: 'sitesnap_profile_v2',
@@ -162,6 +163,7 @@ const TAB_TITLES = {
   suppliers: 'Parts & Trade Suppliers Hub',
   variations: 'On-Site Variation Sign-Off',
   chaser: 'Overdue Invoice Chaser',
+  expenses: 'Glovebox Receipts & BAS GST Tracker',
   vault: 'Job Vault — Past Jobs, Sent Links & Saved Photos',
   recycle: 'Recycle Bin — Restore or Permanently Delete',
   batch: '5 PM Batch Dump',
@@ -174,6 +176,7 @@ const SIDEBAR_PARENT_MAP = {
   quotes: 'invoices',
   variations: 'invoices',
   chaser: 'invoices',
+  expenses: 'invoices',
 };
 
 function switchTab(tabName) {
@@ -188,6 +191,7 @@ function switchTab(tabName) {
   if (tabName === 'home') window.__tradieSnapSaas?.refreshHomeDashboard?.();
   if (tabName === 'vault') fetchVault();
   if (tabName === 'recycle') fetchRecycleBin();
+  if (tabName === 'expenses') window.__expensesTracker?.refreshExpenses?.();
   if (tabName === 'calendar') window.__sitesnapCalendar?.refreshCalendar?.();
 }
 
@@ -2019,6 +2023,7 @@ function renderRecycleBin() {
         renderRecycleBin();
         await fetchVault();
         window.__sitesnapCalendar?.refreshCalendar?.();
+        window.__expensesTracker?.refreshExpenses?.();
         window.__sitesnapTools?.refreshCustomerLinks?.();
         window.__tradieSnapSaas?.refreshHomeDashboard?.();
         showToast(`♻️ Restored "${entry.title || 'item'}"!`);
@@ -2294,7 +2299,10 @@ async function init() {
     if (e.target === $('logo-lightbox-modal')) $('logo-lightbox-modal')?.classList.remove('open');
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') $('logo-lightbox-modal')?.classList.remove('open');
+    if (e.key === 'Escape') {
+      $('logo-lightbox-modal')?.classList.remove('open');
+      $('receipt-zoom-modal')?.classList.remove('open');
+    }
   });
   $('logo-lb-bg-light')?.addEventListener('click', () => {
     if ($('logo-lb-stage')) $('logo-lb-stage').style.background = '#ffffff';
@@ -2594,6 +2602,14 @@ async function init() {
       renderPhotoThumbs();
     },
   });
+
+  window.__expensesTracker = initExpensesTracker({
+    compressImageFile,
+    showToast,
+    escapeHtml,
+    refreshVault: () => Promise.all([fetchVault(), fetchRecycleBin()]),
+  });
+  window.__expensesTracker.refreshExpenses();
 
   window.__sitesnapCalendar = initSmartCalendar({
     getProfile: () => state.profile,

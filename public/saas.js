@@ -332,7 +332,7 @@ export function initSaasPlatform(ctx) {
       }
       renderAccountAndPlanBadges();
       if (currentBilling?.hasAccess) {
-        await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
+        await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);
         showToast(`✅ Welcome back, ${currentUser.businessName || currentUser.email}!`);
       } else {
         showToast('✅ Account created! Pick your plan to start your 3-day free trial ($0 today).');
@@ -353,7 +353,7 @@ export function initSaasPlatform(ctx) {
     landingAuthRequested = false;
     authModal?.classList.remove('open');
     await syncAuthState();
-    await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
+    await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);
     showToast('Signed out');
   }
 
@@ -784,7 +784,7 @@ export function initSaasPlatform(ctx) {
       }
       renderAccountAndPlanBadges();
       authModal?.classList.remove('open');
-      await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
+      await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);
       showToast(
         authMode === 'signup'
           ? currentBilling?.hasAccess
@@ -810,7 +810,7 @@ export function initSaasPlatform(ctx) {
     currentUser = null;
     await syncAuthState();
     authModal?.classList.remove('open');
-    await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
+    await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);
     showToast('Signed out');
   });
 
@@ -989,7 +989,7 @@ export function initSaasPlatform(ctx) {
     try {
       await syncAuthState();
       if (currentBilling?.hasAccess) {
-        await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), refreshHomeDashboard()]);
+        await Promise.all([refreshVault?.(), refreshCalendar?.(), refreshConnectionStatus?.(), window.__expensesTracker?.refreshExpenses?.(), refreshHomeDashboard()]);
         showToast('✅ Membership active — welcome back!');
       } else {
         showToast('Still waiting on web payment update — complete it on the web app, then tap Refresh again.');

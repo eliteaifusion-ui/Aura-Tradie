@@ -22,6 +22,7 @@ const VARIATIONS_FILE = path.join(DATA_DIR, 'variations.json');
 const INTAKE_FILE = path.join(DATA_DIR, 'intake-leads.json');
 const CUSTOM_SUPPLIERS_FILE = path.join(DATA_DIR, 'custom-suppliers.json');
 const CALENDAR_FILE = path.join(DATA_DIR, 'calendar-events.json');
+const EXPENSES_FILE = path.join(DATA_DIR, 'expenses.json');
 const RECYCLE_BIN_FILE = path.join(DATA_DIR, 'recycle-bin.json');
 const CONNECTIONS_FILE = path.join(DATA_DIR, 'connections.json');
 const requestContext = new AsyncLocalStorage();
@@ -560,6 +561,7 @@ function getScopedDirs() {
       vaultIndexFile: VAULT_INDEX_FILE,
       vaultFoldersFile: VAULT_FOLDERS_FILE,
       calendarFile: CALENDAR_FILE,
+      expensesFile: EXPENSES_FILE,
       recycleBinFile: RECYCLE_BIN_FILE,
       connectionsFile: CONNECTIONS_FILE,
       customSuppliersFile: CUSTOM_SUPPLIERS_FILE,
@@ -579,6 +581,7 @@ function getScopedDirs() {
     vaultIndexFile: path.join(baseDir, 'vault-index.json'),
     vaultFoldersFile: path.join(baseDir, 'vault-folders.json'),
     calendarFile: path.join(baseDir, 'calendar-events.json'),
+    expensesFile: path.join(baseDir, 'expenses.json'),
     recycleBinFile: path.join(baseDir, 'recycle-bin.json'),
     connectionsFile: path.join(baseDir, 'connections.json'),
     customSuppliersFile: path.join(baseDir, 'custom-suppliers.json'),
@@ -723,8 +726,26 @@ function moveToRecycleBin({ binType, title, subtitle = '', category = 'Item', ic
 }
 
 function permanentlyPurgeBinEntryFiles(entry) {
-  if (!entry || entry.binType !== 'vault_item') return;
+  if (!entry) return;
   const scoped = getScopedDirs();
+  if (entry.binType === 'expense') {
+    const exp = entry.payload?.expense;
+    if (!exp) return;
+    const safeId = String(exp.id || '').replace(/[^a-zA-Z0-9-_]/g, '_');
+    (exp.receiptPhotos || []).forEach((f) => {
+      if (f?.url && f.url.startsWith(scoped.mediaPrefix + '/')) {
+        const fp = path.resolve(scoped.vaultDir, decodeURIComponent(f.url.slice((scoped.mediaPrefix + '/').length)));
+        if (fp.startsWith(scoped.vaultDir) && fs.existsSync(fp) && !fs.statSync(fp).isDirectory()) {
+          try { fs.unlinkSync(fp); } catch { /* ignore */ }
+        }
+      }
+    });
+    if (safeId) {
+      try { fs.rmSync(path.join(scoped.vaultDir, safeId), { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+    return;
+  }
+  if (entry.binType !== 'vault_item') return;
   const item = entry.payload?.item;
   if (!item) return;
   const safeId = String(item.id || '').replace(/[^a-zA-Z0-9-_]/g, '_');
@@ -748,6 +769,54 @@ function loadCalendarEvents() {
 
 function saveCalendarEvents(list) {
   saveJsonFile(getScopedDirs().calendarFile, list);
+}
+
+function loadExpenses() {
+  const list = loadJsonFile(getScopedDirs().expensesFile, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function saveExpenses(list) {
+  saveJsonFile(getScopedDirs().expensesFile, list);
+}
+
+function getAuFinancialYear(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const dt = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+  const year = dt.getFullYear();
+  const month = dt.getMonth() + 1;
+  // Australian FY runs 1 July to 30 June
+  const startYear = month >= 7 ? year : year - 1;
+  const fyLabel = `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+  let quarter = 'Q4';
+  if (month >= 7 && month <= 9) quarter = 'Q1';
+  else if (month >= 10 && month <= 12) quarter = 'Q2';
+  else if (month >= 1 && month <= 3) quarter = 'Q3';
+  return { fyLabel, quarter, startYear };
+}
+
+function normalizeExpenseNumbers(raw = {}) {
+  const totalIncGst = Math.max(0, Number(raw.totalIncGst) || 0);
+  const hasGst = raw.hasGst !== false;
+  let gstAmount = 0;
+  if (hasGst) {
+    const providedGst = raw.gstAmount !== '' && raw.gstAmount !== null && raw.gstAmount !== undefined ? Number(raw.gstAmount) : NaN;
+    gstAmount = Number.isFinite(providedGst) && providedGst >= 0 ? providedGst : totalIncGst / 11;
+    if (gstAmount > totalIncGst) gstAmount = totalIncGst / 11;
+  }
+  const exGst = Math.max(0, totalIncGst - gstAmount);
+  return {
+    totalIncGst: Number(totalIncGst.toFixed(2)),
+    gstAmount: Number(gstAmount.toFixed(2)),
+    exGst: Number(exGst.toFixed(2)),
+    hasGst,
+  };
+}
+
+function csvCell(val) {
+  const s = String(val ?? '').replace(/\r?\n/g, ' ');
+  if (/[",]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
 }
 
 // =========================================================================
@@ -3587,67 +3656,129 @@ RULES:
     try {
       const body = await readJsonBody(req);
       const aiConfig = resolveAiConfig(body);
-      const { inquiryNote = '', images = [], profile = {}, audience = 'homeowner' } = body;
+      const {
+        inquiryNote = '',
+        images = [],
+        profile = {},
+        audience = 'homeowner',
+        targetPrice = '',
+        bonusOffer = '',
+        availability = '',
+        tone = 'warm_closer',
+      } = body;
       if (!inquiryNote.trim() && !images.length) {
-        return sendJson(res, 400, { ok: false, error: 'Drop customer inquiry photos/screenshots or enter job notes first.' });
+        return sendJson(res, 400, { ok: false, error: 'Drop customer inquiry photos/screenshots or enter your quote notes first.' });
       }
       const markup = Number(profile.materialMarkupPct ?? 35);
       const hourly = Number(profile.hourlyRate ?? 125);
       const callout = Number(profile.calloutFee ?? 95);
       const today = new Date().toISOString().slice(0, 10);
+      const cleanTarget = String(targetPrice || '').trim();
+      const targetNum = Number(cleanTarget.replace(/[^0-9.]/g, '')) || 0;
+      const bizName = profile.businessName || 'Our Trade Team';
+      const tradeType = profile.tradeType || 'Trade Services';
+      const licenseText = profile.license ? `Licence/ABN: ${profile.license}` : 'Qualified Australian Tradesperson';
 
-      const promptText = `You are SiteSnap's Senior Trade Estimator AI for "${profile.businessName || 'Trade Business'}" (${profile.tradeType || 'Trade Services'}).
-Rates: Callout $${callout}, Labour $${hourly}/hr, Material Markup ${markup}%. Audience: ${audience}. Date: ${today}.
-Customer Inquiry / Tradie Rough Notes: ${inquiryNote ? `"${inquiryNote}"` : '(Read directly from attached customer photos/screenshots)'}
+      const toneGuide = {
+        warm_closer: 'Warm, reassuring, plain-English Australian tone that makes a homeowner feel completely safe and excited to book today — zero pushy salesman jargon.',
+        straight_shooter: 'Sharp, direct, no-fluff tradie tone — crystal-clear outcomes, fixed prices, fast turnaround, instant confidence.',
+        premium_white_glove: 'Refined, high-end architectural/premium service tone emphasizing craftsmanship, longevity, spotless handover, and peace of mind.',
+        strata_corporate: 'Crisp, accountable, compliance-focused tone built to get fast approval from property managers, strata committees, and facility managers.',
+      }[tone] || 'Warm, reassuring, plain-English Australian tone.';
 
-Build a sharp, realistic, high-converting **Good / Better / Best** 3-tier quote using ONLY factual scope from the photos/notes (never invent fake street addresses—leave blank or "To be confirmed" if absent). Protect the tradie with crystal-clear Inclusions & Exclusions so there is zero scope creep.
+      const priceRule = targetNum > 0
+        ? `EXACT PRICE ANCHOR (MANDATORY): The tradie wants to charge $${targetNum.toFixed(2)} ex GST. Make the **Better (Recommended)** tier price EXACTLY "$${targetNum.toFixed(2)}" (inc GST = "$${(targetNum * 1.1).toFixed(2)}"). Build **Good** as a lighter essential scope (~20–30% lower) and **Best** as a complete long-life upgrade (~30–50% higher) — NEVER undercut the tradie's target price on the Recommended tier!`
+        : `No fixed target price given — price realistically for Australia (AUD, ex GST & inc GST = ex GST × 1.10) using Callout $${callout}, Labour $${hourly}/hr, Material Markup ${markup}%. If the tradie wrote a specific dollar figure inside their notes, anchor the Recommended (**Better**) tier right on that exact figure!`;
+
+      const promptText = `You are Australia's #1 High-Converting Trade Proposal Copywriter for "${bizName}" (${tradeType}).
+${licenseText} | Phone: ${profile.phone || ''} | Email: ${profile.email || ''} | Audience: ${audience} | Date: ${today}.
+Writing Style: ${toneGuide}
+
+TRADIE'S ROUGH QUOTE / NOTES:
+${inquiryNote ? `"${inquiryNote}"` : '(Read directly from attached customer photos/screenshots)'}
+
+${priceRule}
+${bonusOffer.trim() ? `REAL BONUS / SWEETENER TO FEATURE (exact, do not exaggerate): "${bonusOffer.trim()}"` : ''}
+${availability.trim() ? `REAL AVAILABILITY / SCHEDULE NOTE: "${availability.trim()}"` : ''}
+
+YOUR MISSION:
+Turn the tradie's rough quote notes into an **IRRESISTIBLE, "CAN'T RESIST" Good / Better / Best proposal** that wins the job at higher margins — using honest sales psychology (clarity, contrast, outcome benefits, risk reversal, ease of saying YES).
+
+CRITICAL INTEGRITY RULES:
+- NEVER invent fake star ratings, fake review counts, fake testimonials, fake "20 years experience", fake awards, or fake street addresses (use "To be confirmed" if absent).
+- NEVER invent discounts or warranties that contradict what the tradie wrote — stick to realistic Australian workmanship guarantees (e.g. 12-Month / 2-Year / 5-Year or "Written Workmanship Guarantee" if unsure).
+- Rewrite boring technical tasks into **outcome-focused bullets** (what it DOES for the client — e.g. "Heavy-duty brass isolation valves — stops leaks and makes future servicing effortless" instead of "Install valve").
+- Make the **Better** option effortlessly feel like the smartest, safest, no-brainer choice.
+- Make accepting absurdly easy (1 short line to reply YES).
+- Calculate EVERY price accurately: priceIncGst = priceExGst × 1.10 (Australian 10% GST).
 
 Return ONLY valid JSON:
 {
   "quoteRef": "Q-${today.replace(/-/g, '').slice(2)}-01",
   "date": "${today}",
   "validDays": 14,
-  "clientName": "Extracted name or 'Valued Client'",
+  "clientName": "Extracted client name or 'Valued Client'",
   "clientContact": "Extracted email/phone or ''",
   "propertyAddress": "Extracted address or 'To be confirmed'",
-  "jobTitle": "Clear professional quote title",
-  "summary": "2-sentence overview of the job and how options differ.",
+  "jobTitle": "Magnetic outcome-focused headline (e.g. 'Complete Hot Water Restoration — Fixed Right First Time')",
+  "heroPitch": "2-3 warm, persuasive sentences reflecting the client's exact problem, the clean result they'll enjoy, and why choosing a proper fix saves money & headaches.",
+  "costOfWaiting": "1 honest, practical sentence explaining why delaying this job typically causes bigger disruption, damage, or higher repair costs later.",
+  "whyUs": [
+    { "icon": "🛡️", "title": "Short trust title", "detail": "1 crisp factual line (e.g. fixed written price, licensed Aussie workmanship, zero mess left behind, clear communication)" }
+  ],
   "tiers": [
     {
       "tier": "Good",
       "badge": "Essential Fix",
-      "headline": "Short tier name",
+      "headline": "Short memorable option name",
+      "idealFor": "Best if you want the job sorted cleanly on a tighter budget.",
       "priceExGst": "$480.00",
+      "priceIncGst": "$528.00",
       "estimatedTime": "2 hrs",
       "warranty": "12-Month Workmanship",
-      "description": "Plain-English summary",
-      "bullets": ["Item 1", "Item 2", "Item 3"]
+      "description": "Plain-English outcome summary",
+      "bullets": ["Outcome-driven bullet 1", "Outcome-driven bullet 2", "Outcome-driven bullet 3"],
+      "bonusIncluded": ""
     },
     {
       "tier": "Better",
-      "badge": "Most Popular",
-      "headline": "Recommended Standard",
+      "badge": "⭐ Recommended — Best Value",
+      "headline": "Smart Long-Life Standard",
+      "idealFor": "The #1 smart choice — fixes the root cause properly with zero hassle.",
       "priceExGst": "$790.00",
+      "priceIncGst": "$869.00",
       "estimatedTime": "3 hrs",
       "warranty": "2-Year Workmanship",
-      "description": "Plain-English summary",
-      "bullets": ["Everything in Good", "Upgrade 1", "Upgrade 2"]
+      "description": "Plain-English outcome summary explaining why this beats Good long-term",
+      "bullets": ["Everything in Good, PLUS:", "Outcome upgrade 1", "Outcome upgrade 2", "Outcome upgrade 3"],
+      "bonusIncluded": "Real included value-add (e.g. full pressure/safety check & spotless clean-up)"
     },
     {
       "tier": "Best",
-      "badge": "Premium Long-Life",
-      "headline": "Complete Future-Proof Upgrade",
+      "badge": "Complete Peace of Mind",
+      "headline": "Ultimate Future-Proof Package",
+      "idealFor": "Best if you want top-spec gear, maximum protection & never thinking about it again.",
       "priceExGst": "$1,290.00",
+      "priceIncGst": "$1,419.00",
       "estimatedTime": "4.5 hrs",
       "warranty": "5-Year Workmanship",
-      "description": "Plain-English summary",
-      "bullets": ["Everything in Better", "Premium upgrade 1", "Premium upgrade 2"]
+      "description": "Plain-English outcome summary",
+      "bullets": ["Everything in Better, PLUS:", "Premium outcome upgrade 1", "Premium outcome upgrade 2", "Premium outcome upgrade 3"],
+      "bonusIncluded": "Priority scheduling + top-tier handover walkthrough"
     }
   ],
-  "inclusions": ["Clean-up and removal of old fittings", "Full testing prior to handover"],
-  "exclusions": ["Hidden structural/asbestos/concealed damage outside visible area", "Additional work requested on-site (quoted separately via variation)"],
-  "clientEmail": { "subject": "Quote Ready — ...", "body": "Warm, crisp email presenting the 3 options with 1-line reply instruction." },
-  "clientSms": "Short SMS letting client know their 3-option quote is ready."
+  "guaranteeTitle": "Our Straight-Up No-Headache Guarantee",
+  "guaranteeText": "2 short sentences promising fixed-price transparency (no surprise charges without approval), tidy site clean-up, and solid workmanship backing.",
+  "bonusBanner": "${bonusOffer.trim() ? bonusOffer.trim() : 'Fixed-Price Protection — Any unexpected extra work is always discussed & approved with you FIRST.'}",
+  "nextStepCta": "Simply reply YES with Option 1, 2, or 3 — we'll confirm your booking time straight away.",
+  "inclusions": ["Clean-up and removal of old fittings/packaging", "Full safety & function test before handover", "Fixed transparent pricing as quoted"],
+  "exclusions": ["Hidden structural, asbestos, or concealed issues outside the visible work area", "Extra work requested on-site (always quoted clearly first before starting)"],
+  "clientEmail": {
+    "subject": "Irresistible, clear email subject line with job outcome & client name",
+    "body": "Punchy, warm, easy-to-scan email (short paragraphs!) highlighting the 3 clear options with prices, recommending Option 2, featuring any bonus/availability, and ending with a 1-line easy reply CTA."
+  },
+  "clientSms": "Short, warm, high-reply SMS telling the client their 3-option fixed-price quote is ready (with the key price anchor & easy reply).",
+  "followUpSms": "Friendly 48-hour nudge SMS (zero pressure!) checking if they have any questions or want to lock in a spot before the schedule fills."
 }`;
 
       const formattedImgs = images.map((img, i) => ({ dataUrl: img.dataUrl, contextLabel: `INQUIRY IMAGE #${i + 1} (${img.name || 'photo.jpg'})` }));
@@ -6556,6 +6687,281 @@ Return ONLY valid JSON:
     return sendJson(res, 200, { ok: true, items });
   }
 
+  // =========================================================================
+  // GLOVEBOX RECEIPT & BAS GST TRACKER (AI SCAN, CRUD, CSV EXPORT)
+  // =========================================================================
+  if (req.method === 'POST' && urlPath === '/api/expenses/scan') {
+    try {
+      const body = await readJsonBody(req);
+      const aiConfig = resolveAiConfig(body);
+      const { images = [], voiceNote = '' } = body;
+      if ((!Array.isArray(images) || !images.length) && !String(voiceNote || '').trim()) {
+        return sendJson(res, 400, { ok: false, error: 'Snap or upload a receipt photo (or add a quick note) first.' });
+      }
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const promptText = `You are an Australian Trade Bookkeeping & BAS Receipt OCR assistant.
+Extract the EXACT real details from the attached Australian receipt / tax invoice photo(s) (and optional spoken note below).
+Today's date (fallback ONLY if no date is visible): ${todayIso}.
+Optional tradie note: "${String(voiceNote || '').trim()}"
+
+CRITICAL RULES:
+- NEVER invent numbers, ABNs, or items you cannot read. Leave unreadable fields blank or 0.
+- Watch carefully for Australian GST: standard GST is 1/11 of total (10%). If the receipt explicitly shows GST = $0.00 or "GST-Free" (e.g. bank fee, rego fee, basic food), set "hasGst": false and "gstAmount": 0.
+- If the receipt shows a valid ABN and total >= $82.50 (or states "Tax Invoice"), set "isTaxInvoice": true.
+- Pick the single best category from this EXACT list:
+  "Materials & Parts", "Fuel & Vehicle", "Tools & Equipment", "Subcontractors", "Workwear & PPE", "Software & Phone", "Insurance & Rego", "Disposal & Tip Fees", "Parking & Tolls", "Meals & Crew", "Other"
+- Pick the best paymentMethod from:
+  "Business Card", "Personal Card", "Cash", "Trade Account", "Bank Transfer / EFT"
+
+Return ONLY valid JSON:
+{
+  "supplier": "Exact store/supplier name (e.g. Bunnings Warehouse, Reece Plumbing, BP)",
+  "supplierAbn": "11-digit ABN formatted XX XXX XXX XXX if visible, else empty string",
+  "date": "YYYY-MM-DD",
+  "invoiceRef": "Receipt / tax invoice number if visible",
+  "totalIncGst": 0.00,
+  "gstAmount": 0.00,
+  "hasGst": true,
+  "isTaxInvoice": true,
+  "category": "Materials & Parts",
+  "paymentMethod": "Business Card",
+  "jobTag": "Job or client name if mentioned in note or receipt PO",
+  "notes": "Short helpful summary of what was bought",
+  "lineItems": ["Up to 6 short item descriptions from receipt"],
+  "confidenceNote": "Short plain-English warning ONLY if part of the receipt is faded, blurry or unreadable"
+}`;
+      const scanImgs = (Array.isArray(images) ? images : []).slice(0, 4).map((img, i) => ({
+        dataUrl: img.dataUrl,
+        contextLabel: `RECEIPT PHOTO #${i + 1}`,
+      }));
+      const parsed = await callVisionJson({ ...aiConfig, promptText, images: scanImgs });
+      const nums = normalizeExpenseNumbers({
+        totalIncGst: parsed.totalIncGst,
+        gstAmount: parsed.gstAmount,
+        hasGst: parsed.hasGst,
+      });
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.date || '')) ? parsed.date : todayIso;
+      return sendJson(res, 200, {
+        ok: true,
+        receipt: {
+          supplier: String(parsed.supplier || '').trim(),
+          supplierAbn: String(parsed.supplierAbn || '').trim(),
+          date: validDate,
+          invoiceRef: String(parsed.invoiceRef || '').trim(),
+          ...nums,
+          isTaxInvoice: parsed.isTaxInvoice !== false,
+          category: String(parsed.category || 'Materials & Parts').trim(),
+          paymentMethod: String(parsed.paymentMethod || 'Business Card').trim(),
+          jobTag: String(parsed.jobTag || '').trim(),
+          notes: String(parsed.notes || '').trim(),
+          lineItems: Array.isArray(parsed.lineItems) ? parsed.lineItems.slice(0, 10).map((x) => String(x)) : [],
+          confidenceNote: String(parsed.confidenceNote || '').trim(),
+        },
+      });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message || 'Could not read receipt photo.' });
+    }
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/expenses') {
+    const items = loadExpenses().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return sendJson(res, 200, { ok: true, items, currentFy: getAuFinancialYear(new Date().toISOString().slice(0, 10)) });
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/expenses/export-csv') {
+    const parsed = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+    const period = String(parsed.searchParams.get('period') || 'all').toLowerCase();
+    const category = String(parsed.searchParams.get('category') || 'all').trim();
+    const nowFy = getAuFinancialYear(new Date().toISOString().slice(0, 10));
+    const targetFy = String(parsed.searchParams.get('fy') || nowFy.fyLabel);
+    const prevFyLabel = `${nowFy.startYear - 1}-${String(nowFy.startYear % 100).padStart(2, '0')}`;
+
+    const all = loadExpenses();
+    const filtered = all
+      .filter((item) => {
+        if (category && category !== 'all' && item.category !== category) return false;
+        const fy = getAuFinancialYear(item.date);
+        if (period === 'all') return true;
+        if (period === 'fy_current') return fy.fyLabel === nowFy.fyLabel;
+        if (period === 'fy_prev') return fy.fyLabel === prevFyLabel;
+        if (['q1', 'q2', 'q3', 'q4'].includes(period)) {
+          return fy.fyLabel === targetFy && fy.quarter.toLowerCase() === period;
+        }
+        if (/^\d{4}-\d{2}$/.test(period)) return String(item.date || '').startsWith(period);
+        return true;
+      })
+      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+
+    const totalInc = filtered.reduce((s, x) => s + (Number(x.totalIncGst) || 0), 0);
+    const totalGstClaimable = filtered.reduce((s, x) => s + (x.hasGst !== false ? (Number(x.gstAmount) || 0) : 0), 0);
+    const totalExGst = filtered.reduce((s, x) => s + (Number(x.exGst) || 0), 0);
+    const missingTaxInvCount = filtered.filter((x) => x.hasGst !== false && Number(x.totalIncGst) >= 82.5 && x.isTaxInvoice === false).length;
+
+    const lines = [
+      ['AuraTradie — Australian BAS & Expense Ledger (AUD)'].map(csvCell).join(','),
+      ['Export Period', period === 'all' ? 'All Time' : `${period.toUpperCase()} (${targetFy})`, 'Category Filter', category === 'all' ? 'All Categories' : category].map(csvCell).join(','),
+      ['Generated Date', new Date().toISOString().slice(0, 10), 'Total Receipts', filtered.length].map(csvCell).join(','),
+      ['BAS G11 (Non-capital purchases inc GST)', totalInc.toFixed(2), 'BAS 1B (GST Credits Claimable)', totalGstClaimable.toFixed(2)].map(csvCell).join(','),
+      ['Total Ex-GST Deductions', totalExGst.toFixed(2), 'Missing Tax Invoices (>= $82.50)', missingTaxInvCount].map(csvCell).join(','),
+      '',
+      ['Date', 'AU FY', 'BAS Quarter', 'Supplier', 'Supplier ABN', 'Receipt / Inv #', 'Category', 'Valid Tax Invoice', 'GST Status', 'Ex-GST (AUD)', 'GST Claimable (AUD)', 'Total Inc GST (AUD)', 'Payment Method', 'Job / Client Tag', 'Notes'].map(csvCell).join(','),
+    ];
+
+    filtered.forEach((it) => {
+      const fy = getAuFinancialYear(it.date);
+      lines.push([
+        it.date || '',
+        fy.fyLabel,
+        fy.quarter,
+        it.supplier || '',
+        it.supplierAbn || '',
+        it.invoiceRef || '',
+        it.category || 'Other',
+        it.isTaxInvoice === false ? 'NO' : 'YES',
+        it.hasGst === false ? 'GST-Free' : 'GST 10%',
+        (Number(it.exGst) || 0).toFixed(2),
+        (it.hasGst === false ? 0 : (Number(it.gstAmount) || 0)).toFixed(2),
+        (Number(it.totalIncGst) || 0).toFixed(2),
+        it.paymentMethod || '',
+        it.jobTag || '',
+        it.notes || '',
+      ].map(csvCell).join(','));
+    });
+
+    lines.push([
+      'TOTALS', '', '', `${filtered.length} receipts`, '', '', '', '', '',
+      totalExGst.toFixed(2), totalGstClaimable.toFixed(2), totalInc.toFixed(2), '', '', '',
+    ].map(csvCell).join(','));
+
+    const csv = `\uFEFF${lines.join('\r\n')}`;
+    const fname = `AuraTradie-BAS-Expenses-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${fname}"`,
+      'Cache-Control': 'no-store',
+    });
+    res.end(csv);
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/expenses') {
+    try {
+      const body = await readJsonBody(req);
+      const id = `exp-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || '')) ? body.date : new Date().toISOString().slice(0, 10);
+      const nums = normalizeExpenseNumbers({
+        totalIncGst: body.totalIncGst,
+        gstAmount: body.gstAmount,
+        hasGst: body.hasGst,
+      });
+      const receiptPhotos = Array.isArray(body.receiptPhotos) && body.receiptPhotos.length
+        ? persistVaultImages(id, body.receiptPhotos.slice(0, 4), 'receipt')
+        : [];
+      const fy = getAuFinancialYear(date);
+      const entry = {
+        id,
+        supplier: String(body.supplier || 'Unknown Supplier').trim(),
+        supplierAbn: String(body.supplierAbn || '').trim(),
+        date,
+        fyLabel: fy.fyLabel,
+        quarter: fy.quarter,
+        invoiceRef: String(body.invoiceRef || '').trim(),
+        ...nums,
+        isTaxInvoice: body.isTaxInvoice !== false,
+        category: String(body.category || 'Materials & Parts').trim(),
+        paymentMethod: String(body.paymentMethod || 'Business Card').trim(),
+        jobTag: String(body.jobTag || '').trim(),
+        notes: String(body.notes || '').trim(),
+        lineItems: Array.isArray(body.lineItems) ? body.lineItems.slice(0, 15).map((x) => String(x)) : [],
+        receiptPhotos,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      const all = loadExpenses();
+      all.unshift(entry);
+      saveExpenses(all);
+
+      if (body.saveToVault) {
+        upsertVaultEntry({
+          id: `v-${id}`,
+          kind: 'cleaned_doc',
+          title: `Receipt: ${entry.supplier} ($${entry.totalIncGst.toFixed(2)})`,
+          ref: entry.invoiceRef || `${entry.fyLabel} ${entry.quarter}`,
+          clientName: entry.jobTag || entry.category,
+          amount: `$${entry.totalIncGst.toFixed(2)} (GST $${entry.gstAmount.toFixed(2)})`,
+          dateCompleted: entry.date,
+          summary: `${entry.category} • ${entry.supplierAbn ? `ABN ${entry.supplierAbn} • ` : ''}${entry.notes || entry.lineItems.join(', ')}`.trim(),
+          status: 'BAS Logged',
+          photos: receiptPhotos,
+          folderId: String(body.folderId || ''),
+        });
+      }
+
+      return sendJson(res, 200, { ok: true, expense: entry });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message || 'Could not save receipt expense.' });
+    }
+  }
+
+  const expenseIdMatch = urlPath.match(/^\/api\/expenses\/([^/]+)$/);
+  if (req.method === 'PATCH' && expenseIdMatch) {
+    try {
+      const id = decodeURIComponent(expenseIdMatch[1]);
+      const body = await readJsonBody(req);
+      const all = loadExpenses();
+      const idx = all.findIndex((x) => x.id === id);
+      if (idx === -1) return sendJson(res, 404, { ok: false, error: 'Expense not found.' });
+      const prev = all[idx];
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || prev.date)) ? (body.date || prev.date) : prev.date;
+      const fy = getAuFinancialYear(date);
+      const nums = normalizeExpenseNumbers({
+        totalIncGst: body.totalIncGst ?? prev.totalIncGst,
+        gstAmount: body.gstAmount ?? prev.gstAmount,
+        hasGst: body.hasGst ?? prev.hasGst,
+      });
+      all[idx] = {
+        ...prev,
+        supplier: body.supplier !== undefined ? String(body.supplier).trim() : prev.supplier,
+        supplierAbn: body.supplierAbn !== undefined ? String(body.supplierAbn).trim() : prev.supplierAbn,
+        date,
+        fyLabel: fy.fyLabel,
+        quarter: fy.quarter,
+        invoiceRef: body.invoiceRef !== undefined ? String(body.invoiceRef).trim() : prev.invoiceRef,
+        ...nums,
+        isTaxInvoice: body.isTaxInvoice !== undefined ? Boolean(body.isTaxInvoice) : prev.isTaxInvoice,
+        category: body.category !== undefined ? String(body.category).trim() : prev.category,
+        paymentMethod: body.paymentMethod !== undefined ? String(body.paymentMethod).trim() : prev.paymentMethod,
+        jobTag: body.jobTag !== undefined ? String(body.jobTag).trim() : prev.jobTag,
+        notes: body.notes !== undefined ? String(body.notes).trim() : prev.notes,
+        updatedAt: new Date().toISOString(),
+      };
+      saveExpenses(all);
+      return sendJson(res, 200, { ok: true, expense: all[idx] });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message || 'Could not update expense.' });
+    }
+  }
+
+  if (req.method === 'DELETE' && expenseIdMatch) {
+    const id = decodeURIComponent(expenseIdMatch[1]);
+    const all = loadExpenses();
+    const doomed = all.find((x) => x.id === id);
+    const next = all.filter((x) => x.id !== id);
+    saveExpenses(next);
+    if (doomed) {
+      moveToRecycleBin({
+        binType: 'expense',
+        title: `${doomed.supplier || 'Receipt'} — $${(Number(doomed.totalIncGst) || 0).toFixed(2)}`,
+        subtitle: [doomed.date, doomed.category, `GST $${(Number(doomed.gstAmount) || 0).toFixed(2)}`, doomed.jobTag].filter(Boolean).join(' • '),
+        category: 'Receipt / BAS',
+        icon: '🧾',
+        originalId: id,
+        payload: { expense: doomed },
+      });
+    }
+    return sendJson(res, 200, { ok: true, deleted: id, movedToBin: Boolean(doomed) });
+  }
+
   const binRestoreMatch = urlPath.match(/^\/api\/recycle-bin\/([^/]+)\/restore$/);
   if (req.method === 'POST' && binRestoreMatch) {
     const binId = decodeURIComponent(binRestoreMatch[1]);
@@ -6623,6 +7029,11 @@ Return ONLY valid JSON:
         store.leads = [lead, ...(store.leads || [])];
         saveJsonFile(INTAKE_FILE, store);
       }
+    } else if (entry.binType === 'expense' && entry.payload?.expense) {
+      const exp = entry.payload.expense;
+      const all = loadExpenses().filter((x) => x.id !== exp.id);
+      all.unshift({ ...exp, updatedAt: new Date().toISOString() });
+      saveExpenses(all);
     }
 
     const remaining = bin.filter((x) => x.binId !== binId);

@@ -89,19 +89,41 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
   }
 
   // =========================================================================
-  // 1. 30-SECOND GOOD / BETTER / BEST QUOTE ENGINE
+  // 1. "CAN'T RESIST" GOOD / BETTER / BEST CLOSING QUOTE ENGINE
   // =========================================================================
   wireFileZone('q-dropzone', 'q-file-input', 'q-file-btn', 'quote', 'q-thumbs');
+  attachLiveVoiceButton({
+    buttonEl: $('btn-q-mic'),
+    inputEl: $('q-note'),
+    statusEl: $('q-mic-status'),
+    showToast,
+  });
+  document.querySelectorAll('#q-bonus-chips [data-qbonus]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const inp = $('q-bonus');
+      if (inp) {
+        inp.value = chip.dataset.qbonus || '';
+        inp.focus();
+      }
+    });
+  });
+
+  function calcIncGstLabel(priceExGst, providedInc) {
+    if (providedInc) return providedInc;
+    const n = Number(String(priceExGst || '').replace(/[^0-9.]/g, '')) || 0;
+    if (!n) return '';
+    return `$${(n * 1.1).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
 
   $('btn-run-quote')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     const inquiryNote = $('q-note').value.trim();
     if (!inquiryNote && !toolFiles.quote.length) {
-      showToast('Drop customer inquiry photos/screenshots or enter rough job notes first.');
+      showToast('Drop customer inquiry photos or enter your rough quote notes first.');
       return;
     }
     btn.disabled = true;
-    btn.textContent = '⏳ Building 3-Tier Quote...';
+    btn.textContent = '⏳ Crafting Can\'t-Resist Proposal...';
     try {
       const res = await fetch('/api/tools/quote', {
         method: 'POST',
@@ -112,91 +134,41 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           images: toolFiles.quote,
           profile: getProfile(),
           audience: $('q-audience').value,
+          tone: $('q-tone')?.value || 'warm_closer',
+          targetPrice: ($('q-target-price')?.value || '').trim(),
+          bonusOffer: ($('q-bonus')?.value || '').trim(),
+          availability: ($('q-availability')?.value || '').trim(),
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Quote generation failed');
       renderQuoteOutput(data.quote);
-      showToast('💰 3-Tier Good/Better/Best Quote ready!');
+      showToast('🔥 Your Can\'t-Resist 3-Tier Proposal is ready!');
     } catch (err) {
       showToast(`Quote error: ${err.message}`);
     } finally {
       btn.disabled = false;
-      btn.textContent = '⚡ Generate 3-Tier Good / Better / Best Quote';
+      btn.textContent = '🔥 Turn Into a Can\'t-Resist Quote';
     }
   });
 
   function renderQuoteOutput(q) {
     const out = $('q-output');
     const p = getProfile();
-    out.innerHTML = `
-      <div class="card" style="margin-bottom:14px">
-        <div class="card-header">
-          <div style="display:flex; align-items:center; gap:12px">
-            ${p.logoDataUrl ? `<img src="${p.logoDataUrl}" alt="Logo" style="width:48px; height:48px; object-fit:contain; border-radius:8px; background:#fff; padding:3px; flex-shrink:0" />` : ''}
-            <div>
-              <h2 class="card-title">💰 ${escapeHtml(q.jobTitle)} <span class="step-tag">${escapeHtml(q.quoteRef)}</span></h2>
-              <p class="card-desc">Client: ${escapeHtml(q.clientName)} • ${escapeHtml(q.propertyAddress)} • Valid ${q.validDays || 14} days</p>
-            </div>
-          </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap">
-            <button class="btn btn-primary btn-sm" type="button" id="q-to-invoice">🧾 Convert to Invoice</button>
-            <button class="btn btn-success btn-sm" type="button" id="q-send-gmail">📧 Send via Gmail</button>
-            <button class="btn btn-purple btn-sm" type="button" id="q-save-vault">🔐 Save to Vault</button>
-            <button class="btn btn-secondary btn-sm" type="button" id="q-print-btn">🖨️ Save Quote PDF</button>
-            <button class="btn btn-secondary btn-sm" type="button" id="q-copy-email">📋 Copy Email</button>
-            <button class="btn btn-secondary btn-sm" type="button" id="q-copy-sms">💬 Copy SMS</button>
-          </div>
-        </div>
-        <p style="font-size:13.5px; color:var(--text-muted); margin:0 0 14px">${escapeHtml(q.summary)}</p>
+    const accent = p.accentColor || '#d97706';
+    const heroPitch = q.heroPitch || q.summary || '';
+    const whyUs = Array.isArray(q.whyUs) ? q.whyUs : [];
+    const tiers = Array.isArray(q.tiers) ? q.tiers : [];
 
-        <div class="tier-grid">
-          ${(q.tiers || []).map((t, i) => `
-            <div class="tier-card ${i === 1 ? 'recommended' : ''}">
-              <div class="tier-head">
-                <span class="step-tag">${escapeHtml(t.tier)}</span>
-                <span style="font-size:11px; color:var(--accent); font-weight:700">${escapeHtml(t.badge || '')}</span>
-              </div>
-              <h3 style="margin:8px 0 4px; font-size:16px">${escapeHtml(t.headline)}</h3>
-              <div class="tier-price">${escapeHtml(t.priceExGst)} <small style="font-size:11px; color:var(--text-muted)">ex GST</small></div>
-              <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px">⏱️ ${escapeHtml(t.estimatedTime)} • 🛡️ ${escapeHtml(t.warranty)}</div>
-              <p style="font-size:12.5px; color:#cbd5e1; margin:0 0 10px">${escapeHtml(t.description)}</p>
-              <ul style="margin:0; padding-left:16px; font-size:12.5px; display:grid; gap:4px">
-                ${(t.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join('')}
-              </ul>
-            </div>
-          `).join('')}
-        </div>
-
-        <div class="capture-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:14px">
-          <div class="kv-card">
-            <small>✅ Included</small>
-            <ul style="margin:6px 0 0; padding-left:16px; font-size:12.5px">${(q.inclusions || []).map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
-          </div>
-          <div class="kv-card">
-            <small>🛡️ Exclusions (Scope Protection)</small>
-            <ul style="margin:6px 0 0; padding-left:16px; font-size:12.5px">${(q.exclusions || []).map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3 class="card-title" style="margin-bottom:8px">✉️ Ready-to-Send Quote Email</h3>
-        <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:6px"><strong>Subject:</strong> ${escapeHtml(q.clientEmail?.subject || '')}</div>
-        <textarea class="field-textarea" style="min-height:150px" readonly>${escapeHtml(q.clientEmail?.body || '')}</textarea>
-      </div>
-    `;
-
-    $('q-to-invoice')?.addEventListener('click', () => {
-      const p = getProfile();
-      const recTier = q.tiers?.[1] || q.tiers?.[0] || {};
-      const parsedPrice = Number(String(recTier.priceExGst || '').replace(/[^0-9.]/g, '')) || Number(p.calloutFee ?? 95);
+    const convertTierToInvoice = (tierObj) => {
+      const prof = getProfile();
+      const parsedPrice = Number(String(tierObj?.priceExGst || '').replace(/[^0-9.]/g, '')) || Number(prof.calloutFee ?? 95);
       const today = new Date().toISOString().slice(0, 10);
       const due = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
       const invNo = `INV-${Date.now().toString().slice(-4)}`;
       if ($('inv-client')) $('inv-client').value = q.clientName || '';
       if ($('inv-address')) $('inv-address').value = q.propertyAddress || '';
-      if ($('inv-notes')) $('inv-notes').value = `${q.jobTitle || ''}\n${recTier.headline || ''}\n${(recTier.bullets || []).join(', ')}`.trim();
+      if ($('inv-notes')) $('inv-notes').value = `${q.jobTitle || ''}\n${tierObj?.tier || ''} — ${tierObj?.headline || ''}\n${(tierObj?.bullets || []).join(', ')}`.trim();
       renderInvoiceView({
         invoiceNumber: invNo,
         issueDate: today,
@@ -205,21 +177,164 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         clientName: q.clientName || '',
         clientEmail: '',
         propertyAddress: q.propertyAddress || '',
-        jobTitle: q.jobTitle || recTier.headline || 'Trade Services',
-        workSummary: q.summary || recTier.description || '',
+        jobTitle: q.jobTitle || tierObj?.headline || 'Trade Services',
+        workSummary: tierObj?.description || heroPitch,
         taxLabel: 'GST',
         taxRatePct: 10,
-        lineItems: [{ description: `${q.jobTitle || 'Quoted Work'} — ${recTier.headline || 'Recommended Option'}`, qty: 1, unitPrice: parsedPrice }],
+        lineItems: [{ description: `${q.jobTitle || 'Quoted Work'} — ${tierObj?.tier || ''}: ${tierObj?.headline || ''}`, qty: 1, unitPrice: parsedPrice }],
         payment: getInvoicePaymentObj(),
         paymentDetails: formatPaymentSummaryText(getInvoicePaymentObj(), invNo),
-        notes: `Converted from Quote ${q.quoteRef || ''}. Please use ${invNo} as your payment reference.`,
+        notes: `Converted from Quote ${q.quoteRef || ''} (${tierObj?.tier || 'Selected Option'}). Please use ${invNo} as your payment reference.`,
       });
       switchTab('invoices');
-      showToast(`🧾 Converted Quote ${q.quoteRef || ''} straight into Invoice ${invNo}!`);
+      showToast(`🧾 Converted "${tierObj?.tier || 'Option'}" straight into Invoice ${invNo}!`);
+    };
+
+    out.innerHTML = `
+      <div class="card" style="margin-bottom:14px; padding:0; overflow:hidden; border:1px solid rgba(245,158,11,0.35)">
+        <!-- BRANDED PROPOSAL BANNER -->
+        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%); padding:20px 22px; border-bottom:4px solid ${escapeHtml(accent)}; display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap">
+          <div style="display:flex; align-items:center; gap:14px; min-width:0; flex:1">
+            ${p.logoDataUrl ? `<img src="${p.logoDataUrl}" alt="Logo" style="width:62px; height:62px; object-fit:contain; border-radius:10px; background:#fff; padding:4px; flex-shrink:0" />` : ''}
+            <div style="min-width:0">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px">
+                <span class="step-tag" style="background:rgba(245,158,11,0.2); color:#fde68a; border-color:rgba(245,158,11,0.45)">${escapeHtml(q.quoteRef || 'PROPOSAL')}</span>
+                <span style="font-size:11.5px; color:#94a3b8">Valid ${q.validDays || 14} days • ${escapeHtml(q.date || '')}</span>
+              </div>
+              <h2 style="margin:0; font-size:20px; color:#fff; letter-spacing:-0.015em; line-height:1.25">${escapeHtml(q.jobTitle || 'Your Custom Proposal')}</h2>
+              <div style="font-size:12.5px; color:#cbd5e1; margin-top:4px">Prepared for <strong style="color:#fff">${escapeHtml(q.clientName || 'Valued Client')}</strong> • ${escapeHtml(q.propertyAddress || 'To be confirmed')}</div>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" type="button" id="q-to-invoice">🧾 Invoice Option 2</button>
+            <button class="btn btn-success btn-sm" type="button" id="q-send-gmail">📧 Send via Gmail</button>
+            <button class="btn btn-purple btn-sm" type="button" id="q-save-vault">🔐 Save to Vault</button>
+            <button class="btn btn-secondary btn-sm" type="button" id="q-print-btn">🖨️ Save Proposal PDF</button>
+          </div>
+        </div>
+
+        <div style="padding:18px 20px; display:grid; gap:16px">
+          <!-- HERO PITCH + COST OF WAITING -->
+          <div style="display:grid; gap:10px">
+            <p style="margin:0; font-size:14.5px; color:#f1f5f9; line-height:1.6">${escapeHtml(heroPitch)}</p>
+            ${q.costOfWaiting ? `
+              <div style="background:rgba(245,158,11,0.09); border-left:3px solid #f59e0b; padding:9px 13px; border-radius:0 8px 8px 0; font-size:12.5px; color:#fde68a">
+                <strong>⏱️ Why sort this sooner rather than later:</strong> ${escapeHtml(q.costOfWaiting)}
+              </div>
+            ` : ''}
+            ${q.bonusBanner ? `
+              <div style="background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.38); padding:9px 13px; border-radius:10px; font-size:12.5px; color:#6ee7b7; font-weight:700">
+                🎁 ${escapeHtml(q.bonusBanner)}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- 3-TIER IRRESISTIBLE OPTIONS -->
+          <div class="tier-grid">
+            ${tiers.map((t, i) => {
+              const incLabel = calcIncGstLabel(t.priceExGst, t.priceIncGst);
+              const isRec = i === 1;
+              return `
+                <div class="tier-card ${isRec ? 'recommended' : ''}" style="${isRec ? 'box-shadow:0 0 0 2px rgba(245,158,11,0.5), 0 12px 28px rgba(0,0,0,0.35); background:linear-gradient(180deg, rgba(245,158,11,0.09) 0%, var(--surface-2) 100%)' : ''}; display:flex; flex-direction:column">
+                  <div class="tier-head">
+                    <span class="step-tag">${i + 1}. ${escapeHtml(t.tier)}</span>
+                    <span style="font-size:11px; color:${isRec ? '#fbbf24' : 'var(--accent)'}; font-weight:800">${escapeHtml(t.badge || '')}</span>
+                  </div>
+                  <h3 style="margin:8px 0 3px; font-size:16.5px">${escapeHtml(t.headline)}</h3>
+                  ${t.idealFor ? `<div style="font-size:11.5px; color:#94a3b8; font-style:italic; margin-bottom:8px">${escapeHtml(t.idealFor)}</div>` : ''}
+                  <div class="tier-price">${escapeHtml(t.priceExGst)} <small style="font-size:11px; color:var(--text-muted); font-weight:600">ex GST</small></div>
+                  ${incLabel ? `<div style="font-size:11.5px; color:#6ee7b7; font-weight:700; margin-top:-4px; margin-bottom:8px">${escapeHtml(incLabel)} inc GST</div>` : ''}
+                  <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px">⏱️ ${escapeHtml(t.estimatedTime)} • 🛡️ ${escapeHtml(t.warranty)}</div>
+                  <p style="font-size:12.5px; color:#cbd5e1; margin:0 0 10px; line-height:1.45">${escapeHtml(t.description)}</p>
+                  <ul style="margin:0 0 12px; padding-left:16px; font-size:12.5px; display:grid; gap:5px; line-height:1.4">
+                    ${(t.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join('')}
+                  </ul>
+                  ${t.bonusIncluded ? `<div style="background:rgba(16,185,129,0.12); border:1px dashed rgba(16,185,129,0.4); border-radius:7px; padding:6px 8px; font-size:11.5px; color:#6ee7b7; font-weight:700; margin-bottom:10px">🎁 Bonus: ${escapeHtml(t.bonusIncluded)}</div>` : ''}
+                  <button class="btn ${isRec ? 'btn-primary' : 'btn-secondary'} btn-sm q-select-tier-inv" data-tier-idx="${i}" type="button" style="margin-top:auto; width:100%; justify-content:center">
+                    ${isRec ? '⚡ Invoice Recommended Option' : `Select Option ${i + 1} → Invoice`}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- WHY CHOOSE US TRUST STRIP -->
+          ${whyUs.length ? `
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px">
+              ${whyUs.slice(0, 4).map((w) => `
+                <div class="kv-card" style="padding:10px 12px">
+                  <div style="font-weight:800; font-size:12.5px; color:#f8fafc; margin-bottom:3px">${escapeHtml(w.icon || '✅')} ${escapeHtml(w.title || '')}</div>
+                  <div style="font-size:11.5px; color:var(--text-muted); line-height:1.4">${escapeHtml(w.detail || '')}</div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          <!-- GUARANTEE & NEXT STEP CTA -->
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px">
+            ${q.guaranteeText ? `
+              <div style="background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.35); border-radius:10px; padding:12px 14px">
+                <div style="font-weight:800; font-size:13px; color:#7dd3fc; margin-bottom:4px">🛡️ ${escapeHtml(q.guaranteeTitle || 'Our Workmanship Guarantee')}</div>
+                <div style="font-size:12.5px; color:#e2e8f0; line-height:1.45">${escapeHtml(q.guaranteeText)}</div>
+              </div>
+            ` : ''}
+            <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.4); border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; justify-content:center">
+              <div style="font-weight:800; font-size:13px; color:#fbbf24; margin-bottom:4px">👉 Ready to Go Ahead?</div>
+              <div style="font-size:12.5px; color:#f8fafc; line-height:1.45">${escapeHtml(q.nextStepCta || 'Simply reply YES with Option 1, 2, or 3 and we will lock in your spot.')}</div>
+            </div>
+          </div>
+
+          <!-- SCOPE PROTECTION -->
+          <div class="capture-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:12px">
+            <div class="kv-card">
+              <small>✅ Included in Every Option</small>
+              <ul style="margin:6px 0 0; padding-left:16px; font-size:12.5px">${(q.inclusions || []).map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
+            </div>
+            <div class="kv-card">
+              <small>🛡️ Clear Exclusions (No Surprises)</small>
+              <ul style="margin:6px 0 0; padding-left:16px; font-size:12.5px">${(q.exclusions || []).map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- READY-TO-SEND EMAIL + SMS + 48HR FOLLOW-UP -->
+      <div class="card" style="display:grid; gap:12px">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
+          <h3 class="card-title" style="margin:0">✉️ Ready-to-Send Closing Messages</h3>
+          <div style="display:flex; gap:6px; flex-wrap:wrap">
+            <button class="btn btn-secondary btn-sm" type="button" id="q-copy-email">📋 Copy Email</button>
+            <button class="btn btn-secondary btn-sm" type="button" id="q-copy-sms">💬 Copy Quote SMS</button>
+            ${q.followUpSms ? `<button class="btn btn-secondary btn-sm" type="button" id="q-copy-followup">⏰ Copy 48-Hr Nudge SMS</button>` : ''}
+          </div>
+        </div>
+        <div style="font-size:12.5px; color:var(--text-muted)"><strong>Subject:</strong> ${escapeHtml(q.clientEmail?.subject || '')}</div>
+        <textarea class="field-textarea" style="min-height:140px" readonly>${escapeHtml(q.clientEmail?.body || '')}</textarea>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px">
+          <div class="kv-card">
+            <small>💬 Instant Quote SMS</small>
+            <div style="font-size:12.5px; color:#e2e8f0; margin-top:4px; line-height:1.45">${escapeHtml(q.clientSms || '')}</div>
+          </div>
+          ${q.followUpSms ? `
+            <div class="kv-card">
+              <small>⏰ 48-Hour Friendly Follow-Up SMS</small>
+              <div style="font-size:12.5px; color:#e2e8f0; margin-top:4px; line-height:1.45">${escapeHtml(q.followUpSms)}</div>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+
+    $('q-to-invoice')?.addEventListener('click', () => convertTierToInvoice(tiers[1] || tiers[0] || {}));
+    out.querySelectorAll('.q-select-tier-inv').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.tierIdx || 0);
+        convertTierToInvoice(tiers[idx] || tiers[0] || {});
+      });
     });
 
     $('q-send-gmail')?.addEventListener('click', async (e) => {
-      const to = prompt('Enter client email address to send this 3-Tier Quote via Gmail:', '');
+      const to = prompt('Enter client email address to send this proposal via Gmail:', '');
       if (!to || !to.trim()) return;
       const btn = e.currentTarget;
       btn.disabled = true;
@@ -230,13 +345,13 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             to: to.trim(),
-            subject: q.clientEmail?.subject || `Quote ${q.quoteRef} — ${q.jobTitle}`,
+            subject: q.clientEmail?.subject || `Proposal ${q.quoteRef} — ${q.jobTitle}`,
             text: q.clientEmail?.body || '',
           }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
-        showToast(`📧 Quote sent via Gmail (${data.from || ''})!`);
+        showToast(`📧 Proposal sent via Gmail (${data.from || ''})!`);
       } catch (err) {
         showToast(err.message);
         if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
@@ -246,7 +361,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       }
     });
     $('q-save-vault')?.addEventListener('click', async () => {
-      const picked = await chooseVaultFolder?.({ title: '🔐 Save 3-Tier Quote to Folder' });
+      const picked = await chooseVaultFolder?.({ title: '🔐 Save Proposal to Folder' });
       if (!picked) return;
       const res = await fetch('/api/vault/save', {
         method: 'POST',
@@ -255,40 +370,112 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           id: `quote-${(q.quoteRef || Date.now().toString(36)).toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`,
           kind: 'quote',
           folderId: picked.folderId,
-          title: q.jobTitle || '3-Tier Quote',
+          title: q.jobTitle || '3-Tier Proposal',
           ref: q.quoteRef || 'QUOTE',
           clientName: q.clientName || '',
           address: q.propertyAddress || '',
-          amount: q.tiers?.[1]?.priceExGst || q.tiers?.[0]?.priceExGst || '',
+          amount: tiers[1]?.priceExGst || tiers[0]?.priceExGst || '',
           status: 'Quote Saved',
           sitePhotos: toolFiles.quote,
-          summary: q.summary || '',
+          summary: heroPitch,
           report: q,
         }),
       });
       if (res.ok) {
         refreshVault?.();
-        showToast(`🔐 Quote saved into "${picked.folderName}"!`);
+        showToast(`🔐 Proposal saved into "${picked.folderName}"!`);
       }
     });
     $('q-copy-email')?.addEventListener('click', async () => {
       await navigator.clipboard.writeText(`Subject: ${q.clientEmail?.subject}\n\n${q.clientEmail?.body}`);
-      showToast('Quote email copied!');
+      showToast('📋 Proposal email copied!');
     });
     $('q-copy-sms')?.addEventListener('click', async () => {
       await navigator.clipboard.writeText(q.clientSms || '');
-      showToast('Quote SMS copied!');
+      showToast('💬 Quote SMS copied!');
+    });
+    $('q-copy-followup')?.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(q.followUpSms || '');
+      showToast('⏰ 48-Hr follow-up SMS copied!');
     });
     $('q-print-btn')?.addEventListener('click', () => {
-      const w = window.open('', '_blank', 'width=900,height=900');
-      w.document.write(`<!DOCTYPE html><html><head><title>Quote ${escapeHtml(q.quoteRef)}</title>
-        <style>body{font-family:Arial,sans-serif;padding:28px;color:#111827}h1{margin:0}.head{background:#111827;color:#fff;padding:20px 24px;border-bottom:5px solid ${p.accentColor || '#d97706'};display:flex;justify-content:space-between;border-radius:8px 8px 0 0}.tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:20px 0}.t{border:1.5px solid #cbd5e1;border-radius:10px;padding:14px}.t.rec{border-color:#f59e0b;background:#fffbeb}.pr{font-size:22px;font-weight:900;color:#b45309;margin:8px 0}</style></head><body>
-        <div class="head"><div style="display:flex; align-items:center; gap:14px">${p.logoDataUrl ? `<img src="${p.logoDataUrl}" alt="Logo" style="width:54px; height:54px; object-fit:contain; border-radius:8px; background:#fff; padding:3px" />` : ''}<div><h1>${escapeHtml(p.businessName || 'Trade Quote')}</h1><div>${escapeHtml([p.tradeType, p.phone, p.email, p.license].filter(Boolean).join(' • '))}</div></div></div><div style="text-align:right"><strong>${escapeHtml(q.quoteRef)}</strong><br/>${escapeHtml(q.date)}</div></div>
-        <h2>${escapeHtml(q.jobTitle)}</h2><p><strong>Client:</strong> ${escapeHtml(q.clientName)} | <strong>Site:</strong> ${escapeHtml(q.propertyAddress)}</p><p>${escapeHtml(q.summary)}</p>
-        <div class="tiers">${(q.tiers || []).map((t, i) => `<div class="t ${i === 1 ? 'rec' : ''}"><strong>${escapeHtml(t.tier)} — ${escapeHtml(t.badge)}</strong><h3>${escapeHtml(t.headline)}</h3><div class="pr">${escapeHtml(t.priceExGst)} <small>ex GST</small></div><div>${escapeHtml(t.estimatedTime)} • ${escapeHtml(t.warranty)}</div><p>${escapeHtml(t.description)}</p><ul>${(t.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join('')}</ul></div>`).join('')}</div>
-        <p><strong>Inclusions:</strong> ${(q.inclusions || []).map(escapeHtml).join(' • ')}</p>
-        <p><strong>Exclusions:</strong> ${(q.exclusions || []).map(escapeHtml).join(' • ')}</p>
-        <script>setTimeout(()=>window.print(),150)<\/script></body></html>`);
+      const w = window.open('', '_blank', 'width=940,height=980');
+      w.document.write(`<!DOCTYPE html><html><head><title>Proposal ${escapeHtml(q.quoteRef || '')}</title>
+        <style>
+          *{box-sizing:border-box}
+          body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;padding:24px;color:#0f172a;max-width:900px;margin:0 auto}
+          .head{background:#0f172a;color:#fff;padding:22px 26px;border-bottom:6px solid ${escapeHtml(accent)};display:flex;justify-content:space-between;align-items:center;border-radius:12px 12px 0 0;gap:16px}
+          .brand-wrap{display:flex;align-items:center;gap:14px}
+          .logo{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:10px;padding:4px}
+          .pitch{padding:18px 22px;background:#f8fafc;border:1px solid #e2e8f0;border-top:none;margin-bottom:16px;border-radius:0 0 12px 12px}
+          .pitch h2{margin:0 0 6px;font-size:20px;color:#0f172a}
+          .pitch p{margin:0;font-size:13.5px;color:#334155;line-height:1.55}
+          .wait{margin-top:10px;padding:8px 12px;background:#fffbeb;border-left:4px solid #f59e0b;font-size:12px;color:#92400e;border-radius:0 6px 6px 0}
+          .bonus{margin-top:10px;padding:8px 12px;background:#ecfdf5;border:1px solid #6ee7b7;font-size:12.5px;color:#065f46;font-weight:700;border-radius:8px}
+          .tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}
+          .t{border:1.5px solid #cbd5e1;border-radius:12px;padding:14px;display:flex;flex-direction:column}
+          .t.rec{border:2.5px solid #f59e0b;background:#fffbeb;box-shadow:0 8px 20px rgba(245,158,11,0.18)}
+          .tbadge{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;color:#b45309}
+          .pr{font-size:24px;font-weight:900;color:#0f172a;margin:6px 0 2px}
+          .inc{font-size:11.5px;color:#047857;font-weight:700;margin-bottom:6px}
+          .t ul{margin:6px 0 8px;padding-left:16px;font-size:12px;line-height:1.45}
+          .tbonus{margin-top:auto;padding:6px 8px;background:#ecfdf5;border:1px dashed #34d399;border-radius:6px;font-size:11px;color:#065f46;font-weight:700}
+          .why{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+          .why-card{border:1px solid #e2e8f0;border-radius:8px;padding:10px;font-size:11.5px;background:#f8fafc}
+          .guar{background:#eff6ff;border:1.5px solid #93c5fd;border-radius:10px;padding:12px 16px;margin:12px 0;font-size:12.5px;color:#1e3a8a}
+          .inc-exc{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0;font-size:11.5px}
+          .box{border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px}
+          .sign{margin-top:18px;border:1.5px dashed #94a3b8;border-radius:10px;padding:14px 18px;font-size:12.5px;display:flex;justify-content:space-between;align-items:flex-end;gap:18px}
+          .sigline{border-bottom:1px solid #0f172a;width:210px;height:26px}
+          @media print{body{padding:0}}
+        </style></head><body>
+        <div class="head">
+          <div class="brand-wrap">
+            ${p.logoDataUrl ? `<img class="logo" src="${p.logoDataUrl}" alt="Logo" />` : ''}
+            <div>
+              <h1 style="margin:0;font-size:22px">${escapeHtml(p.businessName || 'Trade Proposal')}</h1>
+              <div style="font-size:12px;color:#cbd5e1;margin-top:3px">${escapeHtml([p.tradeType, p.phone, p.email, p.license].filter(Boolean).join(' • '))}</div>
+            </div>
+          </div>
+          <div style="text-align:right;font-size:12px">
+            <strong style="font-size:14px">${escapeHtml(q.quoteRef || '')}</strong><br/>
+            Issued: ${escapeHtml(q.date || '')}<br/>
+            Valid: ${q.validDays || 14} Days
+          </div>
+        </div>
+        <div class="pitch">
+          <div style="font-size:11.5px;color:#64748b;margin-bottom:4px">Prepared for <strong>${escapeHtml(q.clientName || 'Valued Client')}</strong> • ${escapeHtml(q.propertyAddress || 'To be confirmed')}</div>
+          <h2>${escapeHtml(q.jobTitle || '')}</h2>
+          <p>${escapeHtml(heroPitch)}</p>
+          ${q.costOfWaiting ? `<div class="wait"><strong>Why act sooner:</strong> ${escapeHtml(q.costOfWaiting)}</div>` : ''}
+          ${q.bonusBanner ? `<div class="bonus">🎁 ${escapeHtml(q.bonusBanner)}</div>` : ''}
+        </div>
+        <div class="tiers">
+          ${tiers.map((t, i) => `
+            <div class="t ${i === 1 ? 'rec' : ''}">
+              <div class="tbadge">Option ${i + 1}: ${escapeHtml(t.tier)} — ${escapeHtml(t.badge || '')}</div>
+              <h3 style="margin:6px 0 3px;font-size:15.5px">${escapeHtml(t.headline || '')}</h3>
+              ${t.idealFor ? `<div style="font-size:11px;color:#64748b;font-style:italic">${escapeHtml(t.idealFor)}</div>` : ''}
+              <div class="pr">${escapeHtml(t.priceExGst || '')} <span style="font-size:11px;font-weight:600;color:#64748b">ex GST</span></div>
+              <div class="inc">${escapeHtml(calcIncGstLabel(t.priceExGst, t.priceIncGst))} inc GST</div>
+              <div style="font-size:11px;color:#475569;margin-bottom:6px">⏱️ ${escapeHtml(t.estimatedTime || '')} • 🛡️ ${escapeHtml(t.warranty || '')}</div>
+              <p style="margin:0 0 6px;font-size:11.5px;color:#334155">${escapeHtml(t.description || '')}</p>
+              <ul>${(t.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join('')}</ul>
+              ${t.bonusIncluded ? `<div class="tbonus">🎁 ${escapeHtml(t.bonusIncluded)}</div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+        ${whyUs.length ? `<div class="why">${whyUs.slice(0, 4).map((x) => `<div class="why-card"><strong>${escapeHtml(x.icon || '✅')} ${escapeHtml(x.title || '')}</strong><div style="color:#475569;margin-top:3px">${escapeHtml(x.detail || '')}</div></div>`).join('')}</div>` : ''}
+        ${q.guaranteeText ? `<div class="guar"><strong>🛡️ ${escapeHtml(q.guaranteeTitle || 'Workmanship Guarantee')}:</strong> ${escapeHtml(q.guaranteeText)}</div>` : ''}
+        <div class="inc-exc">
+          <div class="box"><strong>✅ Included in Every Option</strong><ul style="margin:5px 0 0;padding-left:16px">${(q.inclusions || []).map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>
+          <div class="box"><strong>🛡️ Clear Exclusions</strong><ul style="margin:5px 0 0;padding-left:16px">${(q.exclusions || []).map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>
+        </div>
+        <div class="sign">
+          <div><strong>To Accept &amp; Lock In Your Booking:</strong><br/>${escapeHtml(q.nextStepCta || 'Tick your chosen option & sign below, or reply YES with Option 1, 2 or 3.')}<div style="margin-top:8px">☐ Option 1 &nbsp;&nbsp; ☐ Option 2 (Recommended) &nbsp;&nbsp; ☐ Option 3</div></div>
+          <div><div class="sigline"></div><div style="font-size:11px;color:#64748b;margin-top:3px">Client Signature &amp; Date</div></div>
+        </div>
+        <script>setTimeout(()=>window.print(),180)<\/script></body></html>`);
       w.document.close();
     });
   }
