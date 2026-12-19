@@ -391,21 +391,22 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       </div>
 
       <div class="card" style="margin-bottom:14px; padding:0; overflow:hidden; border:1px solid rgba(245,158,11,0.35)">
-        <!-- BRANDED QUOTE BANNER -->
-        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%); padding:20px 22px; border-bottom:4px solid ${escapeHtml(accent)}; display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap">
-          <div style="display:flex; align-items:center; gap:14px; min-width:0; flex:1">
-            ${p.logoDataUrl ? `<img src="${p.logoDataUrl}" alt="Logo" style="width:62px; height:62px; object-fit:contain; border-radius:10px; background:#fff; padding:4px; flex-shrink:0" />` : ''}
-            <div style="min-width:0; flex:1">
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px">
-                <span class="step-tag" style="background:rgba(245,158,11,0.2); color:#fde68a; border-color:rgba(245,158,11,0.45)">${escapeHtml(q.quoteRef || 'QUOTE')}</span>
-                <span style="font-size:11.5px; color:#94a3b8">Valid <span contenteditable="true" class="editable" id="q-ed-valid" style="color:#fff; padding:0 3px">${escapeHtml(String(q.validDays || 14))}</span> days • ${escapeHtml(q.date || '')}</span>
-                ${q.estimatedTime || q.warranty ? `<span style="font-size:11.5px; color:#cbd5e1">• ⏱️ <span contenteditable="true" class="editable" id="q-ed-time">${escapeHtml(q.estimatedTime || '')}</span> • 🛡️ <span contenteditable="true" class="editable" id="q-ed-war">${escapeHtml(q.warranty || '')}</span></span>` : `<span style="font-size:11.5px; color:#cbd5e1">• ⏱️ <span contenteditable="true" class="editable" id="q-ed-time">TBC</span> • 🛡️ <span contenteditable="true" class="editable" id="q-ed-war">Workmanship Guarantee</span></span>`}
+        <!-- BRANDED QUOTE BANNER (FULL-WIDTH CLEAN ROWS — NEVER SQUISHED!) -->
+        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%); padding:18px 20px; border-bottom:4px solid ${escapeHtml(accent)}; display:grid; gap:14px">
+          <div style="display:flex; align-items:flex-start; gap:14px; width:100%">
+            ${p.logoDataUrl ? `<img src="${p.logoDataUrl}" alt="Logo" style="width:52px; height:52px; object-fit:contain; border-radius:10px; background:#fff; padding:4px; flex-shrink:0" />` : ''}
+            <div style="flex:1; min-width:0; display:grid; gap:6px">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:#94a3b8; line-height:1.4">
+                <span class="step-tag" style="background:rgba(245,158,11,0.2); color:#fde68a; border-color:rgba(245,158,11,0.45); white-space:nowrap">${escapeHtml(q.quoteRef || 'QUOTE')}</span>
+                <span style="white-space:nowrap">Valid <span contenteditable="true" class="editable" id="q-ed-valid" style="color:#fff; padding:0 2px">${escapeHtml(String(q.validDays || 14))}</span> days • ${escapeHtml(q.date || '')}</span>
+                <span style="white-space:nowrap">⏱️ <span contenteditable="true" class="editable" id="q-ed-time">${escapeHtml(q.estimatedTime || 'TBC')}</span></span>
+                <span>🛡️ <span contenteditable="true" class="editable" id="q-ed-war">${escapeHtml(q.warranty || 'Workmanship Guarantee')}</span></span>
               </div>
-              <h2 contenteditable="true" class="editable" id="q-ed-title" style="margin:0; font-size:20px; color:#fff; letter-spacing:-0.015em; line-height:1.25">${escapeHtml(q.jobTitle || 'Your Custom Quote')}</h2>
-              <div style="font-size:12.5px; color:#cbd5e1; margin-top:4px">Prepared for <strong contenteditable="true" class="editable" id="q-ed-client" style="color:#fff">${escapeHtml(q.clientName || 'Valued Client')}</strong> • <span contenteditable="true" class="editable" id="q-ed-address">${escapeHtml(q.propertyAddress || 'To be confirmed')}</span></div>
+              <h2 contenteditable="true" class="editable" id="q-ed-title" style="margin:0; font-size:19px; font-weight:800; color:#fff; letter-spacing:-0.015em; line-height:1.3; word-break:normal; overflow-wrap:break-word">${escapeHtml(q.jobTitle || 'Your Custom Quote')}</h2>
+              <div style="font-size:12.5px; color:#cbd5e1; line-height:1.4">Prepared for <strong contenteditable="true" class="editable" id="q-ed-client" style="color:#fff">${escapeHtml(q.clientName || 'Valued Client')}</strong> • <span contenteditable="true" class="editable" id="q-ed-address">${escapeHtml(q.propertyAddress || 'To be confirmed')}</span></div>
             </div>
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap">
+          <div style="display:flex; gap:7px; flex-wrap:wrap; padding-top:12px; border-top:1px solid rgba(255,255,255,0.12)">
             <button class="btn btn-secondary btn-sm" type="button" id="q-copy-full">📋 Copy Quote</button>
             <button class="btn btn-primary btn-sm" type="button" id="q-to-invoice">🧾 Convert to Invoice</button>
             <button class="btn btn-success btn-sm" type="button" id="q-send-gmail">📧 Send via Gmail</button>
