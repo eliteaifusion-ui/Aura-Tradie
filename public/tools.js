@@ -130,16 +130,10 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
   function renderQuoteScopeList() {
     const box = $('q-scope-list');
     if (!box) return;
-    const placeholders = [
-      'e.g. Replace gas line',
-      'e.g. Installing 2 toilets',
-      'e.g. Fit new hot water tempering valve',
-      'e.g. Test pressure & clean up site',
-    ];
     box.innerHTML = quoteScopeItems.map((it, i) => `
       <div style="display:flex; align-items:center; gap:6px; background:var(--surface-2); border:1px solid var(--border); border-radius:9px; padding:6px 8px">
         <span style="color:var(--accent); font-weight:800; font-size:12px; min-width:18px">${i + 1}.</span>
-        <input type="text" class="field-input q-box-task" data-idx="${i}" value="${escapeHtml(it.task || '')}" placeholder="${placeholders[i % placeholders.length]}" style="flex:1; min-width:130px; padding:7px 9px; font-size:13px" />
+        <input type="text" class="field-input q-box-task" data-idx="${i}" value="${escapeHtml(it.task || '')}" style="flex:1; min-width:130px; padding:7px 9px; font-size:13px" />
         <input type="number" step="1" min="0" class="field-input q-box-price" data-idx="${i}" value="${it.price !== '' && it.price !== null && it.price !== undefined ? escapeHtml(String(it.price)) : ''}" placeholder="$ (opt)" style="width:92px; padding:7px 8px; font-size:12.5px; text-align:right" />
         <button class="btn btn-ghost btn-sm q-del-scope-item" type="button" data-idx="${i}" style="padding:5px 7px; min-height:auto; color:#fca5a5" title="Delete this box">🗑️</button>
       </div>
@@ -216,7 +210,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     const inquiryNote = $('q-note').value.trim();
     const filledItems = quoteScopeItems.filter((it) => String(it.task || '').trim());
     if (!inquiryNote && !filledItems.length && !toolFiles.quote.length) {
-      showToast('Type at least one job in a box above (e.g. "Replace gas line") first!');
+      showToast('Type at least one job in a box above first!');
       $('q-scope-list')?.querySelector('.q-box-task')?.focus();
       return;
     }
