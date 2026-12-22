@@ -349,7 +349,7 @@
               <input type="range" id="lp-roi-hrs" min="2" max="20" value="8" />
             </div>
             <div class="lp-slider-row" style="margin-bottom:0">
-              <label><span>Your hourly rate ($ AUD)</span><strong id="lp-roi-rate-val" style="color:#fbbf24">$125/hr</strong></label>
+              <label><span id="lp-roi-rate-lbl">Your hourly rate ($ AUD)</span><strong id="lp-roi-rate-val" style="color:#fbbf24">$125/hr</strong></label>
               <input type="range" id="lp-roi-rate" min="60" max="250" step="5" value="125" />
             </div>
           </div>
@@ -2149,7 +2149,7 @@
           <div class="form-group"><label>Password</label><input id="auth-password" type="password" class="field-input" placeholder="Min 6 characters" /></div>
           <div id="auth-error" style="display:none; color:#fca5a5; background:var(--danger-bg); padding:8px 10px; border-radius:8px; font-size:12.5px"></div>
           <button class="btn btn-primary btn-lg" type="button" id="auth-submit-btn">Continue to 7-Day Free Trial</button>
-          <div style="font-size:11.5px; color:var(--text-muted); text-align:center">$0 due today · Card required on next step · $49/mo AUD after 7 days · Cancel anytime</div>
+          <div id="auth-price-note" style="font-size:11.5px; color:var(--text-muted); text-align:center">$0 due today · Card required on next step · $49 AUD/mo after 7 days · Cancel anytime</div>
         </div>
 
         <div id="auth-signedin-view" style="display:none; gap:12px">
@@ -2203,7 +2203,7 @@
     <div class="modal-dialog" style="width:min(600px, 96vw)">
       <div class="modal-header">
         <div>
-          <strong style="font-size:17px">Solo Tradie — All-In ($49/mo AUD)</strong>
+          <strong id="billing-modal-title" style="font-size:17px">Solo Tradie — All-In ($49 AUD/mo)</strong>
           <div style="font-size:12px; color:var(--text-muted)">Zero per-job fees · Zero lock-in contracts · Cancel anytime in 1 click</div>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">

@@ -217,6 +217,9 @@ export function initSaasPlatform(ctx) {
     setTxt('lp-inv-tot', `${rule.symbol}${totAmt.toFixed(2)}`);
     setTxt('lp-price-amount', `${rule.symbol}${rule.priceAmount}`);
     setTxt('lp-price-curr', ` ${rule.currency}/mo`);
+    setTxt('lp-roi-rate-lbl', `Your hourly rate (${rule.symbol} ${rule.currency})`);
+    setTxt('auth-price-note', `$0 due today · Card required on next step · ${rule.priceDisplay} after 7 days · Cancel anytime`);
+    if ($('auth-email')) $('auth-email').placeholder = isUS ? 'you@yourtrade.com' : 'you@yourtrade.com.au';
     const pTaxLi = $('lp-price-tax-li');
     if (pTaxLi) pTaxLi.innerHTML = `<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Glovebox Receipt &amp; ${escapeHtml(rule.taxName)} Summary (Accountant CSV)`;
     setTxt('lp-footer-region', `Built for ${rule.name} Trades`);
@@ -230,6 +233,8 @@ export function initSaasPlatform(ctx) {
   document.querySelectorAll('#lp-country-switcher button[data-lpc]').forEach((btn) => {
     btn.addEventListener('click', () => applyLandingCountry(btn.dataset.lpc));
   });
+  $('auth-country')?.addEventListener('change', (e) => applyLandingCountry(e.target.value));
+  $('pw-country')?.addEventListener('change', (e) => applyLandingCountry(e.target.value));
 
   function updateRoiCalc() {
     const rule = getCountryRule(lpCountry);
@@ -506,7 +511,7 @@ export function initSaasPlatform(ctx) {
     if (sidebarPlanBox && !isNativeApp && b) {
       const subText =
         b.status === 'active'
-          ? 'Solo Tradie ($49/mo AUD) · Active'
+          ? `Solo Tradie (${b.priceDisplay || '$49 AUD/mo'}) · Active`
           : b.status === 'trialing' && b.hasAccess
             ? `${b.trialDaysLeft || 7} day(s) left in 7-Day Free Trial`
             : 'Add card to start 7-day free trial';
@@ -1178,16 +1183,19 @@ export function initSaasPlatform(ctx) {
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not load plans');
       currentBilling = data.billing;
       const b = data.billing;
+      if ($('billing-modal-title')) {
+        $('billing-modal-title').textContent = `Solo Tradie — All-In (${b.priceDisplay || '$49 AUD/mo'})`;
+      }
 
       if (statusBanner) {
         if (b.cancelAtPeriodEnd && b.hasAccess) {
           const endDate = b.currentPeriodEnd
-            ? new Date(b.currentPeriodEnd).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
+            ? new Date(b.currentPeriodEnd).toLocaleDateString(b.country === 'US' ? 'en-US' : 'en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
             : 'the end of this billing period';
           statusBanner.innerHTML = `<strong style="color:#fde68a">✅ Subscription Cancelled — You will NOT be charged again.</strong> You keep full access until <strong>${escapeHtml(endDate)}</strong>.`;
         } else {
           statusBanner.innerHTML = b.stripeConfigured
-            ? `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · Web checkout secured by Stripe (AUD, cancel anytime in 1 click).`
+            ? `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · Web checkout secured by Stripe (${escapeHtml(b.currency || 'AUD')}, cancel anytime in 1 click).`
             : `<strong>Current Status:</strong> ${escapeHtml(b.planName)} · <span style="color:#fde68a">Online billing is temporarily unavailable — please try again shortly.</span>`;
         }
       }
