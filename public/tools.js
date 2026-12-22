@@ -1,6 +1,6 @@
 import { buildSupplierUrl, getSuppliersForTrade, renderSupplierBuyChipsHtml } from './suppliers.js';
 import { attachLiveVoiceButton } from './voice.js';
-import { getCountryRule, formatCountryMoney } from './regions.js';
+import { getCountryRule, formatCountryMoney, normalizeCountry } from './regions.js';
 
 // Modular Desktop Controller for Trade Power Tools:
 // 1. Single "Can't Resist" Quotes (Job List + Live Editor)
@@ -1572,25 +1572,37 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
   let activeInvoice = null;
 
   function applyPayMethodVisibility(method) {
-    selectedPayMethod = method || 'both';
+    const isUS = normalizeCountry(getProfile().country || 'AU') === 'US';
+    selectedPayMethod = method || (isUS ? 'payid' : 'both');
+    if (isUS && (selectedPayMethod === 'both' || selectedPayMethod === 'bank')) {
+      selectedPayMethod = 'payid';
+    }
     document.querySelectorAll('#inv-pay-method-pills [data-paymethod]').forEach((b) => {
       b.classList.toggle('active', b.dataset.paymethod === selectedPayMethod);
     });
     const bankBox = $('inv-bank-fields');
     const payidBox = $('inv-payid-field');
-    if (bankBox) bankBox.style.display = selectedPayMethod === 'bank' || selectedPayMethod === 'both' ? 'grid' : 'none';
+    if (bankBox) bankBox.style.display = !isUS && (selectedPayMethod === 'bank' || selectedPayMethod === 'both') ? 'grid' : 'none';
     if (payidBox) payidBox.style.display = selectedPayMethod === 'payid' || selectedPayMethod === 'both' ? 'flex' : 'none';
   }
 
   function syncInvoicePaymentFromProfile() {
     const p = getProfile();
-    if ($('inv-acc-name') && !$('inv-acc-name').value) $('inv-acc-name').value = p.bankAccountName || p.businessName || '';
-    if ($('inv-bsb') && !$('inv-bsb').value) $('inv-bsb').value = p.bankBsb || '';
-    if ($('inv-acc-num') && !$('inv-acc-num').value) $('inv-acc-num').value = p.bankAccountNumber || '';
-    if ($('inv-payid') && !$('inv-payid').value) $('inv-payid').value = p.payId || '';
     const rule = getCountryRule(p.country || 'AU');
+    const isUS = rule.code === 'US';
+    if (isUS) {
+      if ($('inv-acc-name')) $('inv-acc-name').value = '';
+      if ($('inv-bsb')) $('inv-bsb').value = '';
+      if ($('inv-acc-num')) $('inv-acc-num').value = '';
+    } else {
+      if ($('inv-acc-name') && !$('inv-acc-name').value) $('inv-acc-name').value = p.bankAccountName || p.businessName || '';
+      if ($('inv-bsb') && !$('inv-bsb').value) $('inv-bsb').value = p.bankBsb || '';
+      if ($('inv-acc-num') && !$('inv-acc-num').value) $('inv-acc-num').value = p.bankAccountNumber || '';
+    }
+    if ($('inv-payid') && !$('inv-payid').value) $('inv-payid').value = p.payId || '';
     if ($('inv-tax-rate') && !activeInvoice) $('inv-tax-rate').value = String(rule.defaultTaxRate);
-    applyPayMethodVisibility(p.paymentMethod || selectedPayMethod || 'both');
+    const nextPm = isUS ? (p.paymentMethod === 'cash' ? 'cash' : 'payid') : (p.paymentMethod || selectedPayMethod || 'both');
+    applyPayMethodVisibility(nextPm);
   }
 
   document.querySelectorAll('#inv-pay-method-pills [data-paymethod]').forEach((btn) => {
@@ -1600,6 +1612,15 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
 
   function getInvoicePaymentObj() {
     const p = getProfile();
+    if (normalizeCountry(p.country || 'AU') === 'US') {
+      return {
+        method: selectedPayMethod === 'cash' ? 'cash' : 'payid',
+        accountName: '',
+        bsb: '',
+        accountNumber: '',
+        payId: ($('inv-payid')?.value || p.payId || '').trim(),
+      };
+    }
     return {
       method: selectedPayMethod,
       accountName: ($('inv-acc-name')?.value || p.bankAccountName || p.businessName || '').trim(),
@@ -1609,11 +1630,19 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     };
   }
 
-  function formatPaymentSummaryText(pay, invNo) {
+  function formatPaymentSummaryText(pay, invNo, countryCode) {
     if (!pay) return '';
-    const m = pay.method || 'both';
+    const rule = getCountryRule(countryCode || getProfile().country || 'AU');
+    const isUS = rule.code === 'US';
+    const m = pay.method || (isUS ? 'payid' : 'both');
     const parts = [];
-    if (m === 'cash') {
+    if (isUS) {
+      if (m === 'cash') {
+        parts.push(`Payment Method: ${rule.cashLabel}`);
+      } else if (pay.payId) {
+        parts.push(`${rule.instantPayLabel}: ${pay.payId}`);
+      }
+    } else if (m === 'cash') {
       parts.push('Payment Method: Cash / EFTPOS on Site');
     } else {
       if (m === 'bank' || m === 'both') {
@@ -1634,7 +1663,22 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
 
   function renderPaymentPrintBox(inv) {
     const pay = inv.payment || {};
-    const m = pay.method || 'both';
+    const rule = getCountryRule(inv.country || getProfile().country || 'AU');
+    const isUS = rule.code === 'US';
+    const m = pay.method || (isUS ? 'payid' : 'both');
+    if (isUS) {
+      if (m === 'cash') {
+        return `<div class="pay"><strong>Payment Method:</strong> ${escapeHtml(rule.cashLabel)}<br/><small>Reference: <strong>${escapeHtml(inv.invoiceNumber)}</strong></small></div>`;
+      }
+      if (pay.payId) {
+        return `<div class="pay">
+          <div style="font-size:11px;text-transform:uppercase;font-weight:800;color:#92400e;margin-bottom:6px">How to Pay</div>
+          <div><strong>⚡ ${escapeHtml(rule.instantPayLabel)}</strong><div style="margin-top:4px;line-height:1.5"><strong>${escapeHtml(pay.payId)}</strong></div></div>
+          <div style="margin-top:8px;padding-top:6px;border-top:1px solid #fcd34d;font-size:12px">Please use Invoice <strong>${escapeHtml(inv.invoiceNumber)}</strong> as your payment reference.</div>
+        </div>`;
+      }
+      return '';
+    }
     if (m === 'cash') {
       return `<div class="pay"><strong>Payment Method:</strong> Cash or EFTPOS / Card on Site<br/><small>Reference: <strong>${escapeHtml(inv.invoiceNumber)}</strong></small></div>`;
     }
@@ -1735,6 +1779,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     if (!out) return;
     const p = getProfile();
     const invRule = getCountryRule(inv.country || p.country || 'AU');
+    const isUS = normalizeCountry(p.country || invRule.code || 'AU') === 'US';
     const money = (n) => formatCountryMoney(n, invRule.code);
     const pay = inv.payment;
     const pm = pay.method || 'both';
@@ -1748,8 +1793,8 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap">
           <button class="btn btn-success btn-sm" type="button" id="inv-download-pdf">⬇️ Download Invoice PDF</button>
-          <button class="btn btn-success btn-sm" type="button" id="inv-push-xero" style="background:#0ea5e9; color:#06202e">💚 Push Draft to Xero</button>
-          <button class="btn btn-success btn-sm" type="button" id="inv-push-qbo" style="background:#2ca01c; color:#ffffff">🟢 Push to QuickBooks</button>
+          <button class="btn btn-success btn-sm" type="button" id="inv-push-xero" style="background:#0ea5e9; color:#06202e${isUS ? '; display:none' : ''}">💚 Push Draft to Xero</button>
+          <button class="btn btn-success btn-sm" type="button" id="inv-push-qbo" style="background:#2ca01c; color:#ffffff${isUS ? '' : '; display:none'}">🟢 Push to QuickBooks</button>
           <button class="btn btn-primary btn-sm" type="button" id="inv-send-gmail">📧 Preview &amp; Send Gmail</button>
           <button class="btn btn-purple btn-sm" type="button" id="inv-save-vault">🔐 Save to Vault</button>
           <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-email">📋 Copy Email</button>
@@ -1822,23 +1867,26 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px">
               <strong style="font-size:11.5px; text-transform:uppercase; color:#92400e">Payment Details on Invoice</strong>
               <select id="inv-ed-paymethod" class="inv-input-cell" style="width:auto; font-weight:700">
-                <option value="both" ${pm === 'both' ? 'selected' : ''}>🏦⚡ ${escapeHtml(invRule.payBothLabel)}</option>
-                <option value="bank" ${pm === 'bank' ? 'selected' : ''}>🏦 ${escapeHtml(invRule.payBankLabel)}</option>
-                <option value="payid" ${pm === 'payid' ? 'selected' : ''}>⚡ ${escapeHtml(invRule.instantPayLabel)}</option>
-                <option value="cash" ${pm === 'cash' ? 'selected' : ''}>💵 ${escapeHtml(invRule.cashLabel)}</option>
+                ${isUS
+                  ? `<option value="payid" ${pm !== 'cash' ? 'selected' : ''}>⚡ ${escapeHtml(invRule.instantPayLabel)}</option>
+                     <option value="cash" ${pm === 'cash' ? 'selected' : ''}>💵 ${escapeHtml(invRule.cashLabel)}</option>`
+                  : `<option value="both" ${pm === 'both' ? 'selected' : ''}>🏦⚡ ${escapeHtml(invRule.payBothLabel)}</option>
+                     <option value="bank" ${pm === 'bank' ? 'selected' : ''}>🏦 ${escapeHtml(invRule.payBankLabel)}</option>
+                     <option value="payid" ${pm === 'payid' ? 'selected' : ''}>⚡ ${escapeHtml(invRule.instantPayLabel)}</option>
+                     <option value="cash" ${pm === 'cash' ? 'selected' : ''}>💵 ${escapeHtml(invRule.cashLabel)}</option>`}
               </select>
             </div>
-            <div id="inv-ed-bank-wrap" style="display:${pm === 'bank' || pm === 'both' ? 'grid' : 'none'}; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; margin-bottom:8px">
+            <div id="inv-ed-bank-wrap" style="display:${!isUS && (pm === 'bank' || pm === 'both') ? 'grid' : 'none'}; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; margin-bottom:8px">
               <div><small style="display:block; font-size:10px; font-weight:800; color:#78350f">ACCOUNT NAME</small><input class="inv-input-cell" id="inv-ed-acc-name" value="${escapeHtml(pay.accountName || '')}" placeholder="Account Name" /></div>
               <div><small style="display:block; font-size:10px; font-weight:800; color:#78350f">BSB</small><input class="inv-input-cell" id="inv-ed-bsb" value="${escapeHtml(pay.bsb || '')}" placeholder="062-000" /></div>
               <div><small style="display:block; font-size:10px; font-weight:800; color:#78350f">ACCOUNT NUMBER</small><input class="inv-input-cell" id="inv-ed-acc-num" value="${escapeHtml(pay.accountNumber || '')}" placeholder="1234 5678" /></div>
             </div>
-            <div id="inv-ed-payid-wrap" style="display:${pm === 'payid' || pm === 'both' ? 'block' : 'none'}">
-              <small style="display:block; font-size:10px; font-weight:800; color:#78350f">PAYID (PHONE / EMAIL / ABN)</small>
-              <input class="inv-input-cell" id="inv-ed-payid" value="${escapeHtml(pay.payId || '')}" placeholder="e.g. 0400 123 456" />
+            <div id="inv-ed-payid-wrap" style="display:${(isUS ? pm !== 'cash' : (pm === 'payid' || pm === 'both')) ? 'block' : 'none'}">
+              <small style="display:block; font-size:10px; font-weight:800; color:#78350f">${escapeHtml(isUS ? 'ZELLE / VENMO / CASH APP' : 'PAYID (PHONE / EMAIL / ABN)')}</small>
+              <input class="inv-input-cell" id="inv-ed-payid" value="${escapeHtml(pay.payId || '')}" placeholder="${escapeHtml(invRule.instantPayPlaceholder)}" />
             </div>
             <div id="inv-ed-cash-wrap" style="display:${pm === 'cash' ? 'block' : 'none'}; font-size:13px; color:#78350f; font-weight:700">
-              💵 Payable via Cash or Card / EFTPOS on site.
+              💵 Payable via ${escapeHtml(invRule.cashLabel)}.
             </div>
           </div>
 
@@ -1957,16 +2005,17 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     $('inv-ed-due').addEventListener('change', (e) => { activeInvoice.dueDate = e.target.value; });
     $('inv-ed-paymethod').addEventListener('change', (e) => {
       const m = e.target.value;
-      activeInvoice.payment.method = m;
-      $('inv-ed-bank-wrap').style.display = m === 'bank' || m === 'both' ? 'grid' : 'none';
-      $('inv-ed-payid-wrap').style.display = m === 'payid' || m === 'both' ? 'block' : 'none';
-      $('inv-ed-cash-wrap').style.display = m === 'cash' ? 'block' : 'none';
-      activeInvoice.paymentDetails = formatPaymentSummaryText(activeInvoice.payment, activeInvoice.invoiceNumber);
+      activeInvoice.payment.method = isUS && (m === 'both' || m === 'bank') ? 'payid' : m;
+      const eff = activeInvoice.payment.method;
+      $('inv-ed-bank-wrap').style.display = !isUS && (eff === 'bank' || eff === 'both') ? 'grid' : 'none';
+      $('inv-ed-payid-wrap').style.display = (isUS ? eff !== 'cash' : (eff === 'payid' || eff === 'both')) ? 'block' : 'none';
+      $('inv-ed-cash-wrap').style.display = eff === 'cash' ? 'block' : 'none';
+      activeInvoice.paymentDetails = formatPaymentSummaryText(activeInvoice.payment, activeInvoice.invoiceNumber, invRule.code);
     });
-    $('inv-ed-acc-name').addEventListener('input', (e) => { activeInvoice.payment.accountName = e.target.value; activeInvoice.paymentDetails = formatPaymentSummaryText(activeInvoice.payment, activeInvoice.invoiceNumber); });
-    $('inv-ed-bsb').addEventListener('input', (e) => { activeInvoice.payment.bsb = e.target.value; activeInvoice.paymentDetails = formatPaymentSummaryText(activeInvoice.payment, activeInvoice.invoiceNumber); });
-    $('inv-ed-acc-num').addEventListener('input', (e) => { activeInvoice.payment.accountNumber = e.target.value; activeInvoice.paymentDetails = formatPaymentSummaryText(activeInvoice.payment, activeInvoice.invoiceNumber); });
-    $('inv-ed-payid').addEventListener('input', (e) => { activeInvoice.payment.payId = e.target.value; activeInvoice.paymentDetails = formatPaymentSummaryText(activeInvoice.payment, activeInvoice.invoiceNumber); });
+    $('inv-ed-acc-name').addEventListener('input', (e) => { activeInvoice.payment.accountName = e.target.value; activeInvoice.paymentDetails = formatPaymentSummaryText(activeInvoice.payment, activeInvoice.invoiceNumber, invRule.code); });
+    $('inv-ed-bsb').addEventListener('input', (e) => { activeInvoice.payment.bsb = e.target.value; activeInvoice.paymentDetails = formatPaymentSummaryText(activeInvoice.payment, activeInvoice.invoiceNumber, invRule.code); });
+    $('inv-ed-acc-num').addEventListener('input', (e) => { activeInvoice.payment.accountNumber = e.target.value; activeInvoice.paymentDetails = formatPaymentSummaryText(activeInvoice.payment, activeInvoice.invoiceNumber, invRule.code); });
+    $('inv-ed-payid').addEventListener('input', (e) => { activeInvoice.payment.payId = e.target.value; activeInvoice.paymentDetails = formatPaymentSummaryText(activeInvoice.payment, activeInvoice.invoiceNumber, invRule.code); });
     $('inv-ed-notes').addEventListener('input', (e) => { activeInvoice.notes = e.target.value; });
     $('inv-ed-tax').addEventListener('input', (e) => { activeInvoice.taxRate = Math.max(0, Number(e.target.value) || 0); syncTotalsUi(); });
 

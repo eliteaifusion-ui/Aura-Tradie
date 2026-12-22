@@ -370,8 +370,8 @@ const COUNTRY_RULES = {
     bizIdLabel: 'License / EIN',
     bankCodeLabel: 'ACH Routing #',
     bankAccLabel: 'Account No',
-    instantPayLabel: 'Zelle / Venmo',
-    cashLabel: 'Cash, Check or Card on Site',
+    instantPayLabel: 'Zelle / Venmo / Cash App',
+    cashLabel: 'Check, Cash or Card on Site',
     fyStartMonth: 1,
     fyColumnLabel: 'Tax Year',
     quarterColumnLabel: 'Quarter',
@@ -388,7 +388,7 @@ const COUNTRY_RULES = {
     consumerLaw: 'applicable US state and federal consumer protection laws',
     taxDisclaimer: 'Always check client details, state license/EIN numbers, dollar amounts, and local state/county sales tax rates before issuing an invoice. The <strong>Receipt &amp; Tax Summary (CSV)</strong> is an organisational aid only and does <strong>not</strong> constitute tax, IRS filing, or CPA advice — confirm all figures with your licensed CPA or tax advisor.',
     planTagline: 'Everything a solo US contractor needs. Zero per-job fees. Cancel in 1 click.',
-    planTaxFeature: 'Fair-use AI limits included · US Sales Tax · EIN · ACH · Zelle',
+    planTaxFeature: 'Fair-use AI limits included · US Sales Tax · EIN · Zelle / Venmo',
   },
 };
 
@@ -425,8 +425,8 @@ function buildPlanForCountry(code) {
     stripePriceEnv: rule.stripePriceEnv,
     features: [
       code === 'US'
-        ? 'Voice-to-Invoice + QuickBooks, Xero & Gmail Review-First Sends'
-        : 'Voice-to-Invoice + Xero Drafts, QuickBooks & Gmail Review-First Sends',
+        ? 'Voice-to-Invoice + QuickBooks Online & Gmail Review-First Sends'
+        : 'Voice-to-Invoice + Xero Drafts & Gmail Review-First Sends',
       'Branded Customer Photo Links (yourbiz/request/...)',
       'SMS-First Quotes (Full · Fast · 48-Hr Follow-Up)',
       `Glovebox Receipt & ${rule.taxName} Summary (Accountant CSV)`,
@@ -512,8 +512,12 @@ function renderLegalPageHtml(kind = 'privacy', countryCode = 'AU') {
       <p>AuraTradie is committed to protecting the privacy of ${escapeHtml(rule.name)} trade businesses and their customers in line with ${rule.privacyLaw}.</p>
       <h2>1. Information We Collect</h2>
       <p>We collect account details (country, business name, email, trade, ${escapeHtml(rule.bizIdLabel)} / payment details you enter), job photos, voice transcripts you initiate, quotes, invoices, and receipts you save inside AuraTradie.</p>
-      <h2>2. Gmail, Xero &amp; QuickBooks Online OAuth Access</h2>
-      <p>When you connect <strong>Xero</strong> or <strong>QuickBooks Online</strong>, AuraTradie only sends draft/unsent invoices and reads organisation/contact/item details you authorise. When you connect <strong>Gmail</strong>, AuraTradie only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail, Xero, or QuickBooks data with third-party advertisers.</p>
+      <h2>2. ${rule.code === 'US' ? 'Gmail &amp; QuickBooks Online OAuth Access' : 'Gmail &amp; Xero OAuth Access'}</h2>
+      <p>${
+        rule.code === 'US'
+          ? 'When you connect <strong>QuickBooks Online</strong>, AuraTradie only sends unsent invoices and reads company/customer/item details you authorise. When you connect <strong>Gmail</strong>, AuraTradie only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail or QuickBooks data with third-party advertisers.'
+          : 'When you connect <strong>Xero</strong>, AuraTradie only sends draft invoices and reads organisation/contact details you authorise. When you connect <strong>Gmail</strong>, AuraTradie only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail or Xero data with third-party advertisers.'
+      }</p>
       <h2>3. Payments (Stripe)</h2>
       <p>Subscription payments are processed directly by <strong>Stripe</strong> in ${escapeHtml(rule.currency)}. AuraTradie never stores your full card number or CVV on our servers.</p>
       <h2>4. Data Storage &amp; Deletion</h2>
@@ -527,7 +531,11 @@ function renderLegalPageHtml(kind = 'privacy', countryCode = 'AU') {
       <h2>2. Fair Use</h2>
       <p>AI invoice, quote, receipt scanning, and assistant features are included under generous monthly fair-use limits designed for solo ${escapeHtml(rule.name)} trade operators.</p>
       <h2>3. Draft Invoices &amp; Tax Summary Disclaimer (${escapeHtml(rule.code)})</h2>
-      <p>Xero pushes are always created as <strong>Draft Invoices</strong>, QuickBooks Online invoices are created unsent (<code>EmailStatus: NotSet</code>), and Gmail emails require your review before sending. ${rule.taxDisclaimer}</p>
+      <p>${
+        rule.code === 'US'
+          ? 'QuickBooks Online invoices are created unsent (<code>EmailStatus: NotSet</code>) for your review, and Gmail emails require your review before sending.'
+          : 'Xero pushes are always created as <strong>Draft Invoices</strong>, and Gmail emails require your review before sending.'
+      } ${rule.taxDisclaimer}</p>
       <h2>4. Contact</h2>
       <p>${contactLine}</p>`;
   return `<!DOCTYPE html>
@@ -1705,11 +1713,17 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   textRight(money(total), totX + totW - 12, y - 64, 12.5, true, [0.06, 0.09, 0.16]);
   y -= totH + 18;
 
-  // Payment Details Box (strictly matching tradie's selected payment option)
+  // Payment Details Box (strictly matching tradie's country & selected payment option)
   const pay = inv.payment || {};
-  const pm = pay.method || 'both';
+  const pm = pay.method || (rule.code === 'US' ? 'payid' : 'both');
   const payLines = [];
-  if (pm === 'cash') {
+  if (rule.code === 'US') {
+    if (pm === 'cash') {
+      payLines.push(`Payment Method: ${rule.cashLabel}`);
+    } else if (pay.payId) {
+      payLines.push(`${rule.instantPayLabel}: ${pay.payId}`);
+    }
+  } else if (pm === 'cash') {
     payLines.push(`Payment Method: ${rule.cashLabel}`);
   } else {
     if (pm === 'bank' || pm === 'both') {
@@ -5872,9 +5886,10 @@ Return ONLY valid JSON:
         return sendJson(res, 400, { ok: false, error: 'No audio recording received.' });
       }
       const prevTail = String(body.contextTail || '').trim().slice(-140);
-      const promptText = `You are an ultra-fast live Australian trade speech-to-text engine.
+      const isUS = getActiveCountry() === 'US';
+      const promptText = `You are an ultra-fast live ${isUS ? 'US contractor' : 'Australian trade'} speech-to-text engine.
 Transcribe ONLY clear spoken human speech from this short audio clip into clean English.
-- Format Australian trade terms naturally (mm, m, $, BSB, PayID, ABN, Reece, Bunnings, Clipsal, Colorbond, suburb names).
+- Format ${isUS ? 'US trade terms naturally (inches, ft, $, EIN, Zelle, Venmo, Home Depot, Lowe\'s, Ferguson, ZIP codes).' : 'Australian trade terms naturally (mm, m, $, BSB, PayID, ABN, Reece, Bunnings, Clipsal, Colorbond, suburb names).'}
 - ${prevTail ? `The previous spoken words ended with: "${prevTail}". Do NOT repeat those previous words — output ONLY the NEW words spoken in this clip.` : 'Output ONLY the exact words spoken.'}
 - If the audio is silent, breathing, clicks, or background noise with no clear spoken words, return {"text":""}.
 Return ONLY valid JSON: {"text":""}`;
@@ -6095,18 +6110,31 @@ Return ONLY valid JSON:
             unitPrice: Math.max(0, parseMoney(li.unitPrice)),
           }));
           if (!items.length) items.push({ description: args.jobTitle || 'Trade Services Completed', qty: 1, unitPrice: callout });
+          const invCountry = getActiveCountry(profile);
+          const invRule = getCountryRule(invCountry);
+          const isUS = invCountry === 'US';
           const subtotal = Number(items.reduce((s, li) => s + li.qty * li.unitPrice, 0).toFixed(2));
-          const taxRate = Math.max(0, Number(args.taxRate ?? 10) || 0);
+          const taxRate = Math.max(0, Number(args.taxRate ?? invRule.defaultTaxRate) || 0);
           const taxAmount = Number(((subtotal * taxRate) / 100).toFixed(2));
           const total = Number((subtotal + taxAmount).toFixed(2));
-          const payObj = {
-            method: args.paymentMethod || profile.paymentMethod || 'both',
-            accountName: profile.bankAccountName || profile.businessName || '',
-            bsb: profile.bankBsb || '',
-            accountNumber: profile.bankAccountNumber || '',
-            payId: profile.payId || '',
-          };
+          const rawMethod = args.paymentMethod || profile.paymentMethod || (isUS ? 'payid' : 'both');
+          const payObj = isUS
+            ? {
+                method: rawMethod === 'cash' ? 'cash' : 'payid',
+                accountName: '',
+                bsb: '',
+                accountNumber: '',
+                payId: profile.payId || '',
+              }
+            : {
+                method: rawMethod,
+                accountName: profile.bankAccountName || profile.businessName || '',
+                bsb: profile.bankBsb || '',
+                accountNumber: profile.bankAccountNumber || '',
+                payId: profile.payId || '',
+              };
           const invoice = {
+            country: invCountry,
             invoiceNumber: invNo,
             jobTitle: args.jobTitle || 'Trade Services Invoice',
             workDescription: args.workDescription || '',

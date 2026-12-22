@@ -41,58 +41,78 @@ export function initSaasPlatform(ctx) {
   // =========================================================================
   // 0. PUBLIC LANDING PAGE (Interactive Demo Tabs, ROI Calculator & CTAs)
   // =========================================================================
-  const LP_DEMOS = {
-    voice: {
-      input: '<strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour plus a $110 kitchen mixer tap, then draft it in Xero."</strong>',
-      steps: [
-        ['Drafted Tax Invoice PDF ($396.00 inc GST · PayID &amp; BSB)', 'Ready'],
-        ['Pushed Draft Invoice Straight to Xero', 'Draft'],
-        ['Review-First Gmail Preview With PDF Attached', 'You approve'],
-        ['Saved Inside Client Folder in Your Vault', 'Filed'],
-      ],
-    },
-    smsquote: {
-      input: '<strong>Box 1: "Replace gas line" &nbsp;·&nbsp; Box 2: "Installing 2 toilets" &nbsp;·&nbsp; Target: $1,450 ex GST</strong>',
-      steps: [
-        ['Built One Clean, Itemized Quote From Your Boxes', 'Editable'],
-        ['Generated 3 Ready-to-Paste SMS Quotes (Full · Fast · Follow-Up)', '1-tap copy'],
-        ['Convert Straight to Invoice With 10% AU GST', 'Zero retyping'],
-        ['Branded A4 Quote PDF With Signature Line', 'Ready'],
-      ],
-    },
-    bas: {
-      input: '<strong>Snapped faded Bunnings receipt + BP fuel docket right off the ute dashboard.</strong>',
-      steps: [
-        ['Extracted Supplier, ABN, Date, Total &amp; GST', 'Review first'],
-        ['Saved Receipt Photo Permanently in Your Vault', 'Never fades'],
-        ['Quarterly FY Totals (Q1–Q4 Purchases &amp; GST)', 'Real-time'],
-        ['1-Click Export Accountant-Ready Summary CSV', 'Tax time done'],
-      ],
-    },
-    link: {
-      input: '<strong>Sent to homeowner via SMS:</strong> <code>auratradie.com/yourbiz/request/sarah-x9k2a1</code>',
-      steps: [
-        ['Customer Uploaded 4 Photos + Suburb Details', 'No 45-min drive'],
-        ['Private AI Review &amp; Ballpark Range for Your Eyes First', 'You approve'],
-        ['1-Click Convert to Quote or Calendar Booking', 'Instant'],
-        ['Photos &amp; Link Stay Saved Permanently in Vault', 'Saved'],
-      ],
-    },
-  };
+  function getLpDemos(country) {
+    const isUS = normalizeCountry(country) === 'US';
+    return {
+      voice: isUS
+        ? {
+            input: '<strong>"Invoice Sarah at 412 Oak Ridge Rd Austin for 2 hours labor plus a $110 kitchen faucet, then push it to QuickBooks."</strong>',
+            steps: [
+              ['Drafted Invoice PDF ($360.00 USD · Zelle &amp; Card)', 'Ready'],
+              ['Pushed Unsent Invoice Straight to QuickBooks Online', 'For review'],
+              ['Review-First Gmail Preview With PDF Attached', 'You approve'],
+              ['Saved Inside Client Folder in Your Vault', 'Filed'],
+            ],
+          }
+        : {
+            input: '<strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour plus a $110 kitchen mixer tap, then draft it in Xero."</strong>',
+            steps: [
+              ['Drafted Tax Invoice PDF ($396.00 inc GST · PayID &amp; BSB)', 'Ready'],
+              ['Pushed Draft Invoice Straight to Xero', 'Draft'],
+              ['Review-First Gmail Preview With PDF Attached', 'You approve'],
+              ['Saved Inside Client Folder in Your Vault', 'Filed'],
+            ],
+          },
+      smsquote: {
+        input: '<strong>Box 1: "Replace gas line" &nbsp;·&nbsp; Box 2: "Installing 2 toilets" &nbsp;·&nbsp; Target: $1,450 ex ' + (isUS ? 'tax' : 'GST') + '</strong>',
+        steps: [
+          ['Built One Clean, Itemized Quote From Your Boxes', 'Editable'],
+          ['Generated 3 Ready-to-Paste SMS Quotes (Full · Fast · Follow-Up)', '1-tap copy'],
+          [isUS ? 'Convert Straight to Invoice With USD Sales Tax' : 'Convert Straight to Invoice With 10% AU GST', 'Zero retyping'],
+          ['Branded Quote PDF With Signature Line', 'Ready'],
+        ],
+      },
+      bas: {
+        input: isUS
+          ? '<strong>Snapped faded Home Depot receipt + gas station docket right off the truck dashboard.</strong>'
+          : '<strong>Snapped faded Bunnings receipt + BP fuel docket right off the ute dashboard.</strong>',
+        steps: [
+          [isUS ? 'Extracted Vendor, Date, Total &amp; Sales Tax' : 'Extracted Supplier, ABN, Date, Total &amp; GST', 'Review first'],
+          ['Saved Receipt Photo Permanently in Your Vault', 'Never fades'],
+          [isUS ? 'Quarterly Tax Year Totals (Q1–Q4 Purchases &amp; Tax)' : 'Quarterly FY Totals (Q1–Q4 Purchases &amp; GST)', 'Real-time'],
+          ['1-Click Export Accountant-Ready Summary CSV', 'Tax time done'],
+        ],
+      },
+      link: {
+        input: '<strong>Sent to homeowner via SMS:</strong> <code>auratradie.com/yourbiz/request/sarah-x9k2a1</code>',
+        steps: [
+          [isUS ? 'Customer Uploaded 4 Photos + ZIP / Address Details' : 'Customer Uploaded 4 Photos + Suburb Details', 'No 45-min drive'],
+          ['Private AI Review &amp; Ballpark Range for Your Eyes First', 'You approve'],
+          ['1-Click Convert to Quote or Calendar Booking', 'Instant'],
+          ['Photos &amp; Link Stay Saved Permanently in Vault', 'Saved'],
+        ],
+      },
+    };
+  }
+
+  let activeDemoKey = 'voice';
+  function renderLpDemo(key = activeDemoKey) {
+    activeDemoKey = key;
+    const d = getLpDemos(lpCountry)[key];
+    if (!d) return;
+    document.querySelectorAll('#lp-demo-tabs .lp-demo-tab').forEach((b) => {
+      b.classList.toggle('active', b.dataset.demo === key);
+    });
+    if ($('lp-demo-input')) $('lp-demo-input').innerHTML = d.input;
+    if ($('lp-demo-results')) {
+      $('lp-demo-results').innerHTML = d.steps
+        .map(([label, tag]) => `<div class="lp-demo-step"><strong>${label}</strong><span>${tag}</span></div>`)
+        .join('');
+    }
+  }
 
   document.querySelectorAll('#lp-demo-tabs .lp-demo-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const key = btn.dataset.demo;
-      const d = LP_DEMOS[key];
-      if (!d) return;
-      document.querySelectorAll('#lp-demo-tabs .lp-demo-tab').forEach((b) => b.classList.toggle('active', b === btn));
-      if ($('lp-demo-input')) $('lp-demo-input').innerHTML = d.input;
-      if ($('lp-demo-results')) {
-        $('lp-demo-results').innerHTML = d.steps
-          .map(([label, tag]) => `<div class="lp-demo-step"><strong>${label}</strong><span>${tag}</span></div>`)
-          .join('');
-      }
-    });
+    btn.addEventListener('click', () => renderLpDemo(btn.dataset.demo));
   });
 
   let lpCountry = (() => {
@@ -114,20 +134,75 @@ export function initSaasPlatform(ctx) {
     setTxt('lp-eyebrow-region', `Built for Solo ${rule.name} ${rule.tradiePlural}`);
     const h1 = $('lp-hero-h1');
     if (h1) h1.innerHTML = `Speak a Job From Your ${rule.vehicleWord.charAt(0).toUpperCase() + rule.vehicleWord.slice(1)}. Send the <span>Invoice in 15 Seconds</span>.`;
+    const isUS = rule.code === 'US';
     const sub = $('lp-hero-sub');
     if (sub) {
-      sub.textContent = rule.code === 'AU'
-        ? 'Built for solo plumbers, sparkies, chippies, and HVAC operators. Talk into your phone to build branded PDF invoices, SMS quotes, Xero drafts, and receipt summaries—no night-time typing.'
-        : `Built for solo plumbers, electricians, HVAC techs, and carpenters in ${rule.name}. Talk into your phone to build branded PDF invoices, SMS quotes, QuickBooks & Xero drafts, and ${rule.taxName} receipt summaries—no night-time typing.`;
+      sub.textContent = isUS
+        ? 'Built for solo plumbers, electricians, HVAC techs, and carpenters in United States. Talk into your phone to build branded PDF invoices, SMS quotes, QuickBooks Online drafts, and Sales Tax receipt summaries—no night-time typing.'
+        : 'Built for solo plumbers, sparkies, chippies, and HVAC operators. Talk into your phone to build branded PDF invoices, SMS quotes, Xero drafts, and receipt summaries—no night-time typing.';
     }
-    setTxt('lp-trust-acct', rule.code === 'US' ? 'QuickBooks, Xero & Gmail Review' : 'Xero Drafts & Gmail Review');
+    setTxt('lp-trust-acct', isUS ? 'QuickBooks Online & Gmail Review' : 'Xero Drafts & Gmail Review');
     setTxt('lp-trust-tax', rule.taxLabelShort);
+    setTxt(
+      'lp-ute-step2-desc',
+      isUS
+        ? 'Check ZIP, dollar lines, and Sales Tax total in large tap-to-edit boxes—fix any road-noise typo in 1 tap.'
+        : 'Check suburb, dollar lines, and 10% GST total in large tap-to-edit boxes—fix any road-noise typo in 1 tap.',
+    );
+    setTxt('lp-ute-step3-title', isUS ? '3. Download Branded Invoice PDF' : '3. Download Branded A4 Tax Invoice');
+    setTxt(
+      'lp-ute-step3-desc',
+      isUS
+        ? 'Generates a clean PDF with your State License/EIN, Zelle/Venmo, and Sales Tax ready to send to the homeowner.'
+        : 'Generates a clean PDF with your ABN, BSB, PayID, and 10% AU GST ready to send to the homeowner.',
+    );
+    setTxt('lp-ute-step4-title', isUS ? '4. Push to QuickBooks & Send Preview' : '4. Push Draft to Xero & Send Preview');
+    setTxt(
+      'lp-ute-step4-desc',
+      isUS
+        ? 'QuickBooks invoices always land unsent for review and Gmail opens a review-first preview—you stay 100% in control.'
+        : 'Xero always lands as a Draft and Gmail opens a review-first preview—you stay 100% in control.',
+    );
+    setTxt('lp-feat1-title', isUS ? 'Voice-to-Invoice + QuickBooks Online' : 'Voice-to-Invoice + Xero Drafts');
+    if ($('lp-feat1-desc')) {
+      $('lp-feat1-desc').innerHTML = isUS
+        ? 'Speak the job once from your truck. AuraTradie drafts the itemized PDF invoice with USD Sales Tax, Zelle/Venmo &amp; Check/Card, pushes an <strong>unsent</strong> invoice straight to QuickBooks Online, and opens a review-first Gmail preview before anything sends.'
+        : 'Speak the job once from your ute. AuraTradie drafts the itemized A4 PDF invoice with 10% AU GST, BSB &amp; PayID, pushes a <strong>Draft</strong> straight to Xero, and opens a review-first Gmail preview before anything sends.';
+    }
+    if ($('lp-price-acct-li')) {
+      $('lp-price-acct-li').innerHTML = isUS
+        ? '<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> QuickBooks Online &amp; Review-First Gmail Sends'
+        : '<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Xero Drafts &amp; Review-First Gmail Sends';
+    }
+    setTxt(
+      'lp-faq-acct-q',
+      isUS
+        ? 'Will AuraTradie accidentally email clients or change my QuickBooks books?'
+        : 'Will AuraTradie accidentally email clients or change my Xero books?',
+    );
+    if ($('lp-faq-acct-a')) {
+      $('lp-faq-acct-a').innerHTML = isUS
+        ? 'Never. QuickBooks pushes always land <strong>unsent</strong> for your review and Gmail always opens a review-first preview—nothing goes to a customer or bookkeeper until you check the numbers and approve it.'
+        : 'Never. Xero pushes always land as <strong>Draft Invoices</strong> and Gmail always opens a review-first preview—nothing goes to a customer or bookkeeper until you check the numbers and approve it.';
+    }
+    setTxt(
+      'pw-step1-sub',
+      isUS
+        ? 'Voice-to-Invoice, QuickBooks Online, Customer Photo Links, SMS Quotes & Receipt Summary CSV. Card required on Step 2 ($0 due today) — cancel in 1 click anytime.'
+        : 'Voice-to-Invoice, Xero Drafts, Customer Photo Links, SMS Quotes & Receipt Summary CSV. Card required on Step 2 ($0 due today) — cancel in 1 click anytime.',
+    );
+    renderLpDemo(activeDemoKey);
+    window.__applyLandingCountryToApp?.(lpCountry);
     setTxt('lp-inv-biz-meta', rule.sampleBizMeta);
     setTxt('lp-inv-doc-type', rule.invoiceDocTitle);
     const addrEl = $('lp-inv-addr');
     if (addrEl) addrEl.innerHTML = `<strong style="color:#64748b; font-size:10px; text-transform:uppercase; display:block">Bill To</strong>Sarah Mitchell<br/>${escapeHtml(rule.sampleAddress)}`;
     const payEl = $('lp-inv-paybox');
-    if (payEl) payEl.innerHTML = `<strong>Pay via Bank Transfer or ${escapeHtml(rule.instantPayLabel)}</strong>${escapeHtml(rule.samplePayLine1)}<br/>${escapeHtml(rule.samplePayLine2)}`;
+    if (payEl) {
+      payEl.innerHTML = isUS
+        ? `<strong>Pay via Zelle / Venmo or Check / Card</strong>${escapeHtml(rule.samplePayLine1)}<br/>${escapeHtml(rule.samplePayLine2)}`
+        : `<strong>Pay via Bank Transfer or ${escapeHtml(rule.instantPayLabel)}</strong>${escapeHtml(rule.samplePayLine1)}<br/>${escapeHtml(rule.samplePayLine2)}`;
+    }
     const subAmt = 360;
     const taxAmt = subAmt * (rule.defaultTaxRate / 100);
     const totAmt = subAmt + taxAmt;
@@ -744,8 +819,11 @@ export function initSaasPlatform(ctx) {
 
     // 60-Second Setup Progress Checklist
     const setupCard = $('home-setup-card');
+    const setupIsUS = normalizeCountry(profile.country || currentUser?.country || 'AU') === 'US';
     const hasBiz = Boolean(profile.businessName?.trim());
-    const hasPay = Boolean((profile.bankBsb && profile.bankAccountNumber) || profile.payId);
+    const hasPay = setupIsUS
+      ? Boolean(profile.payId || profile.paymentMethod === 'cash')
+      : Boolean((profile.bankBsb && profile.bankAccountNumber) || profile.payId);
 
     try {
       const res = await fetch('/api/dashboard/today');
@@ -767,7 +845,8 @@ export function initSaasPlatform(ctx) {
       }
 
       if (setupCard) {
-        const hasIntegrations = Boolean(data.integrations?.gmailConnected || data.integrations?.xeroConnected || data.integrations?.qboConnected);
+        const isUS = normalizeCountry(profile.country || currentUser?.country || 'AU') === 'US';
+        const hasIntegrations = Boolean(data.integrations?.gmailConnected || (isUS ? data.integrations?.qboConnected : data.integrations?.xeroConnected));
         const stepsDone = [hasBiz, hasPay, Boolean(currentUser), hasIntegrations].filter(Boolean).length;
         if (stepsDone >= 4) {
           setupCard.style.display = 'none';
@@ -781,7 +860,7 @@ export function initSaasPlatform(ctx) {
                 <small>${hasBiz ? escapeHtml(profile.businessName) : '30 seconds →'}</small>
               </div>
               <div class="setup-check ${hasPay ? 'done' : ''}" data-setup-act="onboard">
-                <span>${hasPay ? '✅' : '2️⃣'} Set Invoice Bank BSB / Account or PayID</span>
+                <span>${hasPay ? '✅' : '2️⃣'} ${isUS ? 'Set Zelle / Venmo or Check / Card Payment Option' : 'Set Invoice Bank BSB / Account or PayID'}</span>
                 <small>${hasPay ? 'Ready for instant PDFs' : 'Get paid faster →'}</small>
               </div>
               <div class="setup-check ${currentUser ? 'done' : ''}" data-setup-act="auth">
@@ -789,7 +868,7 @@ export function initSaasPlatform(ctx) {
                 <small>${currentUser ? escapeHtml(currentUser.email) : '7-day trial ($0 today) →'}</small>
               </div>
               <div class="setup-check ${hasIntegrations ? 'done' : ''}" data-setup-act="settings">
-                <span>${hasIntegrations ? '✅' : '4️⃣'} Connect Xero / QuickBooks &amp; Gmail (Optional)</span>
+                <span>${hasIntegrations ? '✅' : '4️⃣'} ${isUS ? 'Connect QuickBooks &amp; Gmail (Optional)' : 'Connect Xero &amp; Gmail (Optional)'}</span>
                 <small>${hasIntegrations ? 'Connected' : '1-click sync →'}</small>
               </div>
             `;

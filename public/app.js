@@ -36,7 +36,11 @@ function replaceProfileForAccount(userId, serverProfile = null) {
     localStorage.removeItem(STORAGE_KEYS.PROFILE); // wipe legacy global key on every switch/signout
   } catch { /* ignore */ }
   if (!activeProfileUserId) {
-    state.profile = { ...DEFAULT_PROFILE };
+    let lpSaved = 'AU';
+    try {
+      lpSaved = normalizeCountry(localStorage.getItem('auratradie_lp_country') || detectBrowserCountry());
+    } catch { lpSaved = 'AU'; }
+    state.profile = { ...DEFAULT_PROFILE, country: lpSaved };
     state.logoSourceForAi = '';
     state.currentJob = null;
   } else {
@@ -2141,6 +2145,7 @@ function renderRecycleBin() {
 
 function applyCountryUi(code) {
   const rule = getCountryRule(code);
+  const isUS = rule.code === 'US';
   const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   const setPh = (id, v) => { const el = $(id); if (el) el.placeholder = v; };
   if ($('set-country')) $('set-country').value = rule.code;
@@ -2150,26 +2155,42 @@ function applyCountryUi(code) {
   setPh('set-bank-bsb', rule.bankCodePlaceholder);
   setTxt('lbl-set-bankacc', rule.bankAccLabel);
   setPh('set-bank-acc-num', rule.bankAccPlaceholder);
-  setTxt('lbl-set-instantpay', rule.instantPayLabel);
+  if ($('set-bank-acc-name-group')) $('set-bank-acc-name-group').style.display = isUS ? 'none' : '';
+  if ($('set-bank-bsb-group')) $('set-bank-bsb-group').style.display = isUS ? 'none' : '';
+  if ($('set-bank-acc-num-group')) $('set-bank-acc-num-group').style.display = isUS ? 'none' : '';
+  setTxt('lbl-set-instantpay', isUS ? 'Zelle / Venmo / Cash App (Phone, Email or @handle)' : 'PayID (Phone / Email / ABN)');
   setPh('set-payid', rule.instantPayPlaceholder);
   setTxt('lbl-set-hourly', `Hourly Rate (${rule.symbol}/hr ${rule.currency})`);
   const pmSel = $('set-payment-method');
   if (pmSel && pmSel.options.length >= 4) {
+    pmSel.options[0].hidden = isUS;
+    pmSel.options[0].disabled = isUS;
+    pmSel.options[1].hidden = isUS;
+    pmSel.options[1].disabled = isUS;
     pmSel.options[0].text = `🏦⚡ Both (${rule.payBothLabel})`;
     pmSel.options[1].text = `🏦 Bank Transfer Only (${rule.payBankLabel})`;
     pmSel.options[2].text = `⚡ ${rule.payInstantLabel}`;
     pmSel.options[3].text = `💵 ${rule.cashLabel}`;
+    if (isUS && (pmSel.value === 'both' || pmSel.value === 'bank')) {
+      pmSel.value = 'payid';
+      state.profile.paymentMethod = 'payid';
+    }
   }
   setTxt('lbl-inv-tax', `${rule.taxName} (%)`);
   setTxt('lbl-inv-bsb', rule.bankCodeLabel);
   setPh('inv-bsb', rule.bankCodePlaceholder);
   setTxt('lbl-inv-acc', rule.bankAccLabel);
   setPh('inv-acc-num', rule.bankAccPlaceholder);
-  setTxt('lbl-inv-payid', rule.instantPayLabel);
+  setTxt('lbl-inv-payid', isUS ? 'Zelle / Venmo / Cash App (Phone, Email or @handle)' : 'PayID (Phone, Email, or ABN)');
   setPh('inv-payid', rule.instantPayPlaceholder);
   setTxt('lbl-inv-pm-both', rule.payBothLabel);
   setTxt('lbl-inv-pm-bank', rule.payBankLabel);
   setTxt('lbl-inv-pm-instant', rule.payInstantLabel);
+  setTxt('lbl-inv-pm-cash', isUS ? 'Check / Cash / Card' : 'Cash / Card');
+  if ($('inv-pm-pill-both')) $('inv-pm-pill-both').style.display = isUS ? 'none' : '';
+  if ($('inv-pm-pill-bank')) $('inv-pm-pill-bank').style.display = isUS ? 'none' : '';
+  if ($('inv-pay-method-pills')) $('inv-pay-method-pills').style.gridTemplateColumns = isUS ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))';
+  if (isUS && $('inv-bank-fields')) $('inv-bank-fields').style.display = 'none';
   setTxt('lbl-exp-kpi-total', `Total Purchases (inc ${rule.taxName})`);
   setTxt('lbl-exp-kpi-gst', `Estimated ${rule.taxName} Included`);
   setTxt('lbl-exp-kpi-exgst', `Ex-${rule.taxName} Deductions`);
@@ -2180,9 +2201,41 @@ function applyCountryUi(code) {
   setTxt('ob-lbl-bizid', `2. ${rule.bizIdLabel} or ${rule.instantPayLabel} (for Invoices)`);
   setPh('ob-abn-payid', rule.bizIdPlaceholder);
   setTxt('ob-lbl-hourly', `3. Hourly Rate (${rule.symbol} ${rule.currency})`);
+  setTxt('ob-footer-note', isUS ? 'You can add Zelle/Venmo, logo, QuickBooks & Gmail anytime later in Settings.' : 'You can add BSB, logo, Xero & Gmail anytime later in Settings.');
+  setTxt('conn-card-title', isUS ? '🔗 Connect QuickBooks & Gmail' : '🔗 Connect Xero & Gmail');
+  setTxt(
+    'conn-card-desc',
+    isUS
+      ? 'Send Invoices (with PDF attached), Job Reports, Quotes & Reminders directly from your Gmail, and 1-click push Invoices straight into QuickBooks Online.'
+      : 'Send Invoices (with PDF attached), Job Reports, Quotes & Reminders directly from your Gmail, and 1-click push Draft Invoices straight into Xero.',
+  );
+  if ($('conn-card-xero')) $('conn-card-xero').style.display = isUS ? 'none' : 'grid';
+  if ($('conn-card-qbo')) $('conn-card-qbo').style.display = isUS ? 'grid' : 'none';
+  if ($('oauth-creds-intro')) {
+    $('oauth-creds-intro').innerHTML = isUS
+      ? 'Paste your <strong>Google Cloud</strong> &amp; <strong>Intuit QuickBooks</strong> OAuth Client ID &amp; Secret once. Set these exact Redirect URIs in your app settings:'
+      : 'Paste your free <strong>Google Cloud</strong> &amp; <strong>Xero Developer</strong> OAuth Client ID &amp; Secret once. Set these exact Redirect URIs in your app settings:';
+  }
+  if ($('oauth-xero-redir-row')) $('oauth-xero-redir-row').style.display = isUS ? 'none' : '';
+  if ($('oauth-x-id-group')) $('oauth-x-id-group').style.display = isUS ? 'none' : '';
+  if ($('oauth-x-sec-group')) $('oauth-x-sec-group').style.display = isUS ? 'none' : '';
+  if ($('oauth-qbo-redir-row')) $('oauth-qbo-redir-row').style.display = isUS ? '' : 'none';
+  if ($('oauth-q-id-group')) $('oauth-q-id-group').style.display = isUS ? '' : 'none';
+  if ($('oauth-q-sec-group')) $('oauth-q-sec-group').style.display = isUS ? '' : 'none';
+  setTxt('home-tile-inv-sub', isUS ? 'PDF + QuickBooks + Gmail' : 'PDF + Xero + Gmail');
+  if ($('inv-push-xero')) $('inv-push-xero').style.display = isUS ? 'none' : '';
+  if ($('inv-push-qbo')) $('inv-push-qbo').style.display = isUS ? '' : 'none';
   window.__expensesTracker?.refreshCountryUi?.();
   window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
 }
+
+window.__applyLandingCountryToApp = (code) => {
+  if (!activeProfileUserId) {
+    state.profile.country = normalizeCountry(code);
+    hydrateSettingsForm();
+    applyCountryUi(state.profile.country);
+  }
+};
 
 function hydrateSettingsForm() {
   const p = state.profile;
@@ -2562,19 +2615,23 @@ async function init() {
   });
 
   $('btn-save-settings').addEventListener('click', () => {
+    const chosenCountry = normalizeCountry($('set-country')?.value || state.profile.country || 'AU');
+    const isUS = chosenCountry === 'US';
+    const rawPm = $('set-payment-method')?.value || (isUS ? 'payid' : 'both');
+    const safePm = isUS && (rawPm === 'both' || rawPm === 'bank') ? 'payid' : rawPm;
     state.profile = {
       ...state.profile,
-      country: normalizeCountry($('set-country')?.value || state.profile.country || 'AU'),
+      country: chosenCountry,
       businessName: $('set-biz-name').value.trim(),
       tradeType: $('set-trade').value,
       techName: $('set-tech-name').value.trim(),
       phone: $('set-phone').value.trim(),
       email: $('set-email').value.trim(),
       license: $('set-license').value.trim(),
-      paymentMethod: $('set-payment-method')?.value || 'both',
-      bankAccountName: $('set-bank-acc-name')?.value.trim() || '',
-      bankBsb: $('set-bank-bsb')?.value.trim() || '',
-      bankAccountNumber: $('set-bank-acc-num')?.value.trim() || '',
+      paymentMethod: safePm,
+      bankAccountName: isUS ? '' : ($('set-bank-acc-name')?.value.trim() || ''),
+      bankBsb: isUS ? '' : ($('set-bank-bsb')?.value.trim() || ''),
+      bankAccountNumber: isUS ? '' : ($('set-bank-acc-num')?.value.trim() || ''),
       payId: $('set-payid')?.value.trim() || '',
       googleReviewUrl: $('set-review-url').value.trim(),
       materialMarkupPct: Number($('set-markup').value || 35),
@@ -2690,7 +2747,8 @@ async function init() {
     });
     if (res.ok) {
       await refreshConnectionStatus();
-      showToast('🔑 OAuth credentials saved! Click Connect Gmail, Xero, or QuickBooks now.');
+      const targetAcct = normalizeCountry(state.profile.country) === 'US' ? 'Connect QuickBooks' : 'Connect Xero';
+      showToast(`🔑 OAuth credentials saved! Click Connect Gmail or ${targetAcct} now.`);
     }
   });
   $('btn-disconnect-gmail')?.addEventListener('click', async () => {
@@ -2710,6 +2768,7 @@ async function init() {
   });
 
   hydrateSettingsForm();
+  applyCountryUi(state.profile.country);
   await refreshConnectionStatus();
   const urlParams = new URLSearchParams(location.search);
   const justConnected = urlParams.get('connected');

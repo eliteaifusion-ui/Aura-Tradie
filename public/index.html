@@ -41,8 +41,8 @@
         </nav>
         <div class="lp-nav-ctas">
           <div class="lp-country-sw" id="lp-country-switcher" role="group" aria-label="Select country">
-            <button type="button" data-lpc="AU" class="active">AU</button>
-            <button type="button" data-lpc="US">US</button>
+            <button type="button" data-lpc="AU" class="active">Australia</button>
+            <button type="button" data-lpc="US">USA</button>
           </div>
           <button class="btn btn-secondary btn-sm" type="button" data-lp-action="login">Sign In</button>
           <button class="btn btn-primary btn-sm" type="button" data-lp-action="signup">7-Day Free Trial</button>
@@ -113,17 +113,17 @@
             <div class="lp-ute-step">
               <div class="ut-time">0:08 – 0:15</div>
               <strong>2. Review Big Thumb-Friendly Fields</strong>
-              <p>Check suburb, dollar lines, and 10% GST total in large tap-to-edit boxes—fix any road-noise typo in 1 tap.</p>
+              <p id="lp-ute-step2-desc">Check suburb, dollar lines, and 10% GST total in large tap-to-edit boxes—fix any road-noise typo in 1 tap.</p>
             </div>
             <div class="lp-ute-step">
               <div class="ut-time">0:15 – 0:23</div>
-              <strong>3. Download Branded A4 Tax Invoice</strong>
-              <p>Generates a clean PDF with your ABN, BSB, PayID, and 10% AU GST ready to send to the homeowner.</p>
+              <strong id="lp-ute-step3-title">3. Download Branded A4 Tax Invoice</strong>
+              <p id="lp-ute-step3-desc">Generates a clean PDF with your ABN, BSB, PayID, and 10% AU GST ready to send to the homeowner.</p>
             </div>
             <div class="lp-ute-step">
               <div class="ut-time">0:23 – 0:30</div>
-              <strong>4. Push Draft to Xero &amp; Send Preview</strong>
-              <p>Xero always lands as a Draft and Gmail opens a review-first preview—you stay 100% in control.</p>
+              <strong id="lp-ute-step4-title">4. Push Draft to Xero &amp; Send Preview</strong>
+              <p id="lp-ute-step4-desc">Xero always lands as a Draft and Gmail opens a review-first preview—you stay 100% in control.</p>
             </div>
           </div>
         </div>
@@ -214,8 +214,8 @@
         <div class="lp-core4-grid">
           <div class="lp-feat-card">
             <div class="lp-feat-ico"><svg class="lp-ico-lg" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></div>
-            <h3>Voice-to-Invoice + Xero Drafts</h3>
-            <p>Speak the job once from your ute. AuraTradie drafts the itemized A4 PDF invoice with 10% AU GST, BSB &amp; PayID, pushes a <strong>Draft</strong> straight to Xero, and opens a review-first Gmail preview before anything sends.</p>
+            <h3 id="lp-feat1-title">Voice-to-Invoice + Xero Drafts</h3>
+            <p id="lp-feat1-desc">Speak the job once from your ute. AuraTradie drafts the itemized A4 PDF invoice with 10% AU GST, BSB &amp; PayID, pushes a <strong>Draft</strong> straight to Xero, and opens a review-first Gmail preview before anything sends.</p>
           </div>
           <div class="lp-feat-card">
             <div class="lp-feat-ico"><svg class="lp-ico-lg" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></div>
@@ -398,7 +398,7 @@
             <div class="plan-tagline">7-day free trial ($0 today, card required). Cancel anytime in 1 click.</div>
             <ul class="plan-features" style="margin:14px 0 18px">
               <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Voice-to-Invoice + Branded A4 PDF</li>
-              <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Xero Drafts &amp; Review-First Gmail Sends</li>
+              <li id="lp-price-acct-li"><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Xero Drafts &amp; Review-First Gmail Sends</li>
               <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Branded Customer Photo Links</li>
               <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> SMS-First Quotes (Full · Fast · 48-Hr Nudge)</li>
               <li id="lp-price-tax-li"><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Glovebox Receipt &amp; GST Summary (Accountant CSV)</li>
@@ -426,8 +426,8 @@
             <p>No. You pay $0.00 today and get full access for 7 days. A credit card is required on Stripe upfront to prevent spam accounts — tap the 1-click <strong>Cancel Plan</strong> button inside AuraTradie before day 7 and you won't be charged a cent.</p>
           </details>
           <details class="lp-faq-item">
-            <summary>Will AuraTradie accidentally email clients or change my Xero books?</summary>
-            <p>Never. Xero pushes always land as <strong>Draft Invoices</strong> and Gmail always opens a review-first preview—nothing goes to a customer or bookkeeper until you check the numbers and approve it.</p>
+            <summary id="lp-faq-acct-q">Will AuraTradie accidentally email clients or change my Xero books?</summary>
+            <p id="lp-faq-acct-a">Never. Xero pushes always land as <strong>Draft Invoices</strong> and Gmail always opens a review-first preview—nothing goes to a customer or bookkeeper until you check the numbers and approve it.</p>
           </details>
           <details class="lp-faq-item">
             <summary>Does it give tax or BAS lodgement advice?</summary>
@@ -610,7 +610,7 @@
             <button class="launch-tile" type="button" data-tab="invoices">
               <span class="launch-ico">🧾</span>
               <strong>New Invoice</strong>
-              <small>PDF + Xero + Gmail</small>
+              <small id="home-tile-inv-sub">PDF + Xero + Gmail</small>
             </button>
             <button class="launch-tile" type="button" data-tab="calendar">
               <span class="launch-ico">📅</span>
@@ -1398,10 +1398,10 @@
                 <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border)">
                   <label style="display:block; font-size:11.5px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:7px">Choose Payment Option for This Invoice</label>
                   <div class="mode-pills" id="inv-pay-method-pills" style="grid-template-columns:repeat(4, minmax(0, 1fr)); margin-bottom:10px">
-                    <button class="mode-pill active" type="button" data-paymethod="both"><strong>🏦⚡ Both</strong><small id="lbl-inv-pm-both">BSB + PayID</small></button>
-                    <button class="mode-pill" type="button" data-paymethod="bank"><strong>🏦 Bank</strong><small id="lbl-inv-pm-bank">BSB &amp; Acc</small></button>
-                    <button class="mode-pill" type="button" data-paymethod="payid"><strong>⚡ Instant</strong><small id="lbl-inv-pm-instant">PayID Only</small></button>
-                    <button class="mode-pill" type="button" data-paymethod="cash"><strong>💵 On Site</strong><small>Cash / Card</small></button>
+                    <button class="mode-pill active" type="button" id="inv-pm-pill-both" data-paymethod="both"><strong>🏦⚡ Both</strong><small id="lbl-inv-pm-both">BSB + PayID</small></button>
+                    <button class="mode-pill" type="button" id="inv-pm-pill-bank" data-paymethod="bank"><strong>🏦 Bank</strong><small id="lbl-inv-pm-bank">BSB &amp; Acc</small></button>
+                    <button class="mode-pill" type="button" id="inv-pm-pill-payid" data-paymethod="payid"><strong>⚡ Instant</strong><small id="lbl-inv-pm-instant">PayID Only</small></button>
+                    <button class="mode-pill" type="button" id="inv-pm-pill-cash" data-paymethod="cash"><strong>💵 On Site</strong><small id="lbl-inv-pm-cash">Cash / Card</small></button>
                   </div>
 
                   <div id="inv-bank-fields" class="form-grid" style="margin-bottom:8px">
@@ -1834,7 +1834,7 @@
                 <label>Country (Tax, Currency &amp; Laws)</label>
                 <select id="set-country" class="field-select">
                   <option value="AU">Australia (AUD · GST 10% · ABN · BSB/PayID)</option>
-                  <option value="US">United States (USD · Sales Tax · EIN · ACH/Zelle)</option>
+                  <option value="US">United States (USD · Sales Tax · QuickBooks)</option>
                 </select>
               </div>
               <div class="form-group"><label id="lbl-set-bizid">License / ABN #</label><input type="text" id="set-license" class="field-input" /></div>
@@ -1847,9 +1847,9 @@
                   <option value="cash">💵 Cash / Card on Site</option>
                 </select>
               </div>
-              <div class="form-group"><label>Bank Account Name</label><input type="text" id="set-bank-acc-name" class="field-input" placeholder="e.g. Dave's Plumbing Pty Ltd" /></div>
-              <div class="form-group"><label id="lbl-set-bankcode">BSB</label><input type="text" id="set-bank-bsb" class="field-input" placeholder="e.g. 062-000" /></div>
-              <div class="form-group"><label id="lbl-set-bankacc">Account Number</label><input type="text" id="set-bank-acc-num" class="field-input" placeholder="e.g. 1234 5678" /></div>
+              <div class="form-group" id="set-bank-acc-name-group"><label>Bank Account Name</label><input type="text" id="set-bank-acc-name" class="field-input" placeholder="e.g. Dave's Plumbing Pty Ltd" /></div>
+              <div class="form-group" id="set-bank-bsb-group"><label id="lbl-set-bankcode">BSB</label><input type="text" id="set-bank-bsb" class="field-input" placeholder="e.g. 062-000" /></div>
+              <div class="form-group" id="set-bank-acc-num-group"><label id="lbl-set-bankacc">Account Number</label><input type="text" id="set-bank-acc-num" class="field-input" placeholder="e.g. 1234 5678" /></div>
               <div class="form-group"><label id="lbl-set-instantpay">PayID (Phone / Email / ABN)</label><input type="text" id="set-payid" class="field-input" placeholder="e.g. 0400 123 456" /></div>
               <div class="form-group"><label>Google Review Link</label><input type="url" id="set-review-url" class="field-input" /></div>
               <div class="form-group"><label>Material Markup %</label><input type="number" id="set-markup" class="field-input" min="0" max="300" /></div>
@@ -1895,14 +1895,14 @@
           <div class="card" style="margin-top:16px">
             <div class="card-header">
               <div>
-                <h2 class="card-title">🔗 Connect Accounting &amp; Gmail (Xero · QuickBooks · Gmail)</h2>
-                <p class="card-desc">Send Invoices (with PDF attached), Job Reports, Quotes &amp; Reminders directly from your Gmail, and 1-click push Invoices straight into Xero or QuickBooks Online.</p>
+                <h2 class="card-title" id="conn-card-title">🔗 Connect Xero &amp; Gmail</h2>
+                <p class="card-desc" id="conn-card-desc">Send Invoices (with PDF attached), Job Reports, Quotes &amp; Reminders directly from your Gmail, and 1-click push Draft Invoices straight into Xero.</p>
               </div>
               <button class="btn btn-secondary btn-sm" type="button" id="btn-toggle-oauth-creds">🔑 OAuth Keys Setup</button>
             </div>
 
             <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(260px, 1fr))">
-              <div class="kv-card" style="padding:14px 16px; display:grid; gap:10px">
+              <div class="kv-card" id="conn-card-gmail" style="padding:14px 16px; display:grid; gap:10px">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px">
                   <strong style="font-size:15px">📧 Gmail</strong>
                   <span class="receipt-pill" id="conn-gmail-pill">Not connected</span>
@@ -1914,7 +1914,7 @@
                 </div>
               </div>
 
-              <div class="kv-card" style="padding:14px 16px; display:grid; gap:10px">
+              <div class="kv-card" id="conn-card-xero" style="padding:14px 16px; display:grid; gap:10px">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px">
                   <strong style="font-size:15px">💚 Xero Accounting</strong>
                   <span class="receipt-pill" id="conn-xero-pill">Not connected</span>
@@ -1926,7 +1926,7 @@
                 </div>
               </div>
 
-              <div class="kv-card" style="padding:14px 16px; display:grid; gap:10px">
+              <div class="kv-card" id="conn-card-qbo" style="padding:14px 16px; display:none; gap:10px">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px">
                   <strong style="font-size:15px">🟢 QuickBooks Online</strong>
                   <span class="receipt-pill" id="conn-qbo-pill">Not connected</span>
@@ -1941,20 +1941,20 @@
 
             <div id="oauth-creds-panel" style="display:none; margin-top:14px; padding-top:14px; border-top:1px solid var(--border)">
               <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px">
-                Paste your <strong>Google Cloud</strong>, <strong>Xero Developer</strong> &amp; <strong>Intuit QuickBooks</strong> OAuth Client ID &amp; Secret once. Set these exact Redirect URIs in your app settings:
+                <span id="oauth-creds-intro">Paste your free <strong>Google Cloud</strong> &amp; <strong>Xero Developer</strong> OAuth Client ID &amp; Secret once. Set these exact Redirect URIs in your app settings:</span>
                 <div style="margin-top:6px; font-family:monospace; font-size:11.5px; color:#7dd3fc">
-                  Gmail Redirect URI: <span id="oauth-gmail-redir">https://www.auratradie.com/api/oauth/gmail/callback</span><br/>
-                  Xero Redirect URI: <span id="oauth-xero-redir">https://www.auratradie.com/api/oauth/xero/callback</span><br/>
-                  QuickBooks Redirect URI: <span id="oauth-qbo-redir">https://www.auratradie.com/api/oauth/qbo/callback</span>
+                  <div>Gmail Redirect URI: <span id="oauth-gmail-redir">https://www.auratradie.com/api/oauth/gmail/callback</span></div>
+                  <div id="oauth-xero-redir-row">Xero Redirect URI: <span id="oauth-xero-redir">https://www.auratradie.com/api/oauth/xero/callback</span></div>
+                  <div id="oauth-qbo-redir-row" style="display:none">QuickBooks Redirect URI: <span id="oauth-qbo-redir">https://www.auratradie.com/api/oauth/qbo/callback</span></div>
                 </div>
               </div>
               <div class="form-grid">
                 <div class="form-group"><label>Google Client ID</label><input id="oauth-g-id" class="field-input" placeholder="xxxx.apps.googleusercontent.com" /></div>
                 <div class="form-group"><label>Google Client Secret</label><input id="oauth-g-sec" type="password" class="field-input" placeholder="GOCSPX-..." /></div>
-                <div class="form-group"><label>Xero Client ID</label><input id="oauth-x-id" class="field-input" placeholder="Xero App Client ID" /></div>
-                <div class="form-group"><label>Xero Client Secret</label><input id="oauth-x-sec" type="password" class="field-input" placeholder="Xero App Client Secret" /></div>
-                <div class="form-group"><label>QuickBooks Client ID</label><input id="oauth-q-id" class="field-input" placeholder="Intuit QuickBooks Client ID" /></div>
-                <div class="form-group"><label>QuickBooks Client Secret</label><input id="oauth-q-sec" type="password" class="field-input" placeholder="Intuit QuickBooks Client Secret" /></div>
+                <div class="form-group" id="oauth-x-id-group"><label>Xero Client ID</label><input id="oauth-x-id" class="field-input" placeholder="Xero App Client ID" /></div>
+                <div class="form-group" id="oauth-x-sec-group"><label>Xero Client Secret</label><input id="oauth-x-sec" type="password" class="field-input" placeholder="Xero App Client Secret" /></div>
+                <div class="form-group" id="oauth-q-id-group" style="display:none"><label>QuickBooks Client ID</label><input id="oauth-q-id" class="field-input" placeholder="Intuit QuickBooks Client ID" /></div>
+                <div class="form-group" id="oauth-q-sec-group" style="display:none"><label>QuickBooks Client Secret</label><input id="oauth-q-sec" type="password" class="field-input" placeholder="Intuit QuickBooks Client Secret" /></div>
               </div>
               <button class="btn btn-primary btn-sm" type="button" id="btn-save-oauth-creds" style="margin-top:10px">💾 Save OAuth Credentials</button>
             </div>
@@ -2122,8 +2122,8 @@
             <div class="form-group">
               <label>Country You Live In *</label>
               <select id="auth-country" class="field-select">
-                <option value="AU">Australia (AUD · GST 10%)</option>
-                <option value="US">United States (USD · Sales Tax)</option>
+                <option value="AU">Australia (AUD · GST 10% · Xero)</option>
+                <option value="US">United States (USD · Sales Tax · QuickBooks)</option>
               </select>
             </div>
             <div class="form-group"><label>Business Name</label><input id="auth-biz-name" class="field-input" placeholder="e.g. Apex Plumbing &amp; Gas" /></div>
@@ -2193,7 +2193,7 @@
           <input id="ob-hourly" type="number" class="field-input" style="min-height:46px; font-size:15px" value="125" />
         </div>
         <button class="btn btn-primary btn-lg" type="button" id="ob-save-btn">Save &amp; Speak My First Invoice →</button>
-        <div style="font-size:11.5px; color:var(--text-muted); text-align:center">You can add BSB, logo, Xero &amp; Gmail anytime later in Settings.</div>
+        <div id="ob-footer-note" style="font-size:11.5px; color:var(--text-muted); text-align:center">You can add BSB, logo, Xero &amp; Gmail anytime later in Settings.</div>
       </div>
     </div>
   </div>
@@ -2254,8 +2254,8 @@
             <div class="form-group">
               <label>Country You Live In *</label>
               <select id="pw-country" class="field-select">
-                <option value="AU">Australia (AUD · GST 10%)</option>
-                <option value="US">United States (USD · Sales Tax)</option>
+                <option value="AU">Australia (AUD · GST 10% · Xero)</option>
+                <option value="US">United States (USD · Sales Tax · QuickBooks)</option>
               </select>
             </div>
             <div class="form-group"><label>Business Name</label><input id="pw-biz" class="field-input" placeholder="e.g. Apex Plumbing &amp; Gas" /></div>
