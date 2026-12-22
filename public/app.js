@@ -2146,6 +2146,9 @@ function renderRecycleBin() {
 function applyCountryUi(code) {
   const rule = getCountryRule(code);
   const isUS = rule.code === 'US';
+  document.title = isUS
+    ? 'AuraTradie — AI Trade Office for US Contractors'
+    : 'AuraTradie — AI Trade Office for Australian Tradies';
   const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   const setPh = (id, v) => { const el = $(id); if (el) el.placeholder = v; };
   if ($('set-country')) $('set-country').value = rule.code;
@@ -2202,6 +2205,91 @@ function applyCountryUi(code) {
   setPh('ob-abn-payid', rule.bizIdPlaceholder);
   setTxt('ob-lbl-hourly', `3. Hourly Rate (${rule.symbol} ${rule.currency})`);
   setTxt('ob-footer-note', isUS ? 'You can add Zelle/Venmo, logo, QuickBooks & Gmail anytime later in Settings.' : 'You can add BSB, logo, Xero & Gmail anytime later in Settings.');
+  setTxt('pw-brand-sub', isUS ? 'auratradie.com · US Contractor AI Office' : 'auratradie.com · Australian Trade AI Office');
+  setPh('pw-email', isUS ? 'you@yourtrade.com' : 'you@yourtrade.com.au');
+  setTxt('fb-lbl-suburb', isUS ? 'City / State (Optional)' : 'Suburb / State (Optional)');
+  setPh('fb-suburb', isUS ? 'e.g. Austin, TX' : 'e.g. Norwood SA');
+  setTxt(
+    'fb-allow-public-lbl',
+    isUS
+      ? 'Okay to show my first name, trade & city on AuraTradie.com'
+      : 'Okay to show my first name, trade & suburb on AuraTradie.com',
+  );
+  setPh(
+    'home-ai-input',
+    isUS
+      ? 'Tell AI to do anything... e.g. "Create an invoice for Sarah for 2 hrs + $110 kitchen faucet and save to Sarah folder"'
+      : 'Tell AI to do anything... e.g. "Create an invoice for Sarah for 2 hrs + $110 mixer tap and save to Sarah folder"',
+  );
+  if ($('first-win-desc')) {
+    $('first-win-desc').innerHTML = isUS
+      ? 'Tap <strong>Speak</strong> below and say a quick job (e.g. <em>"Invoice Sarah, 2 hrs labor plus $110 faucet"</em>) to see your PDF invoice &amp; QuickBooks push in 15 seconds.'
+      : 'Tap <strong>Speak</strong> below and say a quick job (e.g. <em>"Invoice Sarah, 2 hrs labour plus $110 tap"</em>) to see your PDF invoice &amp; Xero draft in 15 seconds.';
+  }
+  setTxt(
+    'agent-card-desc',
+    isUS
+      ? 'Tell it anything in plain English (or attach messy paperwork/photos) — it chains real actions automatically: creates folders, builds invoices, quotes, customer links, cleans paperwork, finds US suppliers, and files everything into your Vault.'
+      : 'Tell it anything in plain English (or attach messy paperwork/photos) — it chains real actions automatically: creates folders, builds invoices, quotes, customer links, cleans paperwork, finds AU suppliers, and files everything into your Vault.',
+  );
+  if ($('agent-welcome-body')) {
+    $('agent-welcome-body').innerHTML = isUS
+      ? 'Tell me whatever you need done — for example: <em>"Create an invoice for Dave at 412 Oak Ridge Rd Austin for 3 hours electrical work + $140 breaker &amp; outlet parts, make a folder called Dave Austin, and save the invoice inside it."</em><br/><br/>I\'ll build it, create the folder, file everything automatically, and hand you 1-click buttons to open or download it.'
+      : 'Tell me whatever you need done — for example: <em>"Create an invoice for Dave at 8 Park Rd for 3 hours electrical work + $140 Clipsal parts, make a folder called Dave Park Rd, and save the invoice inside it."</em><br/><br/>I\'ll build it, create the folder, file everything automatically, and hand you 1-click buttons to open or download it.';
+  }
+  const setChip = (id, label, prompt) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = label;
+    el.dataset.agentPrompt = prompt;
+  };
+  setChip(
+    'agent-chip-inv',
+    '🧾 Invoice + Folder',
+    isUS
+      ? 'Create an invoice for Sarah at 412 Oak Ridge Rd Austin for replacing a leaking kitchen faucet (2 hrs labor + $110 faucet), create a folder called Sarah Austin, and save the invoice into that folder'
+      : 'Create an invoice for Sarah at 14 King St Norwood for replacing a leaking kitchen mixer tap (2 hrs labour + $110 tap), create a folder called Sarah Norwood, and save the invoice into that folder',
+  );
+  setChip(
+    'agent-chip-quote',
+    "🔥 Can't-Resist Quote",
+    isUS
+      ? "Make a can't-resist quote for Dave to replace his water heater for $1,450 before tax, with free safety check & clean-up included"
+      : "Make a can't-resist quote for Dave to replace his hot water system for $1,450 ex GST, with free safety check & clean-up included",
+  );
+  setChip(
+    'agent-chip-rec',
+    isUS ? '🧤 Log Receipt & Tax' : '🧤 Log Receipt & GST',
+    isUS
+      ? 'Log this receipt into my receipt and sales tax summary and save a copy in a folder called Tax Receipts 2026'
+      : 'Log this receipt into my receipt and GST summary and save a copy in a folder called Tax Receipts 2026',
+  );
+  setChip(
+    'agent-chip-csv',
+    isUS ? '📊 Receipt & Tax CSV' : '📊 Receipt & GST CSV',
+    isUS
+      ? 'Show my quarterly sales tax receipt summary and give me the CPA CSV download'
+      : 'Show my quarterly GST receipt summary and give me the accountant CSV download',
+  );
+  document.querySelectorAll('.subtab-btn[data-tab="expenses"]').forEach((btn) => {
+    btn.textContent = isUS ? '🧤 Receipts & Tax' : '🧤 Receipts & GST';
+  });
+  setTxt('lbl-exp-ledger-title', isUS ? '📊 Tax & CPA Expense Ledger' : '📊 BAS & Accountant Ledger');
+  setTxt(
+    'lbl-exp-ledger-desc',
+    isUS
+      ? 'Filter by US Tax Year (Jan 1 – Dec 31) quarter and export a clean CSV for your CPA.'
+      : 'Filter by Australian Financial Year (1 Jul – 30 Jun) quarter and export a clean CSV for your bookkeeper.',
+  );
+  setTxt('btn-exp-export-csv', isUS ? '⬇️ Export CPA / Tax CSV' : '⬇️ Export BAS / Accountant CSV');
+  setPh('exp-f-supplier', isUS ? 'e.g. Home Depot' : 'e.g. Bunnings Warehouse');
+  setPh('exp-f-gst', isUS ? '0.00' : 'Auto 1/11th');
+  setPh(
+    'exp-voice-note',
+    isUS
+      ? 'e.g. Sarah Austin kitchen faucet, paid on business Visa...'
+      : 'e.g. Sarah Norwood kitchen mixer, paid on business Visa...',
+  );
   setTxt('conn-card-title', isUS ? '🔗 Connect QuickBooks & Gmail' : '🔗 Connect Xero & Gmail');
   setTxt(
     'conn-card-desc',
@@ -2211,17 +2299,6 @@ function applyCountryUi(code) {
   );
   if ($('conn-card-xero')) $('conn-card-xero').style.display = isUS ? 'none' : 'grid';
   if ($('conn-card-qbo')) $('conn-card-qbo').style.display = isUS ? 'grid' : 'none';
-  if ($('oauth-creds-intro')) {
-    $('oauth-creds-intro').innerHTML = isUS
-      ? 'Paste your <strong>Google Cloud</strong> &amp; <strong>Intuit QuickBooks</strong> OAuth Client ID &amp; Secret once. Set these exact Redirect URIs in your app settings:'
-      : 'Paste your free <strong>Google Cloud</strong> &amp; <strong>Xero Developer</strong> OAuth Client ID &amp; Secret once. Set these exact Redirect URIs in your app settings:';
-  }
-  if ($('oauth-xero-redir-row')) $('oauth-xero-redir-row').style.display = isUS ? 'none' : '';
-  if ($('oauth-x-id-group')) $('oauth-x-id-group').style.display = isUS ? 'none' : '';
-  if ($('oauth-x-sec-group')) $('oauth-x-sec-group').style.display = isUS ? 'none' : '';
-  if ($('oauth-qbo-redir-row')) $('oauth-qbo-redir-row').style.display = isUS ? '' : 'none';
-  if ($('oauth-q-id-group')) $('oauth-q-id-group').style.display = isUS ? '' : 'none';
-  if ($('oauth-q-sec-group')) $('oauth-q-sec-group').style.display = isUS ? '' : 'none';
   setTxt('home-tile-inv-sub', isUS ? 'PDF + QuickBooks + Gmail' : 'PDF + Xero + Gmail');
   if ($('inv-push-xero')) $('inv-push-xero').style.display = isUS ? 'none' : '';
   if ($('inv-push-qbo')) $('inv-push-qbo').style.display = isUS ? '' : 'none';
@@ -2683,14 +2760,11 @@ async function init() {
       const g = data.gmail || {};
       const x = data.xero || {};
       const q = data.qbo || {};
-      if ($('oauth-gmail-redir') && g.redirectUri) $('oauth-gmail-redir').textContent = g.redirectUri;
-      if ($('oauth-xero-redir') && x.redirectUri) $('oauth-xero-redir').textContent = x.redirectUri;
-      if ($('oauth-qbo-redir') && q.redirectUri) $('oauth-qbo-redir').textContent = q.redirectUri;
 
       const gPill = $('conn-gmail-pill');
       if (gPill) {
         gPill.className = g.connected ? 'receipt-pill approved' : 'receipt-pill';
-        gPill.textContent = g.connected ? `✅ Connected` : g.configured ? 'Ready to Connect' : 'Needs OAuth Keys';
+        gPill.textContent = g.connected ? `✅ Connected` : g.configured ? 'Ready to Connect' : 'Not connected';
       }
       if ($('conn-gmail-meta')) {
         $('conn-gmail-meta').textContent = g.connected
@@ -2703,7 +2777,7 @@ async function init() {
       const xPill = $('conn-xero-pill');
       if (xPill) {
         xPill.className = x.connected ? 'receipt-pill approved' : 'receipt-pill';
-        xPill.textContent = x.connected ? `✅ Connected` : x.configured ? 'Ready to Connect' : 'Needs OAuth Keys';
+        xPill.textContent = x.connected ? `✅ Connected` : x.configured ? 'Ready to Connect' : 'Not connected';
       }
       if ($('conn-xero-meta')) {
         $('conn-xero-meta').textContent = x.connected
@@ -2716,7 +2790,7 @@ async function init() {
       const qPill = $('conn-qbo-pill');
       if (qPill) {
         qPill.className = q.connected ? 'receipt-pill approved' : 'receipt-pill';
-        qPill.textContent = q.connected ? `✅ Connected` : q.configured ? 'Ready to Connect' : 'Needs OAuth Keys';
+        qPill.textContent = q.connected ? `✅ Connected` : q.configured ? 'Ready to Connect' : 'Not connected';
       }
       if ($('conn-qbo-meta')) {
         q.connected
@@ -2728,29 +2802,6 @@ async function init() {
     } catch { /* ignore */ }
   }
 
-  $('btn-toggle-oauth-creds')?.addEventListener('click', () => {
-    const p = $('oauth-creds-panel');
-    if (p) p.style.display = p.style.display === 'none' ? 'block' : 'none';
-  });
-  $('btn-save-oauth-creds')?.addEventListener('click', async () => {
-    const res = await fetch('/api/connect/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        googleClientId: $('oauth-g-id')?.value.trim(),
-        googleClientSecret: $('oauth-g-sec')?.value.trim(),
-        xeroClientId: $('oauth-x-id')?.value.trim(),
-        xeroClientSecret: $('oauth-x-sec')?.value.trim(),
-        qboClientId: $('oauth-q-id')?.value.trim(),
-        qboClientSecret: $('oauth-q-sec')?.value.trim(),
-      }),
-    });
-    if (res.ok) {
-      await refreshConnectionStatus();
-      const targetAcct = normalizeCountry(state.profile.country) === 'US' ? 'Connect QuickBooks' : 'Connect Xero';
-      showToast(`🔑 OAuth credentials saved! Click Connect Gmail or ${targetAcct} now.`);
-    }
-  });
   $('btn-disconnect-gmail')?.addEventListener('click', async () => {
     await fetch('/api/oauth/gmail/disconnect', { method: 'POST' });
     await refreshConnectionStatus();

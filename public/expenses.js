@@ -538,7 +538,8 @@ export function initExpensesTracker({ getCountry, compressImageFile, showToast, 
     document.body.appendChild(a);
     a.click();
     a.remove();
-    showToast('📊 Downloaded Receipt & GST Summary CSV!');
+    const rule = getCountryRule(activeCountry());
+    showToast(`📊 Downloaded Receipt & ${rule.taxName} Summary CSV!`);
   }
 
   // Wire UI Events
@@ -576,7 +577,8 @@ export function initExpensesTracker({ getCountry, compressImageFile, showToast, 
   $('btn-exp-export-csv')?.addEventListener('click', exportBasCsv);
   $('btn-exp-refresh')?.addEventListener('click', async () => {
     await refreshExpenses();
-    showToast('Receipts & GST summary refreshed');
+    const rule = getCountryRule(activeCountry());
+    showToast(`Receipts & ${rule.taxName} summary refreshed`);
   });
 
   $('exp-f-total')?.addEventListener('input', autoCalcGstFromTotal);

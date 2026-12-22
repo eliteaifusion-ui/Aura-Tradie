@@ -135,14 +135,24 @@ export function initSaasPlatform(ctx) {
     const h1 = $('lp-hero-h1');
     if (h1) h1.innerHTML = `Speak a Job From Your ${rule.vehicleWord.charAt(0).toUpperCase() + rule.vehicleWord.slice(1)}. Send the <span>Invoice in 15 Seconds</span>.`;
     const isUS = rule.code === 'US';
+    document.title = isUS
+      ? 'AuraTradie — AI Trade Office for US Contractors'
+      : 'AuraTradie — AI Trade Office for Australian Tradies';
     const sub = $('lp-hero-sub');
     if (sub) {
       sub.textContent = isUS
-        ? 'Built for solo plumbers, electricians, HVAC techs, and carpenters in United States. Talk into your phone to build branded PDF invoices, SMS quotes, QuickBooks Online drafts, and Sales Tax receipt summaries—no night-time typing.'
+        ? 'Built for solo plumbers, electricians, HVAC techs, and carpenters in the United States. Talk into your phone to build branded PDF invoices, SMS quotes, QuickBooks Online drafts, and Sales Tax receipt summaries—no night-time typing.'
         : 'Built for solo plumbers, sparkies, chippies, and HVAC operators. Talk into your phone to build branded PDF invoices, SMS quotes, Xero drafts, and receipt summaries—no night-time typing.';
     }
     setTxt('lp-trust-acct', isUS ? 'QuickBooks Online & Gmail Review' : 'Xero Drafts & Gmail Review');
     setTxt('lp-trust-tax', rule.taxLabelShort);
+    setTxt('lp-ute-eyebrow', isUS ? '30-Second Truck Workflow' : '30-Second Ute Workflow');
+    setTxt(
+      'lp-ute-step1-desc',
+      isUS
+        ? '"Invoice Sarah, 412 Oak Ridge Rd Austin, 2 hrs labor plus $110 kitchen faucet." Live words appear as you speak.'
+        : '"Invoice Sarah, 14 King St Norwood, 2 hrs labour plus $110 mixer tap." Live words appear as you speak.',
+    );
     setTxt(
       'lp-ute-step2-desc',
       isUS
@@ -163,17 +173,92 @@ export function initSaasPlatform(ctx) {
         ? 'QuickBooks invoices always land unsent for review and Gmail opens a review-first preview—you stay 100% in control.'
         : 'Xero always lands as a Draft and Gmail opens a review-first preview—you stay 100% in control.',
     );
+    setTxt(
+      'lp-proof-sub',
+      isUS
+        ? 'No dark software screenshots—here is the actual white invoice PDF and the mobile link a homeowner opens.'
+        : 'No dark software screenshots—here is the actual white A4 tax invoice PDF and the mobile link a homeowner opens.',
+    );
+    setTxt('lp-proof-inv-lbl', isUS ? 'Branded Invoice PDF' : 'Branded A4 Tax Invoice PDF');
+    setTxt('lp-inv-biz-name', isUS ? 'Your Trade Business LLC' : 'Your Trade Business Pty Ltd');
+    setTxt(
+      'lp-inv-work-desc',
+      isUS
+        ? 'Replaced leaking kitchen faucet, tested pressure & cleaned work area.'
+        : 'Replaced leaking kitchen mixer tap, tested pressure & cleaned site.',
+    );
+    setTxt('lp-inv-row1-desc', isUS ? 'Labor — plumbing repair & testing' : 'Labour — plumbing repair & testing');
+    setTxt('lp-inv-row2-desc', isUS ? 'Kitchen faucet & braided supply lines' : 'Kitchen mixer tap & braided hoses');
+    setTxt('lp-ph-phone', isUS ? 'Cell Phone Number' : 'Mobile Number');
+    setTxt('lp-ph-addr', isUS ? 'Street Address & ZIP Code' : 'Suburb / Street Address');
+    setTxt('lp-ph-desc', isUS ? 'What needs fixing? (e.g. dripping faucet under sink)' : 'What needs fixing? (e.g. dripping tap under sink)');
+    setTxt('lp-ph-btn', isUS ? 'Send Photos to Contractor' : 'Send Photos to Tradie');
+    setTxt(
+      'lp-ph-foot',
+      isUS
+        ? 'Powered by AuraTradie · Your details go straight to your contractor'
+        : 'Powered by AuraTradie · Your details go straight to your tradie',
+    );
+    setTxt(
+      'lp-feat-sub',
+      isUS
+        ? 'Built strictly for solo US contractors on a phone screen—no corporate dispatch clutter.'
+        : 'Built strictly for solo Australian operators on a phone screen—no corporate dispatch clutter.',
+    );
     setTxt('lp-feat1-title', isUS ? 'Voice-to-Invoice + QuickBooks Online' : 'Voice-to-Invoice + Xero Drafts');
     if ($('lp-feat1-desc')) {
       $('lp-feat1-desc').innerHTML = isUS
         ? 'Speak the job once from your truck. AuraTradie drafts the itemized PDF invoice with USD Sales Tax, Zelle/Venmo &amp; Check/Card, pushes an <strong>unsent</strong> invoice straight to QuickBooks Online, and opens a review-first Gmail preview before anything sends.'
         : 'Speak the job once from your ute. AuraTradie drafts the itemized A4 PDF invoice with 10% AU GST, BSB &amp; PayID, pushes a <strong>Draft</strong> straight to Xero, and opens a review-first Gmail preview before anything sends.';
     }
+    setTxt(
+      'lp-feat2-desc',
+      isUS
+        ? 'Stop driving 45 minutes to quote small jobs. Text a unique link with your business name—homeowners upload photos and address details straight to your screen for review first.'
+        : 'Stop driving 45 minutes to quote small jobs. Text a unique link with your business name—homeowners upload photos and suburb details straight to your screen for review first.',
+    );
+    setTxt('lp-feat4-title', isUS ? 'Glovebox Receipt & Tax Summary' : 'Glovebox Receipt & GST Summary');
+    setTxt(
+      'lp-feat4-desc',
+      isUS
+        ? "Snap Home Depot, Lowe's, Ferguson, and gas receipts before thermal ink fades. Extracts vendor, date, total, and sales tax for a CPA-ready CSV summary so tax time takes minutes—not a weekend."
+        : 'Snap Bunnings, Reece, and fuel dockets before thermal ink fades. Extracts supplier, ABN, total, and GST for an accountant-ready CSV summary so tax time takes minutes—not a weekend.',
+    );
+    setTxt('lp-cmp-eyebrow', isUS ? 'Why Solo Contractors Switch' : 'Why Solo Tradies Switch');
+    setTxt(
+      'lp-cmp-h2',
+      isUS
+        ? 'Paper, QuickBooks-Only & Legacy Apps vs. AuraTradie'
+        : 'Paper, Xero-Only & Legacy Apps vs. AuraTradie',
+    );
+    setTxt('lp-cmp-col2', isUS ? 'Paper / QuickBooks-Only' : 'Paper / Xero-Only');
+    setTxt('lp-cmp-col3', isUS ? 'Legacy Field Service Apps' : 'Legacy Tradie Apps');
+    setTxt('lp-cmp-row4', isUS ? 'Receipt & Tax Summary CSV' : 'Receipt & GST Summary CSV');
+    setTxt('lp-cmp-row4-old', isUS ? 'Faded receipts in truck' : 'Faded dockets in glovebox');
+    setTxt('lp-cmp-m4-title', isUS ? 'Receipt & Tax Summary CSV' : 'Receipt & GST Summary CSV');
+    if ($('lp-cmp-m4-old')) {
+      $('lp-cmp-m4-old').innerHTML = isUS
+        ? '<span class="lp-cmp-lbl">Old Way / Legacy</span>Lost receipts / extra app'
+        : '<span class="lp-cmp-lbl">Old Way / Legacy</span>Lost dockets / extra app';
+    }
+    setTxt('lp-roi-eyebrow', isUS ? 'Quick Math' : 'Quick Maths');
+    setTxt('lp-roi-h2', isUS ? 'Less Than Half an Hour of Your Service Call Rate' : 'Less Than Half an Hour of Your Callout Rate');
+    setTxt('lp-fb-eyebrow', isUS ? 'Early Contractor Feedback' : 'Early Tradie Feedback');
+    setTxt('lp-fb-h2', isUS ? 'Built With Real US Solo Contractors' : 'Built With Real Aussie Solo Tradies');
+    setTxt('lp-fb-empty-title', isUS ? 'Founding Contractor Spots Open' : 'Founding Tradie Spots Open');
+    setTxt('lp-price-plan-name', isUS ? 'Solo Contractor' : 'Solo Tradie');
+    if ($('lp-price-pdf-li')) {
+      $('lp-price-pdf-li').innerHTML = isUS
+        ? '<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Voice-to-Invoice + Branded PDF'
+        : '<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Voice-to-Invoice + Branded A4 PDF';
+    }
     if ($('lp-price-acct-li')) {
       $('lp-price-acct-li').innerHTML = isUS
         ? '<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> QuickBooks Online &amp; Review-First Gmail Sends'
         : '<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Xero Drafts &amp; Review-First Gmail Sends';
     }
+    setTxt('lp-crew-prefix', isUS ? 'Running 3+ trucks? ' : 'Running 3+ vans? ');
+    setTxt('lp-faq-h2', isUS ? 'Questions Contractors Ask First' : 'Questions Tradies Ask First');
     setTxt(
       'lp-faq-acct-q',
       isUS
@@ -185,6 +270,22 @@ export function initSaasPlatform(ctx) {
         ? 'Never. QuickBooks pushes always land <strong>unsent</strong> for your review and Gmail always opens a review-first preview—nothing goes to a customer or bookkeeper until you check the numbers and approve it.'
         : 'Never. Xero pushes always land as <strong>Draft Invoices</strong> and Gmail always opens a review-first preview—nothing goes to a customer or bookkeeper until you check the numbers and approve it.';
     }
+    setTxt('lp-faq-tax-q', isUS ? 'Does it give tax or IRS filing advice?' : 'Does it give tax or BAS lodgement advice?');
+    setTxt(
+      'lp-faq-tax-a',
+      isUS
+        ? 'No. The Receipt & Tax Summary (CSV) extracts receipt totals and sales tax fields to organize your paperwork for your CPA or tax advisor—always confirm figures before filing.'
+        : 'No. The Receipt & GST Summary (Accountant CSV) extracts receipt totals and GST fields to organise your paperwork for your accountant or registered BAS agent—always confirm figures before lodging.',
+    );
+    setTxt(
+      'lp-final-h2',
+      isUS
+        ? 'Speak One Real Job Before You Leave the Driveway.'
+        : 'Speak One Real Job Before You Finish Your Smoko.',
+    );
+    setTxt('pw-brand-sub', isUS ? 'auratradie.com · US Contractor AI Office' : 'auratradie.com · Australian Trade AI Office');
+    if ($('pw-email')) $('pw-email').placeholder = isUS ? 'you@yourtrade.com' : 'you@yourtrade.com.au';
+    if ($('lp-footer-bizmeta')) $('lp-footer-bizmeta').style.display = isUS ? 'none' : 'inline';
     setTxt(
       'pw-step1-sub',
       isUS
@@ -275,6 +376,7 @@ export function initSaasPlatform(ctx) {
       const metaEl = $('lp-footer-bizmeta');
       if (metaEl && cfg.businessAbn) {
         metaEl.textContent = ` · ABN: ${cfg.businessAbn}`;
+        metaEl.style.display = lpCountry === 'US' ? 'none' : 'inline';
       }
       const supEl = $('lp-footer-support');
       const crewMailEl = $('lp-crew-mailto');

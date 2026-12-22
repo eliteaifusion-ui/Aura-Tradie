@@ -4907,7 +4907,7 @@ Return ONLY valid JSON:
   if (req.method === 'GET' && urlPath === '/api/oauth/gmail/start') {
     const { googleClientId, googleClientSecret } = getOAuthCredentials();
     if (!googleClientId || !googleClientSecret) {
-      return sendHtml(res, 400, '<h2>Google OAuth Client ID &amp; Secret not set yet.</h2><p>Go to Business Profile &rarr; Xero &amp; Gmail Setup and paste your Google OAuth Client ID &amp; Client Secret first.</p>');
+      return sendHtml(res, 400, '<h2>Gmail connection is temporarily unavailable.</h2><p>Please try again shortly or contact AuraTradie support.</p><p><a href="/">Return to AuraTradie</a></p>');
     }
     const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/gmail/callback`;
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
@@ -5032,7 +5032,7 @@ Return ONLY valid JSON:
   if (req.method === 'GET' && urlPath === '/api/oauth/xero/start') {
     const { xeroClientId, xeroClientSecret } = getOAuthCredentials();
     if (!xeroClientId || !xeroClientSecret) {
-      return sendHtml(res, 400, '<h2>Xero OAuth Client ID &amp; Secret not set yet.</h2><p>Go to Business Profile &rarr; Xero &amp; Gmail Setup and paste your Xero App Client ID &amp; Client Secret first.</p>');
+      return sendHtml(res, 400, '<h2>Xero connection is temporarily unavailable.</h2><p>Please try again shortly or contact AuraTradie support.</p><p><a href="/">Return to AuraTradie</a></p>');
     }
     const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/xero/callback`;
     const authUrl = `https://login.xero.com/identity/connect/authorize?${new URLSearchParams({
@@ -5180,7 +5180,7 @@ Return ONLY valid JSON:
   if (req.method === 'GET' && urlPath === '/api/oauth/qbo/start') {
     const { qboClientId, qboClientSecret } = getOAuthCredentials();
     if (!qboClientId || !qboClientSecret) {
-      return sendHtml(res, 400, '<h2>QuickBooks Online Client ID &amp; Secret not set yet.</h2><p>Go to Business Profile &rarr; OAuth Keys Setup and paste your Intuit QuickBooks Client ID &amp; Client Secret first (or set <code>QBO_CLIENT_ID</code> and <code>QBO_CLIENT_SECRET</code> on Render).</p><p><a href="/">Return to AuraTradie</a></p>');
+      return sendHtml(res, 400, '<h2>QuickBooks connection is temporarily unavailable.</h2><p>Please try again shortly or contact AuraTradie support.</p><p><a href="/">Return to AuraTradie</a></p>');
     }
     const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/qbo/callback`;
     const authUrl = `https://appcenter.intuit.com/connect/oauth2?${new URLSearchParams({
