@@ -988,7 +988,7 @@ export function initSmartCalendar({
         const res = await fetch('/api/tools/calendar/geocode', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ queries: needGeo }),
+          body: JSON.stringify({ queries: needGeo, country: getProfile()?.country || 'AU' }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.ok && data.results) {

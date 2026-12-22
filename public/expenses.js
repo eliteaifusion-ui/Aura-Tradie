@@ -1,4 +1,5 @@
 import { attachLiveVoiceButton } from './voice.js';
+import { getCountryRule, formatCountryMoney, getFiscalYearInfo } from './regions.js';
 
 const EXPENSE_CATEGORIES = [
   'Materials & Parts',
@@ -46,21 +47,31 @@ function fmtMoney(n) {
   return `$${(Number(n) || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, refreshVault, chooseVaultFolder }) {
+export function initExpensesTracker({ getCountry, compressImageFile, showToast, escapeHtml, refreshVault, chooseVaultFolder }) {
   const $ = (id) => document.getElementById(id);
+  const activeCountry = () => (typeof getCountry === 'function' ? getCountry() : 'AU') || 'AU';
+  const fmtMoney = (n) => formatCountryMoney(n, activeCountry());
 
   let expenses = [];
   let pendingPhotos = [];
   let editingId = '';
   let activePeriod = 'fy_current';
-  let currentFy = getAuFyInfo(new Date().toISOString().slice(0, 10));
+  let currentFy = getFiscalYearInfo(new Date().toISOString().slice(0, 10), activeCountry());
 
   function updateFyButtonLabels() {
-    const prevFyLabel = `${currentFy.startYear - 1}-${String(currentFy.startYear % 100).padStart(2, '0')}`;
+    const rule = getCountryRule(activeCountry());
+    currentFy = getFiscalYearInfo(new Date().toISOString().slice(0, 10), rule.code);
+    const prevFyLabel = rule.fyStartMonth === 1
+      ? String(currentFy.startYear - 1)
+      : `${currentFy.startYear - 1}-${String(currentFy.startYear % 100).padStart(2, '0')}`;
     const btnCur = $('exp-period-fy-cur');
     const btnPrev = $('exp-period-fy-prev');
-    if (btnCur) btnCur.textContent = `FY ${currentFy.fyLabel}`;
-    if (btnPrev) btnPrev.textContent = `FY ${prevFyLabel}`;
+    if (btnCur) btnCur.textContent = `${rule.fyPrefix} ${currentFy.fyLabel}`;
+    if (btnPrev) btnPrev.textContent = `${rule.fyPrefix} ${prevFyLabel}`;
+    const qIds = { Q1: 'exp-period-q1', Q2: 'exp-period-q2', Q3: 'exp-period-q3', Q4: 'exp-period-q4' };
+    Object.entries(qIds).forEach(([q, id]) => {
+      if ($(id) && currentFy.qLabels?.[q]) $(id).textContent = currentFy.qLabels[q];
+    });
   }
 
   function renderPendingThumbs() {
@@ -96,6 +107,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
   }
 
   function autoCalcGstFromTotal() {
+    const rule = getCountryRule(activeCountry());
     const hasGst = Boolean($('exp-f-has-gst')?.checked);
     const total = Number($('exp-f-total')?.value || 0);
     const gstInput = $('exp-f-gst');
@@ -105,7 +117,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
       gstInput.disabled = true;
     } else {
       gstInput.disabled = false;
-      gstInput.value = total > 0 ? (total / 11).toFixed(2) : '';
+      gstInput.value = total > 0 && rule.defaultExpenseTaxDivisor > 0 ? (total / rule.defaultExpenseTaxDivisor).toFixed(2) : '';
     }
     updateLiveExGstLabel();
   }
@@ -113,11 +125,12 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
   function updateLiveExGstLabel() {
     const lbl = $('exp-f-exgst-preview');
     if (!lbl) return;
+    const rule = getCountryRule(activeCountry());
     const total = Math.max(0, Number($('exp-f-total')?.value || 0));
     const hasGst = Boolean($('exp-f-has-gst')?.checked);
     const gst = hasGst ? Math.max(0, Number($('exp-f-gst')?.value || 0)) : 0;
     const ex = Math.max(0, total - gst);
-    lbl.textContent = `Ex-GST: ${fmtMoney(ex)} • GST Credit (1B): ${fmtMoney(gst)}`;
+    lbl.textContent = `Ex-${rule.taxName}: ${fmtMoney(ex)} • Est. ${rule.taxName}: ${fmtMoney(gst)}`;
   }
 
   function resetForm() {
@@ -174,13 +187,16 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
   }
 
   function getFilteredExpenses() {
-    const prevFyLabel = `${currentFy.startYear - 1}-${String(currentFy.startYear % 100).padStart(2, '0')}`;
+    const rule = getCountryRule(activeCountry());
+    const prevFyLabel = rule.fyStartMonth === 1
+      ? String(currentFy.startYear - 1)
+      : `${currentFy.startYear - 1}-${String(currentFy.startYear % 100).padStart(2, '0')}`;
     const cat = $('exp-cat-filter')?.value || 'all';
     const q = ($('exp-search')?.value || '').trim().toLowerCase();
 
     return expenses.filter((it) => {
       if (cat !== 'all' && it.category !== cat) return false;
-      const fy = getAuFyInfo(it.date);
+      const fy = getFiscalYearInfo(it.date, rule.code);
       if (activePeriod === 'fy_current' && fy.fyLabel !== currentFy.fyLabel) return false;
       if (activePeriod === 'fy_prev' && fy.fyLabel !== prevFyLabel) return false;
       if (['q1', 'q2', 'q3', 'q4'].includes(activePeriod)) {
@@ -197,7 +213,8 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
     const totalInc = filtered.reduce((s, x) => s + (Number(x.totalIncGst) || 0), 0);
     const totalGst = filtered.reduce((s, x) => s + (x.hasGst !== false ? (Number(x.gstAmount) || 0) : 0), 0);
     const totalEx = filtered.reduce((s, x) => s + (Number(x.exGst) || 0), 0);
-    const missingTaxInv = filtered.filter((x) => x.hasGst !== false && Number(x.totalIncGst) >= 82.5 && x.isTaxInvoice === false).length;
+    const rule = getCountryRule(activeCountry());
+    const missingTaxInv = filtered.filter((x) => x.hasGst !== false && Number(x.totalIncGst) >= rule.receiptTaxThreshold && x.isTaxInvoice === false).length;
 
     if ($('exp-kpi-total')) $('exp-kpi-total').textContent = fmtMoney(totalInc);
     if ($('exp-kpi-gst')) $('exp-kpi-gst').textContent = fmtMoney(totalGst);
@@ -208,7 +225,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
     if (warnBar) {
       if (missingTaxInv > 0) {
         warnBar.style.display = 'block';
-        warnBar.textContent = `⚠️ ${missingTaxInv} receipt(s) over $82.50 are marked as missing a valid Tax Invoice (ABN needed to claim GST under ATO rules).`;
+        warnBar.textContent = `⚠️ ${missingTaxInv} receipt(s) are missing valid tax receipt details. ${rule.receiptThresholdNote}`;
       } else {
         warnBar.style.display = 'none';
       }
@@ -265,7 +282,7 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
     wrap.style.gap = '10px';
 
     filtered.forEach((it) => {
-      const fy = getAuFyInfo(it.date);
+      const fy = getFiscalYearInfo(it.date, activeCountry());
       const col = CATEGORY_COLORS[it.category] || '#f59e0b';
       const photo = it.receiptPhotos?.[0];
       const needsTaxInv = it.hasGst !== false && Number(it.totalIncGst) >= 82.5 && it.isTaxInvoice === false;
@@ -596,5 +613,12 @@ export function initExpensesTracker({ compressImageFile, showToast, escapeHtml, 
   resetForm();
   updateFyButtonLabels();
 
-  return { refreshExpenses };
+  return {
+    refreshExpenses,
+    refreshCountryUi() {
+      updateFyButtonLabels();
+      updateLiveExGstLabel();
+      renderExpenses();
+    },
+  };
 }

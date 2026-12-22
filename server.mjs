@@ -163,6 +163,7 @@ function userFromStripeCustomer(cust) {
     tradeType: meta.trade || 'Plumbing & Gas',
     phone: cust.phone || meta.phone || '',
     plan: hasAccessSub ? (['solo', 'pro', 'crew'].includes(subPlan) ? subPlan : 'solo') : 'none',
+    country: normalizeCountry(meta.country || 'AU'),
     subscriptionStatus: activeSub?.status || 'card_required',
     cancelAtPeriodEnd: Boolean(activeSub?.cancel_at_period_end),
     currentPeriodEnd: activeSub?.current_period_end
@@ -180,6 +181,7 @@ function userFromStripeCustomer(cust) {
       tradeType: meta.trade || 'Plumbing & Gas',
       phone: cust.phone || meta.phone || '',
       email: String(cust.email).trim().toLowerCase(),
+      country: normalizeCountry(meta.country || 'AU'),
     },
     createdAt: cust.created ? new Date(Number(cust.created) * 1000).toISOString() : new Date().toISOString(),
   };
@@ -199,6 +201,7 @@ async function backupUserToStripe(user) {
       'metadata[phone]': String(user.phone || '').slice(0, 40),
       'metadata[plan]': String(user.plan || 'none'),
       'metadata[had_trial]': user.hadTrial ? '1' : '0',
+      'metadata[country]': normalizeCountry(user.country || user.profile?.country || 'AU'),
     });
     if (user.phone) params.set('phone', user.phone);
     const endpoint = user.stripeCustomerId
@@ -306,7 +309,135 @@ async function restoreUserFromStripe({ email = '', customerId = '' }) {
 }
 
 // =========================================================================
-// MULTI-TRADIE ACCOUNTS, AUTH & WEB-ONLY STRIPE SUBSCRIPTION PLANS (AUD)
+// MULTI-COUNTRY RULES (AU PRESERVED + SEPARATE US, CA & UK LAWS / TAX)
+// =========================================================================
+const COUNTRY_RULES = {
+  AU: {
+    code: 'AU',
+    name: 'Australia',
+    currency: 'AUD',
+    stripeCurrency: 'aud',
+    symbol: '$',
+    geoCode: 'au',
+    geoName: 'Australia',
+    priceAmount: 49,
+    unitAmountCents: 4900,
+    stripePriceEnv: 'STRIPE_PRICE_SOLO',
+    priceDisplay: '$49 AUD/mo',
+    taxName: 'GST',
+    defaultTaxRate: 10,
+    defaultExpenseTaxDivisor: 11,
+    invoiceDocTitle: 'TAX INVOICE',
+    bizIdLabel: 'ABN',
+    bankCodeLabel: 'BSB',
+    bankAccLabel: 'Account No',
+    instantPayLabel: 'PayID (Instant Transfer)',
+    cashLabel: 'Cash or EFTPOS / Card on Site',
+    fyStartMonth: 7,
+    fyColumnLabel: 'AU FY',
+    quarterColumnLabel: 'BAS Quarter',
+    taxBody: 'Registered BAS Agent or Accountant',
+    receiptTaxThreshold: 82.5,
+    supplierExamples: 'Bunnings Warehouse, Reece Plumbing, BP',
+    tradieWord: 'tradie',
+    officeTagline: 'Australian Trade Office AI',
+    csvTitle: 'AuraTradie — Australian BAS & Expense Ledger (AUD)',
+    csvTaxSummaryLabel: 'Estimated GST Included (Confirm with Accountant)',
+    csvTaxRateLabel: 'GST 10%',
+    csvTaxFreeLabel: 'GST-Free',
+    privacyLaw: 'the <em>Australian Privacy Principles</em> (Privacy Act 1988)',
+    consumerLaw: 'Australian Consumer Law',
+    taxDisclaimer: 'Always check client details, dollar amounts, ABN, and GST totals before issuing an invoice. The <strong>Receipt &amp; GST Summary (Accountant CSV)</strong> is an organisational aid only and does <strong>not</strong> constitute tax, accounting, or BAS lodgement advice — confirm all figures with your registered BAS agent or accountant.',
+    planTagline: 'Everything a solo Aussie tradie needs. Zero per-job fees. Cancel in 1 click.',
+    planTaxFeature: 'Fair-use AI limits included · 10% AU GST · ABN · BSB · PayID',
+  },
+  US: {
+    code: 'US',
+    name: 'United States',
+    currency: 'USD',
+    stripeCurrency: 'usd',
+    symbol: '$',
+    geoCode: 'us',
+    geoName: 'United States',
+    priceAmount: 49,
+    unitAmountCents: 4900,
+    stripePriceEnv: 'STRIPE_PRICE_SOLO_US',
+    priceDisplay: '$49 USD/mo',
+    taxName: 'Sales Tax',
+    defaultTaxRate: 0,
+    defaultExpenseTaxDivisor: 0,
+    invoiceDocTitle: 'INVOICE',
+    bizIdLabel: 'License / EIN',
+    bankCodeLabel: 'ACH Routing #',
+    bankAccLabel: 'Account No',
+    instantPayLabel: 'Zelle / Venmo',
+    cashLabel: 'Cash, Check or Card on Site',
+    fyStartMonth: 1,
+    fyColumnLabel: 'Tax Year',
+    quarterColumnLabel: 'Quarter',
+    taxBody: 'CPA or Tax Professional',
+    receiptTaxThreshold: 75,
+    supplierExamples: "Home Depot, Lowe's, Ferguson",
+    tradieWord: 'contractor',
+    officeTagline: 'US Trade Contractor AI Office',
+    csvTitle: 'AuraTradie — US Contractor Expense & Sales Tax Ledger (USD)',
+    csvTaxSummaryLabel: 'Estimated Sales Tax Paid (Confirm with CPA)',
+    csvTaxRateLabel: 'Taxable',
+    csvTaxFreeLabel: 'Tax-Exempt',
+    privacyLaw: 'applicable US federal and state privacy laws (including CCPA/CPRA where applicable)',
+    consumerLaw: 'applicable US state and federal consumer protection laws',
+    taxDisclaimer: 'Always check client details, state license/EIN numbers, dollar amounts, and local state/county sales tax rates before issuing an invoice. The <strong>Receipt &amp; Tax Summary (CSV)</strong> is an organisational aid only and does <strong>not</strong> constitute tax, IRS filing, or CPA advice — confirm all figures with your licensed CPA or tax advisor.',
+    planTagline: 'Everything a solo US contractor needs. Zero per-job fees. Cancel in 1 click.',
+    planTaxFeature: 'Fair-use AI limits included · US Sales Tax · EIN · ACH · Zelle',
+  },
+};
+
+function normalizeCountry(code) {
+  const c = String(code || '').trim().toUpperCase();
+  if (c === 'US' || c === 'USA' || c === 'UNITED STATES') return 'US';
+  return 'AU';
+}
+
+function getCountryRule(code) {
+  return COUNTRY_RULES[normalizeCountry(code)] || COUNTRY_RULES.AU;
+}
+
+function getActiveCountry(fallbackProfile = null) {
+  const u = getActiveUser();
+  return normalizeCountry(fallbackProfile?.country || u?.country || u?.profile?.country || 'AU');
+}
+
+function buildPlanForCountry(code) {
+  const rule = getCountryRule(code);
+  return {
+    id: 'solo',
+    name: 'Solo Tradie — All-In',
+    priceAud: rule.priceAmount,
+    priceAmount: rule.priceAmount,
+    unitAmountCents: rule.unitAmountCents,
+    currency: rule.currency,
+    stripeCurrency: rule.stripeCurrency,
+    symbol: rule.symbol,
+    priceDisplay: rule.priceDisplay,
+    interval: 'month',
+    tagline: rule.planTagline,
+    badge: 'ONE SIMPLE PLAN',
+    stripePriceEnv: rule.stripePriceEnv,
+    features: [
+      code === 'US'
+        ? 'Voice-to-Invoice + QuickBooks, Xero & Gmail Review-First Sends'
+        : 'Voice-to-Invoice + Xero Drafts, QuickBooks & Gmail Review-First Sends',
+      'Branded Customer Photo Links (yourbiz/request/...)',
+      'SMS-First Quotes (Full · Fast · 48-Hr Follow-Up)',
+      `Glovebox Receipt & ${rule.taxName} Summary (Accountant CSV)`,
+      'Smart Calendar, Live GPS Map & Permanent Job Vault',
+      rule.planTaxFeature,
+    ],
+  };
+}
+
+// =========================================================================
+// MULTI-TRADIE ACCOUNTS, AUTH & WEB-ONLY STRIPE SUBSCRIPTION PLANS
 // =========================================================================
 const TRIAL_DAYS = 7;
 const FAIR_USE_MONTHLY_LIMITS = {
@@ -315,26 +446,7 @@ const FAIR_USE_MONTHLY_LIMITS = {
   logos: 30,
 };
 
-const SAAS_PLANS = [
-  {
-    id: 'solo',
-    name: 'Solo Tradie — All-In',
-    priceAud: 49,
-    unitAmountCents: 4900,
-    interval: 'month',
-    tagline: 'Everything a solo Aussie tradie needs. Zero per-job fees. Cancel in 1 click.',
-    badge: 'ONE SIMPLE PLAN',
-    stripePriceEnv: 'STRIPE_PRICE_SOLO',
-    features: [
-      'Voice-to-Invoice + Xero Drafts & Gmail Review-First Sends',
-      'Branded Customer Photo Links (yourbiz/request/...)',
-      'SMS-First Quotes (Full · Fast · 48-Hr Follow-Up)',
-      'Glovebox Receipt & GST Summary (Accountant CSV)',
-      'Smart Calendar, Live GPS Map & Permanent Job Vault',
-      'Fair-use AI limits included · 10% AU GST · ABN · BSB · PayID',
-    ],
-  },
-];
+const SAAS_PLANS = [buildPlanForCountry('AU')];
 
 function getCurrentMonthKey() {
   const d = new Date();
@@ -377,36 +489,45 @@ function getPublicBusinessConfig() {
   };
 }
 
-function renderLegalPageHtml(kind = 'privacy') {
+function renderLegalPageHtml(kind = 'privacy', countryCode = 'AU') {
   const cfg = getPublicBusinessConfig();
+  const rule = getCountryRule(countryCode);
   const isPrivacy = kind === 'privacy';
-  const title = isPrivacy ? 'Privacy Policy — AuraTradie' : 'Terms of Service — AuraTradie';
+  const pageSlug = isPrivacy ? 'privacy' : 'terms';
+  const title = isPrivacy ? `Privacy Policy (${rule.name}) — AuraTradie` : `Terms of Service (${rule.name}) — AuraTradie`;
   const contactLine = [
     cfg.businessAbn ? `ABN: ${escapeHtml(cfg.businessAbn)}` : '',
     cfg.supportEmail ? `Email: <a href="mailto:${escapeHtml(cfg.supportEmail)}" style="color:#fbbf24">${escapeHtml(cfg.supportEmail)}</a>` : '',
     cfg.supportPhone ? `SMS / Phone: ${escapeHtml(cfg.supportPhone)}` : '',
   ].filter(Boolean).join(' · ') || 'Contact us via your AuraTradie account support link.';
+  const switcherHtml = ['AU', 'US']
+    .map((c) => {
+      const r = COUNTRY_RULES[c];
+      const active = c === rule.code;
+      return `<a href="/${pageSlug}?country=${c}" style="padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;text-decoration:none;border:1px solid ${active ? '#f59e0b' : '#334155'};background:${active ? 'rgba(245,158,11,0.16)' : 'transparent'};color:${active ? '#fde68a' : '#94a3b8'}">${escapeHtml(r.name)}</a>`;
+    })
+    .join('');
   const bodyHtml = isPrivacy
     ? `
-      <p>AuraTradie is committed to protecting the privacy of Australian trade businesses and their customers in line with the <em>Australian Privacy Principles</em> (Privacy Act 1988).</p>
+      <p>AuraTradie is committed to protecting the privacy of ${escapeHtml(rule.name)} trade businesses and their customers in line with ${rule.privacyLaw}.</p>
       <h2>1. Information We Collect</h2>
-      <p>We collect account details (business name, email, trade, ABN/PayID details you enter), job photos, voice transcripts you initiate, quotes, invoices, and receipts you save inside AuraTradie.</p>
-      <h2>2. Gmail &amp; Xero OAuth Access</h2>
-      <p>When you connect <strong>Xero</strong>, AuraTradie only sends draft invoices and reads organisation/contact details you authorise. When you connect <strong>Gmail</strong>, AuraTradie only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail/Xero data with third-party advertisers.</p>
+      <p>We collect account details (country, business name, email, trade, ${escapeHtml(rule.bizIdLabel)} / payment details you enter), job photos, voice transcripts you initiate, quotes, invoices, and receipts you save inside AuraTradie.</p>
+      <h2>2. Gmail, Xero &amp; QuickBooks Online OAuth Access</h2>
+      <p>When you connect <strong>Xero</strong> or <strong>QuickBooks Online</strong>, AuraTradie only sends draft/unsent invoices and reads organisation/contact/item details you authorise. When you connect <strong>Gmail</strong>, AuraTradie only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail, Xero, or QuickBooks data with third-party advertisers.</p>
       <h2>3. Payments (Stripe)</h2>
-      <p>Subscription payments are processed directly by <strong>Stripe</strong>. AuraTradie never stores your full card number or CVV on our servers.</p>
+      <p>Subscription payments are processed directly by <strong>Stripe</strong> in ${escapeHtml(rule.currency)}. AuraTradie never stores your full card number or CVV on our servers.</p>
       <h2>4. Data Storage &amp; Deletion</h2>
       <p>Your Job Vault, quotes, invoices, and receipts are scoped privately to your account. You can delete items anytime via the Recycle Bin or contact us to request full account deletion.</p>
       <h2>5. Contact</h2>
       <p>${contactLine}</p>`
     : `
-      <p>By using AuraTradie (<strong>auratradie.com</strong>), you agree to these Terms of Service.</p>
+      <p>By using AuraTradie (<strong>auratradie.com</strong>) in <strong>${escapeHtml(rule.name)}</strong>, you agree to these Terms of Service (read alongside ${rule.consumerLaw}).</p>
       <h2>1. 7-Day Free Trial &amp; Subscription Billing</h2>
-      <p>New accounts receive a <strong>7-day free trial ($0 due today, credit card required upfront)</strong>. After 7 days, your plan continues at <strong>$49 AUD/month</strong> billed securely via Stripe on the web app. Cancel anytime with 1 click inside AuraTradie before day 7 to pay nothing — or anytime after to stop future charges.</p>
+      <p>New accounts receive a <strong>7-day free trial (${escapeHtml(rule.symbol)}0 due today, credit card required upfront)</strong>. After 7 days, your plan continues at <strong>${escapeHtml(rule.priceDisplay)}</strong> billed securely via Stripe on the web app. Cancel anytime with 1 click inside AuraTradie before day 7 to pay nothing — or anytime after to stop future charges.</p>
       <h2>2. Fair Use</h2>
-      <p>AI invoice, quote, receipt scanning, and assistant features are included under generous monthly fair-use limits designed for solo Australian trade operators.</p>
-      <h2>3. Draft Invoices &amp; Tax Summary Disclaimer</h2>
-      <p>Xero pushes are always created as <strong>Draft Invoices</strong> and Gmail emails require your review before sending. Always check client details, dollar amounts, ABN, and GST totals before issuing an invoice. The <strong>Receipt &amp; GST Summary (Accountant CSV)</strong> is an organisational aid only and does <strong>not</strong> constitute tax, accounting, or BAS lodgement advice — confirm all figures with your registered BAS agent or accountant.</p>
+      <p>AI invoice, quote, receipt scanning, and assistant features are included under generous monthly fair-use limits designed for solo ${escapeHtml(rule.name)} trade operators.</p>
+      <h2>3. Draft Invoices &amp; Tax Summary Disclaimer (${escapeHtml(rule.code)})</h2>
+      <p>Xero pushes are always created as <strong>Draft Invoices</strong>, QuickBooks Online invoices are created unsent (<code>EmailStatus: NotSet</code>), and Gmail emails require your review before sending. ${rule.taxDisclaimer}</p>
       <h2>4. Contact</h2>
       <p>${contactLine}</p>`;
   return `<!DOCTYPE html>
@@ -421,14 +542,16 @@ function renderLegalPageHtml(kind = 'privacy') {
     h1{margin:0 0 8px;font-size:26px;color:#fff}
     h2{margin:22px 0 6px;font-size:17px;color:#fde68a}
     p{margin:0 0 12px;font-size:14.5px;color:#cbd5e1}
-    a.back{display:inline-block;margin-bottom:18px;color:#fbbf24;text-decoration:none;font-weight:700;font-size:13.5px}
+    a.back{display:inline-block;margin-bottom:14px;color:#fbbf24;text-decoration:none;font-weight:700;font-size:13.5px}
+    .sw{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 18px}
   </style>
 </head>
 <body>
   <div class="wrap">
     <a class="back" href="/">← Back to AuraTradie</a>
-    <h1>${escapeHtml(isPrivacy ? 'Privacy Policy' : 'Terms of Service')}</h1>
-    <p style="color:#94a3b8;font-size:12.5px">Last updated: December 2026 · ${escapeHtml(cfg.businessName)}</p>
+    <div class="sw" aria-label="Select country terms">${switcherHtml}</div>
+    <h1>${escapeHtml(isPrivacy ? 'Privacy Policy' : 'Terms of Service')} — ${escapeHtml(rule.name)}</h1>
+    <p style="color:#94a3b8;font-size:12.5px">Last updated: December 2026 · ${escapeHtml(cfg.businessName)} · Region: ${escapeHtml(rule.name)} (${escapeHtml(rule.currency)})</p>
     ${bodyHtml}
   </div>
 </body>
@@ -540,8 +663,16 @@ function sanitizeUser(u) {
 function computeBillingSummary(user, isLocal = false) {
   const now = Date.now();
   const stripeConfigured = Boolean((process.env.STRIPE_SECRET_KEY || '').trim());
+  const country = normalizeCountry(user?.country || user?.profile?.country || 'AU');
+  const rule = getCountryRule(country);
+  const regionalPlans = [buildPlanForCountry(country)];
   if (!stripeConfigured || isLocal) {
     return {
+      country,
+      currency: rule.currency,
+      symbol: rule.symbol,
+      priceAmount: rule.priceAmount,
+      priceDisplay: rule.priceDisplay,
       plan: user?.plan && ['solo', 'pro', 'crew'].includes(user.plan) ? user.plan : 'trial',
       planName: isLocal ? '7-Day Free Trial (Local Preview)' : '7-Day Free Trial (Local)',
       status: 'trialing',
@@ -555,11 +686,16 @@ function computeBillingSummary(user, isLocal = false) {
       cancelAtPeriodEnd: Boolean(user?.cancelAtPeriodEnd),
       currentPeriodEnd: user?.currentPeriodEnd || null,
       canCancel: Boolean(user?.stripeSubscriptionId || user?.stripeCustomerId),
-      plans: SAAS_PLANS,
+      plans: regionalPlans,
     };
   }
   if (!user) {
     return {
+      country,
+      currency: rule.currency,
+      symbol: rule.symbol,
+      priceAmount: rule.priceAmount,
+      priceDisplay: rule.priceDisplay,
       plan: 'none',
       planName: 'Card Required for 7-Day Free Trial',
       status: 'card_required',
@@ -573,7 +709,7 @@ function computeBillingSummary(user, isLocal = false) {
       cancelAtPeriodEnd: false,
       currentPeriodEnd: null,
       canCancel: false,
-      plans: SAAS_PLANS,
+      plans: regionalPlans,
     };
   }
   const hasPaidOrStripeTrial =
@@ -585,7 +721,7 @@ function computeBillingSummary(user, isLocal = false) {
     user.subscriptionStatus === 'trialing' && trialEnds > now
       ? Math.max(1, Math.ceil((trialEnds - now) / 86400000))
       : 0;
-  const planObj = SAAS_PLANS.find((p) => p.id === user.plan) || SAAS_PLANS[0];
+  const planObj = regionalPlans[0];
   const statusLabel =
     paymentFailed
       ? 'Payment Failed — Update Card on Web'
@@ -594,9 +730,14 @@ function computeBillingSummary(user, isLocal = false) {
         : user.subscriptionStatus === 'trialing'
           ? `${planObj.name} · 7-Day Free Trial`
           : hasPaidOrStripeTrial
-            ? `${planObj.name} ($${planObj.priceAud}/mo AUD)`
+            ? `${planObj.name} (${rule.priceDisplay})`
             : 'Card Required — Start 7-Day Free Trial';
   return {
+    country,
+    currency: rule.currency,
+    symbol: rule.symbol,
+    priceAmount: rule.priceAmount,
+    priceDisplay: rule.priceDisplay,
     plan: hasPaidOrStripeTrial ? user.plan : 'none',
     planName: statusLabel,
     status: hasPaidOrStripeTrial ? user.subscriptionStatus : (user.subscriptionStatus || 'card_required'),
@@ -612,7 +753,7 @@ function computeBillingSummary(user, isLocal = false) {
     canCancel: Boolean(hasPaidOrStripeTrial && (user.stripeSubscriptionId || user.stripeCustomerId)),
     stripeConfigured: true,
     hasCustomerPortal: Boolean(user.stripeCustomerId),
-    plans: SAAS_PLANS,
+    plans: regionalPlans,
   };
 }
 
@@ -874,29 +1015,54 @@ function saveExpenses(list) {
   saveJsonFile(getScopedDirs().expensesFile, list);
 }
 
-function getAuFinancialYear(dateStr) {
+function getFinancialYear(dateStr, countryCode = 'AU') {
+  const rule = getCountryRule(countryCode);
   const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   const dt = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
   const year = dt.getFullYear();
   const month = dt.getMonth() + 1;
-  // Australian FY runs 1 July to 30 June
-  const startYear = month >= 7 ? year : year - 1;
-  const fyLabel = `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+  if (rule.fyStartMonth === 7) {
+    // AU: 1 July to 30 June
+    const startYear = month >= 7 ? year : year - 1;
+    const fyLabel = `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+    let quarter = 'Q4';
+    if (month >= 7 && month <= 9) quarter = 'Q1';
+    else if (month >= 10 && month <= 12) quarter = 'Q2';
+    else if (month >= 1 && month <= 3) quarter = 'Q3';
+    return { fyLabel, quarter, startYear };
+  }
+  if (rule.fyStartMonth === 4) {
+    // UK: 1 April to 31 March
+    const startYear = month >= 4 ? year : year - 1;
+    const fyLabel = `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+    let quarter = 'Q4';
+    if (month >= 4 && month <= 6) quarter = 'Q1';
+    else if (month >= 7 && month <= 9) quarter = 'Q2';
+    else if (month >= 10 && month <= 12) quarter = 'Q3';
+    return { fyLabel, quarter, startYear };
+  }
+  // US / CA: Jan-Dec calendar tax year
   let quarter = 'Q4';
-  if (month >= 7 && month <= 9) quarter = 'Q1';
-  else if (month >= 10 && month <= 12) quarter = 'Q2';
-  else if (month >= 1 && month <= 3) quarter = 'Q3';
-  return { fyLabel, quarter, startYear };
+  if (month >= 1 && month <= 3) quarter = 'Q1';
+  else if (month >= 4 && month <= 6) quarter = 'Q2';
+  else if (month >= 7 && month <= 9) quarter = 'Q3';
+  return { fyLabel: String(year), quarter, startYear: year };
 }
 
-function normalizeExpenseNumbers(raw = {}) {
+function getAuFinancialYear(dateStr) {
+  return getFinancialYear(dateStr, 'AU');
+}
+
+function normalizeExpenseNumbers(raw = {}, countryCode = 'AU') {
+  const rule = getCountryRule(countryCode);
   const totalIncGst = Math.max(0, Number(raw.totalIncGst) || 0);
   const hasGst = raw.hasGst !== false;
   let gstAmount = 0;
   if (hasGst) {
     const providedGst = raw.gstAmount !== '' && raw.gstAmount !== null && raw.gstAmount !== undefined ? Number(raw.gstAmount) : NaN;
-    gstAmount = Number.isFinite(providedGst) && providedGst >= 0 ? providedGst : totalIncGst / 11;
-    if (gstAmount > totalIncGst) gstAmount = totalIncGst / 11;
+    const fallbackTax = rule.defaultExpenseTaxDivisor > 0 ? totalIncGst / rule.defaultExpenseTaxDivisor : 0;
+    gstAmount = Number.isFinite(providedGst) && providedGst >= 0 ? providedGst : fallbackTax;
+    if (gstAmount > totalIncGst) gstAmount = fallbackTax;
   }
   const exGst = Math.max(0, totalIncGst - gstAmount);
   return {
@@ -914,10 +1080,10 @@ function csvCell(val) {
 }
 
 // =========================================================================
-// DIRECT OFFICIAL OAUTH 2.0 STORAGE & TOKEN REFRESH (GMAIL + XERO)
+// DIRECT OFFICIAL OAUTH 2.0 STORAGE & TOKEN REFRESH (GMAIL + XERO + QUICKBOOKS)
 // =========================================================================
 function loadConnections() {
-  return loadJsonFile(getScopedDirs().connectionsFile, { gmail: null, xero: null, oauthConfig: {} });
+  return loadJsonFile(getScopedDirs().connectionsFile, { gmail: null, xero: null, qbo: null, oauthConfig: {} });
 }
 
 function saveConnections(conn) {
@@ -927,12 +1093,23 @@ function saveConnections(conn) {
 function getOAuthCredentials() {
   const conn = loadConnections();
   const cfg = conn.oauthConfig || {};
+  const rawSandbox = process.env.QBO_SANDBOX !== undefined ? process.env.QBO_SANDBOX : cfg.qboSandbox;
+  const qboSandbox = String(rawSandbox || '').toLowerCase() === 'true' || rawSandbox === true;
   return {
     googleClientId: (process.env.GOOGLE_CLIENT_ID || cfg.googleClientId || '').trim(),
     googleClientSecret: (process.env.GOOGLE_CLIENT_SECRET || cfg.googleClientSecret || '').trim(),
     xeroClientId: (process.env.XERO_CLIENT_ID || cfg.xeroClientId || '').trim(),
     xeroClientSecret: (process.env.XERO_CLIENT_SECRET || cfg.xeroClientSecret || '').trim(),
+    qboClientId: (process.env.QBO_CLIENT_ID || cfg.qboClientId || '').trim(),
+    qboClientSecret: (process.env.QBO_CLIENT_SECRET || cfg.qboClientSecret || '').trim(),
+    qboSandbox,
   };
+}
+
+function getQboApiBase(realmId) {
+  const { qboSandbox } = getOAuthCredentials();
+  const host = qboSandbox ? 'https://sandbox-quickbooks.api.intuit.com' : 'https://quickbooks.api.intuit.com';
+  return `${host}/v3/company/${encodeURIComponent(String(realmId || ''))}`;
 }
 
 async function getValidGmailToken() {
@@ -990,6 +1167,45 @@ async function getValidXeroToken() {
   conn.xero.expiresAt = Date.now() + Number(data.expires_in || 1700) * 1000;
   saveConnections(conn);
   return { accessToken: conn.xero.accessToken, tenantId: conn.xero.tenantId };
+}
+
+async function getValidQboToken() {
+  const conn = loadConnections();
+  const q = conn.qbo;
+  if (!q?.accessToken || !q?.realmId) {
+    throw new Error('QuickBooks Online is not connected yet. Connect QuickBooks in Business Profile.');
+  }
+  if (q.expiresAt && Date.now() < q.expiresAt - 60000) {
+    return { accessToken: q.accessToken, realmId: q.realmId };
+  }
+  if (!q.refreshToken) {
+    return { accessToken: q.accessToken, realmId: q.realmId };
+  }
+
+  const { qboClientId, qboClientSecret } = getOAuthCredentials();
+  if (!qboClientId || !qboClientSecret) throw new Error('Missing QuickBooks OAuth credentials.');
+  const basicAuth = Buffer.from(`${qboClientId}:${qboClientSecret}`).toString('base64');
+  const res = await fetch('https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+      Authorization: `Basic ${basicAuth}`,
+    },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: q.refreshToken,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) {
+    throw new Error(data.error_description || 'Could not refresh QuickBooks token — please reconnect QuickBooks.');
+  }
+  conn.qbo.accessToken = data.access_token;
+  if (data.refresh_token) conn.qbo.refreshToken = data.refresh_token;
+  conn.qbo.expiresAt = Date.now() + Number(data.expires_in || 3500) * 1000;
+  saveConnections(conn);
+  return { accessToken: conn.qbo.accessToken, realmId: conn.qbo.realmId };
 }
 
 function buildMimeEmailRaw({ from, to, subject, text, attachment = null }) {
@@ -1201,12 +1417,12 @@ function pdfCleanText(str) {
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/[\u2013\u2014]/g, '-')
     .replace(/\u2022/g, '|')
-    .replace(/[^\x20-\x7E\n]/g, '')
+    .replace(/[^\x20-\x7E\u00A3\n]/g, '')
     .trim();
 }
 
 function pdfEsc(str) {
-  return pdfCleanText(str).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  return pdfCleanText(str).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)').replace(/\u00A3/g, '\\243');
 }
 
 function pdfWrap(str, maxChars = 78) {
@@ -1276,8 +1492,8 @@ function assemblePdf14({ pages, W, H, logoJpeg = null }) {
 
   const catalogId = addTextObj('');
   const pagesId = addTextObj('');
-  const f1Id = addTextObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
-  const f2Id = addTextObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
+  const f1Id = addTextObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  const f2Id = addTextObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
   let im1Id = 0;
   if (logoJpeg) {
     im1Id = addBinObj(
@@ -1330,7 +1546,8 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   const CW = W - M * 2;
   const accent = hexToPdfRgb(profile.accentColor || '#d97706');
   const rgb = (c) => c.map((v) => v.toFixed(3)).join(' ');
-  const money = (n) => `$${Number(n || 0).toFixed(2)}`;
+  const rule = getCountryRule(inv.country || profile.country || getActiveCountry(profile));
+  const money = (n) => `${rule.symbol}${Number(n || 0).toFixed(2)}`;
   const logoJpeg = extractPdfJpeg(profile.logoDataUrl || '');
 
   const pages = [];
@@ -1382,7 +1599,7 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   const bizMeta = [profile.tradeType, profile.license, profile.phone, profile.email].filter(Boolean).join('  |  ');
   if (bizMeta) text(bizMeta.slice(0, logoJpeg ? 58 : 72), titleX, H - 56, 8.6, false, [0.8, 0.84, 0.88]);
 
-  textRight('TAX INVOICE', W - M, H - 28, 9.5, true, [0.98, 0.75, 0.14]);
+  textRight(rule.invoiceDocTitle, W - M, H - 28, 9.5, true, [0.98, 0.75, 0.14]);
   textRight(inv.invoiceNumber || 'INV-001', W - M, H - 48, 16, true, [1, 1, 1]);
   textRight(`Due: ${inv.dueDate || ''}`, W - M, H - 64, 9, false, [0.8, 0.84, 0.88]);
 
@@ -1481,7 +1698,7 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   strokeRect(totX, y - totH, totW, totH, [0.85, 0.88, 0.92]);
   text('Subtotal', totX + 12, y - 19, 9.5, false, [0.28, 0.33, 0.41]);
   textRight(money(subtotal), totX + totW - 12, y - 19, 9.5, true);
-  text(`Tax / GST (${taxRate}%)`, totX + 12, y - 36, 9.5, false, [0.28, 0.33, 0.41]);
+  text(`${rule.taxName} (${taxRate}%)`, totX + 12, y - 36, 9.5, false, [0.28, 0.33, 0.41]);
   textRight(money(taxAmt), totX + totW - 12, y - 36, 9.5, true);
   drawLine(totX + 10, y - 46, totX + totW - 10, y - 46, [0.79, 0.84, 0.88], 1);
   text('TOTAL DUE', totX + 12, y - 64, 11.5, true, [0.06, 0.09, 0.16]);
@@ -1493,15 +1710,15 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   const pm = pay.method || 'both';
   const payLines = [];
   if (pm === 'cash') {
-    payLines.push('Payment Method: Cash or EFTPOS / Card on Site');
+    payLines.push(`Payment Method: ${rule.cashLabel}`);
   } else {
     if (pm === 'bank' || pm === 'both') {
       if (pay.accountName) payLines.push(`Account Name: ${pay.accountName}`);
-      const bsbAcc = [pay.bsb ? `BSB: ${pay.bsb}` : '', pay.accountNumber ? `Account No: ${pay.accountNumber}` : ''].filter(Boolean).join('     ');
+      const bsbAcc = [pay.bsb ? `${rule.bankCodeLabel}: ${pay.bsb}` : '', pay.accountNumber ? `${rule.bankAccLabel}: ${pay.accountNumber}` : ''].filter(Boolean).join('     ');
       if (bsbAcc) payLines.push(bsbAcc);
     }
     if ((pm === 'payid' || pm === 'both') && pay.payId) {
-      payLines.push(`PayID (Instant Transfer): ${pay.payId}`);
+      payLines.push(`${rule.instantPayLabel}: ${pay.payId}`);
     }
   }
   if (!payLines.length && inv.paymentDetails) {
@@ -1722,7 +1939,8 @@ function buildCleanDocPdfBuffer(doc = {}, profile = {}) {
     });
   }
 
-  text('Cleaned & formatted with AuraTradie (auratradie.com) - Australian Trade Office AI', M, 28, 7.8, false, [0.55, 0.6, 0.68]);
+  const docRule = getCountryRule(profile.country || getActiveCountry(profile));
+  text(`Cleaned & formatted with AuraTradie (auratradie.com) - ${docRule.officeTagline}`, M, 28, 7.8, false, [0.55, 0.6, 0.68]);
 
   if (ops.length) pages.push(ops.join('\n'));
   return assemblePdf14({ pages, W, H, logoJpeg });
@@ -2852,10 +3070,14 @@ async function handleRequest(req, res) {
   }
 
   if (req.method === 'GET' && urlPath === '/privacy') {
-    return sendHtml(res, 200, renderLegalPageHtml('privacy'));
+    const q = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+    const country = normalizeCountry(q.searchParams.get('country') || getActiveCountry());
+    return sendHtml(res, 200, renderLegalPageHtml('privacy', country));
   }
   if (req.method === 'GET' && urlPath === '/terms') {
-    return sendHtml(res, 200, renderLegalPageHtml('terms'));
+    const q = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+    const country = normalizeCountry(q.searchParams.get('country') || getActiveCountry());
+    return sendHtml(res, 200, renderLegalPageHtml('terms', country));
   }
   if (req.method === 'GET' && urlPath === '/api/public-config') {
     return sendJson(res, 200, { ok: true, ...getPublicBusinessConfig() });
@@ -2937,6 +3159,8 @@ async function handleRequest(req, res) {
       const businessName = String(body.businessName || '').trim().slice(0, 80);
       const tradeType = String(body.tradeType || 'Plumbing & Gas').trim().slice(0, 60);
       const phone = String(body.phone || '').trim().slice(0, 40);
+      const country = normalizeCountry(body.country || 'AU');
+      const countryRule = getCountryRule(country);
 
       if (!email || !email.includes('@') || !email.includes('.')) {
         return sendJson(res, 400, { ok: false, error: 'Enter a valid email address.' });
@@ -2965,6 +3189,7 @@ async function handleRequest(req, res) {
         businessName: businessName || existingStripeUser?.businessName || '',
         tradeType: tradeType || existingStripeUser?.tradeType || 'Plumbing & Gas',
         phone: phone || existingStripeUser?.phone || '',
+        country,
         plan: existingStripeUser?.plan && existingStripeUser.plan !== 'none' ? existingStripeUser.plan : (stripeOn ? 'none' : 'trial'),
         subscriptionStatus:
           existingStripeUser?.subscriptionStatus && ['active', 'trialing'].includes(existingStripeUser.subscriptionStatus)
@@ -2980,6 +3205,8 @@ async function handleRequest(req, res) {
           tradeType: tradeType || existingStripeUser?.tradeType || 'Plumbing & Gas',
           phone: phone || existingStripeUser?.phone || '',
           email,
+          country,
+          taxRate: countryRule.defaultTaxRate,
         },
         createdAt: existingStripeUser?.createdAt || new Date().toISOString(),
       };
@@ -3076,7 +3303,10 @@ async function handleRequest(req, res) {
       target.businessName = String(p.businessName || target.businessName || '').trim().slice(0, 80);
       target.tradeType = String(p.tradeType || target.tradeType || 'Plumbing & Gas').trim().slice(0, 60);
       target.phone = String(p.phone || target.phone || '').trim().slice(0, 40);
-      target.profile = { ...(target.profile || {}), ...p };
+      if (p.country || body.country) {
+        target.country = normalizeCountry(p.country || body.country);
+      }
+      target.profile = { ...(target.profile || {}), ...p, country: normalizeCountry(p.country || body.country || target.country || 'AU') };
       if (body.completeOnboarding !== false) {
         target.onboardingDone = true;
       }
@@ -3116,7 +3346,6 @@ async function handleRequest(req, res) {
   if (req.method === 'POST' && urlPath === '/api/billing/checkout') {
     try {
       const body = await readJsonBody(req);
-      const plan = SAAS_PLANS[0];
 
       const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
       if (!stripeKey) {
@@ -3135,6 +3364,8 @@ async function handleRequest(req, res) {
           error: 'Create your AuraTradie account (or sign in) first before starting your 7-day free trial.',
         });
       }
+      const countryRule = getCountryRule(active.country || active.profile?.country || 'AU');
+      const plan = buildPlanForCountry(countryRule.code);
       const baseUrl = getPublicBaseUrl(req);
       const params = new URLSearchParams({
         mode: 'subscription',
@@ -3142,8 +3373,10 @@ async function handleRequest(req, res) {
         success_url: `${baseUrl}/?billing=success&plan=${plan.id}&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${baseUrl}/?billing=cancelled`,
         'metadata[planId]': plan.id,
+        'metadata[country]': countryRule.code,
         'metadata[userId]': active.id,
         'subscription_data[metadata][planId]': plan.id,
+        'subscription_data[metadata][country]': countryRule.code,
         'subscription_data[metadata][userId]': active.id,
         allow_promotion_codes: 'true',
       });
@@ -3162,10 +3395,10 @@ async function handleRequest(req, res) {
         params.set('line_items[0][price]', configuredPriceId);
         params.set('line_items[0][quantity]', '1');
       } else {
-        params.set('line_items[0][price_data][currency]', 'aud');
+        params.set('line_items[0][price_data][currency]', countryRule.stripeCurrency);
         params.set('line_items[0][price_data][unit_amount]', String(plan.unitAmountCents));
         params.set('line_items[0][price_data][recurring][interval]', 'month');
-        params.set('line_items[0][price_data][product_data][name]', `AuraTradie ${plan.name}`);
+        params.set('line_items[0][price_data][product_data][name]', `AuraTradie ${plan.name} (${countryRule.code})`);
         params.set('line_items[0][price_data][product_data][description]', plan.tagline);
         params.set('line_items[0][quantity]', '1');
       }
@@ -3517,6 +3750,7 @@ async function handleRequest(req, res) {
       integrations: {
         gmailConnected: Boolean(conn.gmail?.accessToken),
         xeroConnected: Boolean(conn.xero?.accessToken),
+        qboConnected: Boolean(conn.qbo?.accessToken && conn.qbo?.realmId),
       },
       billing: computeBillingSummary(u, isLocalRequest(req)),
     });
@@ -3903,13 +4137,15 @@ Return ONLY the complete updated JSON object matching the exact same schema.`;
         strata_corporate: 'Crisp, accountable, compliance-focused tone built to get fast approval from property managers, strata committees, and facility managers.',
       }[tone] || 'Warm, reassuring, plain-English Australian tone.';
 
+      const qRule = getCountryRule(profile.country || getActiveCountry(profile));
       const priceRule = targetNum > 0
-        ? `EXACT TOTAL PRICE ANCHOR (MANDATORY): Make the sum of lineItems (qty × unitPrice ex GST) equal EXACTLY $${targetNum.toFixed(2)} ex GST ($${(targetNum * 1.1).toFixed(2)} inc 10% GST). Never undercut or exceed this target.`
+        ? `EXACT TOTAL PRICE ANCHOR (MANDATORY): Make the sum of lineItems (qty × unitPrice ex ${qRule.taxName}) equal EXACTLY ${qRule.symbol}${targetNum.toFixed(2)} ex ${qRule.taxName} (${qRule.symbol}${(targetNum * (1 + qRule.defaultTaxRate / 100)).toFixed(2)} inc ${qRule.defaultTaxRate}% ${qRule.taxName}). Never undercut or exceed this target.`
         : scopeSum > 0
-          ? `KEEP EVERY PRICED ITEM FROM THE TRADIE'S LIST AT ITS EXACT DOLLAR PRICE (ex GST). Only estimate realistic AUD ex GST prices for items the tradie left unpriced.`
-          : `No fixed target price given — price realistically for Australia (AUD ex GST) using Callout $${callout}, Labour $${hourly}/hr, Material Markup ${markup}%. If the tradie wrote a dollar amount inside their notes, make lineItems total match that exact amount.`;
+          ? `KEEP EVERY PRICED ITEM FROM THE ${qRule.tradieWord.toUpperCase()}'S LIST AT ITS EXACT DOLLAR/POUND PRICE (ex ${qRule.taxName}). Only estimate realistic ${qRule.name} (${qRule.currency} ex ${qRule.taxName}) prices for items left unpriced.`
+          : `No fixed target price given — price realistically for ${qRule.name} (${qRule.currency} ex ${qRule.taxName}) using Callout ${qRule.symbol}${callout}, Labour ${qRule.symbol}${hourly}/hr, Material Markup ${markup}%. If a price was written in notes, make lineItems total match it.`;
 
-      const promptText = `You are Australia's #1 High-Converting Trade Quote Copywriter for "${bizName}" (${tradeType}).
+      const promptText = `You are ${qRule.name}'s #1 High-Converting Trade Quote Copywriter for "${bizName}" (${tradeType}).
+Country: ${qRule.name} | Currency: ${qRule.currency} (${qRule.symbol}) | Tax: ${qRule.taxName} (${qRule.defaultTaxRate}% default)
 ${licenseText} | Phone: ${profile.phone || ''} | Email: ${profile.email || ''} | Audience: ${audience} | Date: ${today}.
 Writing Style: ${toneGuide}
 ${scopeListText}
@@ -4518,11 +4754,12 @@ Return ONLY valid JSON:
       const markup = Number(profile.materialMarkupPct ?? 35);
       const hourly = Number(profile.hourlyRate ?? 125);
       const callout = Number(profile.calloutFee ?? 95);
+      const invRule = getCountryRule(profile.country || getActiveCountry(profile));
       const invNo = invoiceNumber.trim() || `INV-${Date.now().toString().slice(-5)}`;
-      const promptText = `You are SiteSnap's Trade Invoice Assistant for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}, tech: ${profile.techName || 'Technician'}).
-Pricing defaults: Callout Fee $${callout}, Hourly Labour $${hourly}/hr, Parts Markup +${markup}%.
+      const promptText = `You are AuraTradie's Trade Invoice Assistant for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}, tech: ${profile.techName || 'Technician'}) operating in ${invRule.name} (${invRule.currency}, ${invRule.symbol}, ${invRule.taxName}, ${invRule.bizIdLabel}).
+Pricing defaults: Callout Fee ${invRule.symbol}${callout}, Hourly Labour ${invRule.symbol}${hourly}/hr, Parts Markup +${markup}%.
 Known inputs (use if provided, or extract from receipts/notes):
-- Invoice #: ${invNo} | Issue Date: ${issueDate} | Due in: ${dueDays} days | Tax/GST Rate: ${taxRate}%
+- Invoice #: ${invNo} | Issue Date: ${issueDate} | Due in: ${dueDays} days | ${invRule.taxName} Rate: ${taxRate}%
 - Client: ${clientName || 'extract if visible'} | Email: ${clientEmail || 'extract if visible'} | Address: ${propertyAddress || 'extract if visible'}
 - Payment details: ${paymentDetails || profile.paymentDetails || 'Include on invoice'}
 - Rough Notes / Job Details: "${notes || '(See attached receipt / work order images)'}"
@@ -4622,6 +4859,14 @@ Return ONLY valid JSON:
         tenantId: conn.xero?.tenantId || '',
         redirectUri: `${baseUrl}/api/oauth/xero/callback`,
       },
+      qbo: {
+        configured: Boolean(creds.qboClientId && creds.qboClientSecret),
+        connected: Boolean(conn.qbo?.accessToken && conn.qbo?.realmId),
+        companyName: conn.qbo?.companyName || '',
+        realmId: conn.qbo?.realmId || '',
+        sandbox: Boolean(creds.qboSandbox),
+        redirectUri: `${baseUrl}/api/oauth/qbo/callback`,
+      },
     });
   }
 
@@ -4634,6 +4879,9 @@ Return ONLY valid JSON:
       if (body.googleClientSecret !== undefined && String(body.googleClientSecret).trim()) conn.oauthConfig.googleClientSecret = String(body.googleClientSecret).trim();
       if (body.xeroClientId !== undefined && String(body.xeroClientId).trim()) conn.oauthConfig.xeroClientId = String(body.xeroClientId).trim();
       if (body.xeroClientSecret !== undefined && String(body.xeroClientSecret).trim()) conn.oauthConfig.xeroClientSecret = String(body.xeroClientSecret).trim();
+      if (body.qboClientId !== undefined && String(body.qboClientId).trim()) conn.oauthConfig.qboClientId = String(body.qboClientId).trim();
+      if (body.qboClientSecret !== undefined && String(body.qboClientSecret).trim()) conn.oauthConfig.qboClientSecret = String(body.qboClientSecret).trim();
+      if (body.qboSandbox !== undefined) conn.oauthConfig.qboSandbox = Boolean(body.qboSandbox);
       saveConnections(conn);
       return sendJson(res, 200, { ok: true });
     } catch (err) {
@@ -4914,8 +5162,205 @@ Return ONLY valid JSON:
     }
   }
 
-  // =========================================================================
-  // 11. SUPER-ADVANCED SMART TRADE CALENDAR & AI DISPATCH SCHEDULER
+  // QuickBooks Online OAuth 2.0 Start -> Official Intuit Login
+  if (req.method === 'GET' && urlPath === '/api/oauth/qbo/start') {
+    const { qboClientId, qboClientSecret } = getOAuthCredentials();
+    if (!qboClientId || !qboClientSecret) {
+      return sendHtml(res, 400, '<h2>QuickBooks Online Client ID &amp; Secret not set yet.</h2><p>Go to Business Profile &rarr; OAuth Keys Setup and paste your Intuit QuickBooks Client ID &amp; Client Secret first (or set <code>QBO_CLIENT_ID</code> and <code>QBO_CLIENT_SECRET</code> on Render).</p><p><a href="/">Return to AuraTradie</a></p>');
+    }
+    const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/qbo/callback`;
+    const authUrl = `https://appcenter.intuit.com/connect/oauth2?${new URLSearchParams({
+      client_id: qboClientId,
+      response_type: 'code',
+      scope: 'com.intuit.quickbooks.accounting',
+      redirect_uri: redirectUri,
+      state: crypto.randomBytes(8).toString('hex'),
+    }).toString()}`;
+    res.writeHead(302, { Location: authUrl });
+    res.end();
+    return;
+  }
+
+  // QuickBooks Online OAuth 2.0 Callback
+  if (req.method === 'GET' && urlPath === '/api/oauth/qbo/callback') {
+    try {
+      const parsed = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+      const code = parsed.searchParams.get('code');
+      const realmId = parsed.searchParams.get('realmId');
+      const errParam = parsed.searchParams.get('error');
+      if (errParam) return sendHtml(res, 400, `<h2>QuickBooks connection cancelled: ${escapeHtml(errParam)}</h2><p><a href="/">Return to AuraTradie</a></p>`);
+      if (!code || !realmId) return sendHtml(res, 400, '<h2>Missing authorization code or company ID (realmId).</h2><p><a href="/">Return to AuraTradie</a></p>');
+
+      const { qboClientId, qboClientSecret } = getOAuthCredentials();
+      const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/qbo/callback`;
+      const basicAuth = Buffer.from(`${qboClientId}:${qboClientSecret}`).toString('base64');
+      const tokRes = await fetch('https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json',
+          Authorization: `Basic ${basicAuth}`,
+        },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirectUri,
+        }),
+      });
+      const tok = await tokRes.json().catch(() => ({}));
+      if (!tokRes.ok || !tok.access_token) {
+        return sendHtml(res, 400, `<h2>QuickBooks token error</h2><pre>${escapeHtml(JSON.stringify(tok))}</pre><p><a href="/">Return to AuraTradie</a></p>`);
+      }
+
+      let companyName = 'QuickBooks Company';
+      try {
+        const apiBase = getQboApiBase(realmId);
+        const ciRes = await fetch(`${apiBase}/companyinfo/${encodeURIComponent(realmId)}?minorversion=65`, {
+          headers: { Authorization: `Bearer ${tok.access_token}`, Accept: 'application/json' },
+        });
+        const ciData = await ciRes.json().catch(() => ({}));
+        if (ciRes.ok && ciData?.CompanyInfo?.CompanyName) {
+          companyName = ciData.CompanyInfo.CompanyName;
+        }
+      } catch { /* non-fatal */ }
+
+      const conn = loadConnections();
+      conn.qbo = {
+        accessToken: tok.access_token,
+        refreshToken: tok.refresh_token || '',
+        expiresAt: Date.now() + Number(tok.expires_in || 3500) * 1000,
+        realmId: String(realmId),
+        companyName,
+        connectedAt: new Date().toISOString(),
+      };
+      saveConnections(conn);
+      res.writeHead(302, { Location: '/?connected=qbo' });
+      res.end();
+      return;
+    } catch (err) {
+      return sendHtml(res, 500, `<h2>QuickBooks connection error</h2><p>${escapeHtml(err.message)}</p><p><a href="/">Return to AuraTradie</a></p>`);
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/oauth/qbo/disconnect') {
+    const conn = loadConnections();
+    conn.qbo = null;
+    saveConnections(conn);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Push Invoice Directly to Connected QuickBooks Online Account (Review-First / Unsent)
+  if (req.method === 'POST' && urlPath === '/api/qbo/invoice') {
+    try {
+      const body = await readJsonBody(req);
+      const { invoice = {} } = body;
+      const lineItems = Array.isArray(invoice.lineItems) ? invoice.lineItems : [];
+      if (!lineItems.length) {
+        return sendJson(res, 400, { ok: false, error: 'Invoice needs at least one line item before pushing to QuickBooks.' });
+      }
+      const { accessToken, realmId } = await getValidQboToken();
+      const apiBase = getQboApiBase(realmId);
+      const qboHeaders = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      };
+      const escQbo = (v) => String(v || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+      // 1) Find or create Customer in QuickBooks
+      const customerName = String(invoice.clientName || 'Trade Client').trim().slice(0, 100) || 'Trade Client';
+      let customerId = '';
+      const custQuery = `SELECT Id, DisplayName FROM Customer WHERE DisplayName = '${escQbo(customerName)}' MAXRESULTS 1`;
+      const qCustRes = await fetch(`${apiBase}/query?query=${encodeURIComponent(custQuery)}&minorversion=65`, { headers: qboHeaders });
+      const qCustData = await qCustRes.json().catch(() => ({}));
+      const foundCust = qCustData?.QueryResponse?.Customer?.[0];
+      if (foundCust?.Id) {
+        customerId = String(foundCust.Id);
+      } else {
+        const custPayload = {
+          DisplayName: customerName,
+          ...(invoice.clientEmail ? { PrimaryEmailAddr: { Address: String(invoice.clientEmail).trim() } } : {}),
+          ...(invoice.clientPhone ? { PrimaryPhone: { FreeFormNumber: String(invoice.clientPhone).trim() } } : {}),
+        };
+        const cCustRes = await fetch(`${apiBase}/customer?minorversion=65`, {
+          method: 'POST',
+          headers: qboHeaders,
+          body: JSON.stringify(custPayload),
+        });
+        const cCustData = await cCustRes.json().catch(() => ({}));
+        if (!cCustRes.ok || !cCustData?.Customer?.Id) {
+          const msg = cCustData?.Fault?.Error?.[0]?.Detail || cCustData?.Fault?.Error?.[0]?.Message || `Could not create QuickBooks customer (${cCustRes.status})`;
+          return sendJson(res, 502, { ok: false, error: msg });
+        }
+        customerId = String(cCustData.Customer.Id);
+      }
+
+      // 2) Find a Service/NonInventory Item (falls back to '1' which QBO defaults to Services)
+      let serviceItemId = '1';
+      try {
+        const itemQuery = `SELECT Id, Name, Type FROM Item WHERE Type IN ('Service', 'NonInventory') AND Active = true MAXRESULTS 1`;
+        const qItemRes = await fetch(`${apiBase}/query?query=${encodeURIComponent(itemQuery)}&minorversion=65`, { headers: qboHeaders });
+        const qItemData = await qItemRes.json().catch(() => ({}));
+        const foundItem = qItemData?.QueryResponse?.Item?.[0];
+        if (foundItem?.Id) serviceItemId = String(foundItem.Id);
+      } catch { /* fallback to '1' */ }
+
+      // 3) Build QuickBooks Invoice (EmailStatus: 'NotSet' keeps it review-first / unsent)
+      const taxRate = Number(invoice.taxRate ?? 0);
+      const taxCodeValue = taxRate > 0 ? 'TAX' : 'NON';
+      const qboLines = lineItems.map((li) => {
+        const qty = Math.max(0.01, Number(li.qty || 1));
+        const unitPrice = Number(li.unitPrice || 0);
+        const amount = Number((qty * unitPrice).toFixed(2));
+        return {
+          Amount: amount,
+          DetailType: 'SalesItemLineDetail',
+          Description: String(li.description || 'Trade Work').trim().slice(0, 4000),
+          SalesItemLineDetail: {
+            ItemRef: { value: serviceItemId },
+            Qty: qty,
+            UnitPrice: unitPrice,
+            TaxCodeRef: { value: taxCodeValue },
+          },
+        };
+      });
+
+      const docNumber = invoice.invoiceNumber ? String(invoice.invoiceNumber).trim().slice(0, 21) : undefined;
+      const qboPayload = {
+        CustomerRef: { value: customerId, name: customerName },
+        ...(docNumber ? { DocNumber: docNumber } : {}),
+        TxnDate: invoice.issueDate || new Date().toISOString().slice(0, 10),
+        DueDate: invoice.dueDate || invoice.issueDate || new Date().toISOString().slice(0, 10),
+        EmailStatus: 'NotSet',
+        ...(invoice.clientEmail ? { BillEmail: { Address: String(invoice.clientEmail).trim() } } : {}),
+        ...(invoice.jobTitle || invoice.propertyAddress
+          ? { CustomerMemo: { value: String(invoice.jobTitle || invoice.propertyAddress).trim().slice(0, 1000) } }
+          : {}),
+        Line: qboLines,
+      };
+
+      const resQ = await fetch(`${apiBase}/invoice?minorversion=65`, {
+        method: 'POST',
+        headers: qboHeaders,
+        body: JSON.stringify(qboPayload),
+      });
+      const data = await resQ.json().catch(() => ({}));
+      if (!resQ.ok || !data?.Invoice?.Id) {
+        const msg = data?.Fault?.Error?.[0]?.Detail || data?.Fault?.Error?.[0]?.Message || `QuickBooks error (${resQ.status})`;
+        return sendJson(res, 502, { ok: false, error: msg });
+      }
+      const created = data.Invoice;
+      return sendJson(res, 200, {
+        ok: true,
+        qboInvoiceId: String(created.Id),
+        invoiceNumber: created.DocNumber || invoice.invoiceNumber || '',
+        total: created.TotalAmt,
+        emailStatus: created.EmailStatus || 'NotSet',
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
   // =========================================================================
   if (req.method === 'GET' && urlPath === '/api/calendar/events') {
     const events = loadCalendarEvents().sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
@@ -5130,12 +5575,13 @@ Return ONLY valid JSON:
       let cacheDirty = false;
       const results = {};
 
+      const geoRule = getCountryRule(body.country || getActiveCountry());
       const lookupOne = async (qStr) => {
-        const key = qStr.trim().toLowerCase();
-        if (!key) return null;
+        const key = `${geoRule.geoCode}:${qStr.trim().toLowerCase()}`;
+        if (!qStr.trim()) return null;
         if (cache[key]) return cache[key];
         try {
-          const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=au&limit=1&q=${encodeURIComponent(qStr)}`;
+          const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=${geoRule.geoCode}&limit=1&q=${encodeURIComponent(qStr)}`;
           const r = await fetch(url, {
             headers: {
               'User-Agent': 'AuraTradie/2.0 (https://www.auratradie.com)',
@@ -5173,16 +5619,16 @@ Return ONLY valid JSON:
           continue;
         }
 
-        const fullQ = [addr, sub, 'Australia'].filter(Boolean).join(', ');
+        const fullQ = [addr, sub, geoRule.geoName].filter(Boolean).join(', ');
         let hit = await lookupOne(fullQ);
         if (!hit && addr) {
           const cleanStreet = addr.replace(/^(?:unit|apt|suite|shop|lot|flat)\s*[a-z0-9-]+\s*[/,]?\s*/i, '').replace(/^[a-z0-9]+\s*\/\s*/i, '').trim();
           if (cleanStreet && cleanStreet !== addr) {
-            hit = await lookupOne([cleanStreet, sub, 'Australia'].filter(Boolean).join(', '));
+            hit = await lookupOne([cleanStreet, sub, geoRule.geoName].filter(Boolean).join(', '));
           }
         }
         if (!hit && sub) {
-          hit = await lookupOne(`${sub}, Australia`);
+          hit = await lookupOne(`${sub}, ${geoRule.geoName}`);
         }
         if (hit) {
           results[id] = hit;
@@ -5473,9 +5919,10 @@ Return ONLY valid JSON: {"text":""}`;
       const existingFolders = loadVaultFolders();
       const existingItems = loadVaultIndex();
       const allExpenses = loadExpenses();
-      const nowFy = getAuFinancialYear(new Date().toISOString().slice(0, 10));
-      const fyExpenses = allExpenses.filter((e) => getAuFinancialYear(e.date).fyLabel === nowFy.fyLabel);
-      const qExpenses = fyExpenses.filter((e) => getAuFinancialYear(e.date).quarter === nowFy.quarter);
+      const nowCountry = getActiveCountry();
+      const nowFy = getFinancialYear(new Date().toISOString().slice(0, 10), nowCountry);
+      const fyExpenses = allExpenses.filter((e) => getFinancialYear(e.date, nowCountry).fyLabel === nowFy.fyLabel);
+      const qExpenses = fyExpenses.filter((e) => getFinancialYear(e.date, nowCountry).quarter === nowFy.quarter);
       const sumExp = (list) => ({
         count: list.length,
         totalIncGst: Number(list.reduce((s, x) => s + (Number(x.totalIncGst) || 0), 0).toFixed(2)),
@@ -6056,8 +6503,8 @@ Return ONLY valid JSON: {"supplier":"","supplierAbn":"","date":"${today}","invoi
             totalIncGst: extracted.totalIncGst,
             gstAmount: extracted.gstAmount,
             hasGst: extracted.hasGst,
-          });
-          const fy = getAuFinancialYear(date);
+          }, nowCountry);
+          const fy = getFinancialYear(date, nowCountry);
           const receiptPhotos = images.length ? persistVaultImages(expId, images.slice(0, 4), 'receipt') : [];
           const expEntry = {
             id: expId,
@@ -6110,7 +6557,7 @@ Return ONLY valid JSON: {"supplier":"","supplierAbn":"","date":"${today}","invoi
           const prevFyLabel = `${nowFy.startYear - 1}-${String(nowFy.startYear % 100).padStart(2, '0')}`;
           const matched = loadExpenses().filter((item) => {
             if (category && category !== 'all' && item.category !== category) return false;
-            const fy = getAuFinancialYear(item.date);
+            const fy = getFinancialYear(item.date, nowCountry);
             if (period === 'all') return true;
             if (period === 'fy_current') return fy.fyLabel === nowFy.fyLabel;
             if (period === 'fy_prev') return fy.fyLabel === prevFyLabel;
@@ -7197,16 +7644,18 @@ Return ONLY valid JSON:
       if ((!Array.isArray(images) || !images.length) && !String(voiceNote || '').trim()) {
         return sendJson(res, 400, { ok: false, error: 'Snap or upload a receipt photo (or add a quick note) first.' });
       }
+      const expCountry = getActiveCountry();
+      const expRule = getCountryRule(expCountry);
       const todayIso = new Date().toISOString().slice(0, 10);
-      const promptText = `You are an Australian Trade Bookkeeping & BAS Receipt OCR assistant.
-Extract the EXACT real details from the attached Australian receipt / tax invoice photo(s) (and optional spoken note below).
+      const promptText = `You are a ${expRule.name} Trade Bookkeeping Receipt OCR assistant (${expRule.currency}, ${expRule.symbol}, ${expRule.taxName}).
+Extract the EXACT real details from the attached ${expRule.name} receipt / invoice photo(s) (and optional spoken note below).
 Today's date (fallback ONLY if no date is visible): ${todayIso}.
-Optional tradie note: "${String(voiceNote || '').trim()}"
+Optional note: "${String(voiceNote || '').trim()}"
 
 CRITICAL RULES:
-- NEVER invent numbers, ABNs, or items you cannot read. Leave unreadable fields blank or 0.
-- Watch carefully for Australian GST: standard GST is 1/11 of total (10%). If the receipt explicitly shows GST = $0.00 or "GST-Free" (e.g. bank fee, rego fee, basic food), set "hasGst": false and "gstAmount": 0.
-- If the receipt shows a valid ABN and total >= $82.50 (or states "Tax Invoice"), set "isTaxInvoice": true.
+- NEVER invent numbers, tax IDs, or items you cannot read. Leave unreadable fields blank or 0.
+- Watch carefully for ${expRule.name} ${expRule.taxName}: standard default rate is ${expRule.defaultTaxRate}%. If the receipt explicitly shows tax = 0 or exempt, set "hasGst": false and "gstAmount": 0.
+- If the receipt shows a valid ${expRule.bizIdLabel} / tax invoice details (or states "Tax Invoice" / "VAT Invoice"), set "isTaxInvoice": true.
 - Pick the single best category from this EXACT list:
   "Materials & Parts", "Fuel & Vehicle", "Tools & Equipment", "Subcontractors", "Workwear & PPE", "Software & Phone", "Insurance & Rego", "Disposal & Tip Fees", "Parking & Tolls", "Meals & Crew", "Other"
 - Pick the best paymentMethod from:
@@ -7214,10 +7663,10 @@ CRITICAL RULES:
 
 Return ONLY valid JSON:
 {
-  "supplier": "Exact store/supplier name (e.g. Bunnings Warehouse, Reece Plumbing, BP)",
-  "supplierAbn": "11-digit ABN formatted XX XXX XXX XXX if visible, else empty string",
+  "supplier": "Exact store/supplier name (e.g. ${expRule.supplierExamples})",
+  "supplierAbn": "${expRule.bizIdLabel} if visible, else empty string",
   "date": "YYYY-MM-DD",
-  "invoiceRef": "Receipt / tax invoice number if visible",
+  "invoiceRef": "Receipt / invoice number if visible",
   "totalIncGst": 0.00,
   "gstAmount": 0.00,
   "hasGst": true,
@@ -7240,7 +7689,7 @@ Return ONLY valid JSON:
         totalIncGst: parsed.totalIncGst,
         gstAmount: parsed.gstAmount,
         hasGst: parsed.hasGst,
-      });
+      }, expCountry);
       const validDate = /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.date || '')) ? parsed.date : todayIso;
       return sendJson(res, 200, {
         ok: true,
@@ -7266,22 +7715,27 @@ Return ONLY valid JSON:
 
   if (req.method === 'GET' && urlPath === '/api/expenses') {
     const items = loadExpenses().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-    return sendJson(res, 200, { ok: true, items, currentFy: getAuFinancialYear(new Date().toISOString().slice(0, 10)) });
+    const cCode = getActiveCountry();
+    return sendJson(res, 200, { ok: true, items, country: cCode, currentFy: getFinancialYear(new Date().toISOString().slice(0, 10), cCode) });
   }
 
   if (req.method === 'GET' && urlPath === '/api/expenses/export-csv') {
     const parsed = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
     const period = String(parsed.searchParams.get('period') || 'all').toLowerCase();
     const category = String(parsed.searchParams.get('category') || 'all').trim();
-    const nowFy = getAuFinancialYear(new Date().toISOString().slice(0, 10));
+    const expCountry = getActiveCountry();
+    const expRule = getCountryRule(expCountry);
+    const nowFy = getFinancialYear(new Date().toISOString().slice(0, 10), expCountry);
     const targetFy = String(parsed.searchParams.get('fy') || nowFy.fyLabel);
-    const prevFyLabel = `${nowFy.startYear - 1}-${String(nowFy.startYear % 100).padStart(2, '0')}`;
+    const prevFyLabel = expRule.fyStartMonth === 1
+      ? String(nowFy.startYear - 1)
+      : `${nowFy.startYear - 1}-${String(nowFy.startYear % 100).padStart(2, '0')}`;
 
     const all = loadExpenses();
     const filtered = all
       .filter((item) => {
         if (category && category !== 'all' && item.category !== category) return false;
-        const fy = getAuFinancialYear(item.date);
+        const fy = getFinancialYear(item.date, expCountry);
         if (period === 'all') return true;
         if (period === 'fy_current') return fy.fyLabel === nowFy.fyLabel;
         if (period === 'fy_prev') return fy.fyLabel === prevFyLabel;
@@ -7296,20 +7750,21 @@ Return ONLY valid JSON:
     const totalInc = filtered.reduce((s, x) => s + (Number(x.totalIncGst) || 0), 0);
     const totalGstClaimable = filtered.reduce((s, x) => s + (x.hasGst !== false ? (Number(x.gstAmount) || 0) : 0), 0);
     const totalExGst = filtered.reduce((s, x) => s + (Number(x.exGst) || 0), 0);
-    const missingTaxInvCount = filtered.filter((x) => x.hasGst !== false && Number(x.totalIncGst) >= 82.5 && x.isTaxInvoice === false).length;
+    const threshold = expRule.receiptTaxThreshold;
+    const missingTaxInvCount = filtered.filter((x) => x.hasGst !== false && Number(x.totalIncGst) >= threshold && x.isTaxInvoice === false).length;
 
     const lines = [
-      ['AuraTradie — Australian BAS & Expense Ledger (AUD)'].map(csvCell).join(','),
+      [expRule.csvTitle].map(csvCell).join(','),
       ['Export Period', period === 'all' ? 'All Time' : `${period.toUpperCase()} (${targetFy})`, 'Category Filter', category === 'all' ? 'All Categories' : category].map(csvCell).join(','),
       ['Generated Date', new Date().toISOString().slice(0, 10), 'Total Receipts', filtered.length].map(csvCell).join(','),
-      ['Total Purchases (inc GST)', totalInc.toFixed(2), 'Estimated GST Included (Confirm with Accountant)', totalGstClaimable.toFixed(2)].map(csvCell).join(','),
-      ['Total Ex-GST Deductions', totalExGst.toFixed(2), 'Missing Tax Invoices (>= $82.50)', missingTaxInvCount].map(csvCell).join(','),
+      [`Total Purchases (inc ${expRule.taxName})`, totalInc.toFixed(2), expRule.csvTaxSummaryLabel, totalGstClaimable.toFixed(2)].map(csvCell).join(','),
+      [`Total Ex-${expRule.taxName} Deductions`, totalExGst.toFixed(2), `Missing Tax Receipts (>= ${expRule.symbol}${threshold.toFixed(2)})`, missingTaxInvCount].map(csvCell).join(','),
       '',
-      ['Date', 'AU FY', 'BAS Quarter', 'Supplier', 'Supplier ABN', 'Receipt / Inv #', 'Category', 'Valid Tax Invoice', 'GST Status', 'Ex-GST (AUD)', 'GST Claimable (AUD)', 'Total Inc GST (AUD)', 'Payment Method', 'Job / Client Tag', 'Notes'].map(csvCell).join(','),
+      ['Date', expRule.fyColumnLabel, expRule.quarterColumnLabel, 'Supplier', `Supplier ${expRule.bizIdLabel}`, 'Receipt / Inv #', 'Category', 'Valid Tax Receipt', `${expRule.taxName} Status`, `Ex-${expRule.taxName} (${expRule.currency})`, `${expRule.taxName} (${expRule.currency})`, `Total Inc ${expRule.taxName} (${expRule.currency})`, 'Payment Method', 'Job / Client Tag', 'Notes'].map(csvCell).join(','),
     ];
 
     filtered.forEach((it) => {
-      const fy = getAuFinancialYear(it.date);
+      const fy = getFinancialYear(it.date, expCountry);
       lines.push([
         it.date || '',
         fy.fyLabel,
@@ -7319,7 +7774,7 @@ Return ONLY valid JSON:
         it.invoiceRef || '',
         it.category || 'Other',
         it.isTaxInvoice === false ? 'NO' : 'YES',
-        it.hasGst === false ? 'GST-Free' : 'GST 10%',
+        it.hasGst === false ? expRule.csvTaxFreeLabel : expRule.csvTaxRateLabel,
         (Number(it.exGst) || 0).toFixed(2),
         (it.hasGst === false ? 0 : (Number(it.gstAmount) || 0)).toFixed(2),
         (Number(it.totalIncGst) || 0).toFixed(2),
@@ -7335,7 +7790,7 @@ Return ONLY valid JSON:
     ].map(csvCell).join(','));
 
     const csv = `\uFEFF${lines.join('\r\n')}`;
-    const fname = `AuraTradie-BAS-Expenses-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
+    const fname = `AuraTradie-${expCountry}-Expenses-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
     res.writeHead(200, {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${fname}"`,
@@ -7350,15 +7805,16 @@ Return ONLY valid JSON:
       const body = await readJsonBody(req);
       const id = `exp-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || '')) ? body.date : new Date().toISOString().slice(0, 10);
+      const cCode = getActiveCountry();
       const nums = normalizeExpenseNumbers({
         totalIncGst: body.totalIncGst,
         gstAmount: body.gstAmount,
         hasGst: body.hasGst,
-      });
+      }, cCode);
       const receiptPhotos = Array.isArray(body.receiptPhotos) && body.receiptPhotos.length
         ? persistVaultImages(id, body.receiptPhotos.slice(0, 4), 'receipt')
         : [];
-      const fy = getAuFinancialYear(date);
+      const fy = getFinancialYear(date, cCode);
       const entry = {
         id,
         supplier: String(body.supplier || 'Unknown Supplier').trim(),
@@ -7448,12 +7904,13 @@ Return ONLY valid JSON:
       if (idx === -1) return sendJson(res, 404, { ok: false, error: 'Expense not found.' });
       const prev = all[idx];
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || prev.date)) ? (body.date || prev.date) : prev.date;
-      const fy = getAuFinancialYear(date);
+      const cCode = getActiveCountry();
+      const fy = getFinancialYear(date, cCode);
       const nums = normalizeExpenseNumbers({
         totalIncGst: body.totalIncGst ?? prev.totalIncGst,
         gstAmount: body.gstAmount ?? prev.gstAmount,
         hasGst: body.hasGst ?? prev.hasGst,
-      });
+      }, cCode);
       all[idx] = {
         ...prev,
         supplier: body.supplier !== undefined ? String(body.supplier).trim() : prev.supplier,

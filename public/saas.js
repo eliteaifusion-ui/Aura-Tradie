@@ -1,5 +1,6 @@
 // AuraTradie SaaS Engine: Command Home, Multi-Tradie Auth, 60-Sec Onboarding,
 // Web-Only Stripe Billing (with Native Companion Guard), Mobile Drawer & PWA Install.
+import { getCountryRule, normalizeCountry, detectBrowserCountry } from './regions.js';
 
 export function initSaasPlatform(ctx) {
   const {
@@ -94,21 +95,83 @@ export function initSaasPlatform(ctx) {
     });
   });
 
+  let lpCountry = (() => {
+    try {
+      const saved = localStorage.getItem('auratradie_lp_country');
+      if (saved) return normalizeCountry(saved);
+    } catch { /* ignore */ }
+    return detectBrowserCountry();
+  })();
+
+  function applyLandingCountry(code) {
+    lpCountry = normalizeCountry(code);
+    const rule = getCountryRule(lpCountry);
+    try { localStorage.setItem('auratradie_lp_country', lpCountry); } catch { /* ignore */ }
+    document.querySelectorAll('#lp-country-switcher button[data-lpc]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.lpc === lpCountry);
+    });
+    const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    setTxt('lp-eyebrow-region', `Built for Solo ${rule.name} ${rule.tradiePlural}`);
+    const h1 = $('lp-hero-h1');
+    if (h1) h1.innerHTML = `Speak a Job From Your ${rule.vehicleWord.charAt(0).toUpperCase() + rule.vehicleWord.slice(1)}. Send the <span>Invoice in 15 Seconds</span>.`;
+    const sub = $('lp-hero-sub');
+    if (sub) {
+      sub.textContent = rule.code === 'AU'
+        ? 'Built for solo plumbers, sparkies, chippies, and HVAC operators. Talk into your phone to build branded PDF invoices, SMS quotes, Xero drafts, and receipt summaries—no night-time typing.'
+        : `Built for solo plumbers, electricians, HVAC techs, and carpenters in ${rule.name}. Talk into your phone to build branded PDF invoices, SMS quotes, QuickBooks & Xero drafts, and ${rule.taxName} receipt summaries—no night-time typing.`;
+    }
+    setTxt('lp-trust-acct', rule.code === 'US' ? 'QuickBooks, Xero & Gmail Review' : 'Xero Drafts & Gmail Review');
+    setTxt('lp-trust-tax', rule.taxLabelShort);
+    setTxt('lp-inv-biz-meta', rule.sampleBizMeta);
+    setTxt('lp-inv-doc-type', rule.invoiceDocTitle);
+    const addrEl = $('lp-inv-addr');
+    if (addrEl) addrEl.innerHTML = `<strong style="color:#64748b; font-size:10px; text-transform:uppercase; display:block">Bill To</strong>Sarah Mitchell<br/>${escapeHtml(rule.sampleAddress)}`;
+    const payEl = $('lp-inv-paybox');
+    if (payEl) payEl.innerHTML = `<strong>Pay via Bank Transfer or ${escapeHtml(rule.instantPayLabel)}</strong>${escapeHtml(rule.samplePayLine1)}<br/>${escapeHtml(rule.samplePayLine2)}`;
+    const subAmt = 360;
+    const taxAmt = subAmt * (rule.defaultTaxRate / 100);
+    const totAmt = subAmt + taxAmt;
+    setTxt('lp-inv-u1', `${rule.symbol}125.00`);
+    setTxt('lp-inv-a1', `${rule.symbol}250.00`);
+    setTxt('lp-inv-u2', `${rule.symbol}110.00`);
+    setTxt('lp-inv-a2', `${rule.symbol}110.00`);
+    setTxt('lp-inv-sub', `${rule.symbol}${subAmt.toFixed(2)}`);
+    setTxt('lp-inv-tax-lbl', `${rule.taxName} (${rule.defaultTaxRate}%)`);
+    setTxt('lp-inv-tax', `${rule.symbol}${taxAmt.toFixed(2)}`);
+    setTxt('lp-inv-tot-lbl', `Total Due (${rule.currency})`);
+    setTxt('lp-inv-tot', `${rule.symbol}${totAmt.toFixed(2)}`);
+    setTxt('lp-price-amount', `${rule.symbol}${rule.priceAmount}`);
+    setTxt('lp-price-curr', ` ${rule.currency}/mo`);
+    const pTaxLi = $('lp-price-tax-li');
+    if (pTaxLi) pTaxLi.innerHTML = `<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Glovebox Receipt &amp; ${escapeHtml(rule.taxName)} Summary (Accountant CSV)`;
+    setTxt('lp-footer-region', `Built for ${rule.name} Trades`);
+    if ($('lp-link-privacy')) $('lp-link-privacy').href = `/privacy?country=${lpCountry}`;
+    if ($('lp-link-terms')) $('lp-link-terms').href = `/terms?country=${lpCountry}`;
+    if ($('pw-country')) $('pw-country').value = lpCountry;
+    if ($('auth-country')) $('auth-country').value = lpCountry;
+    updateRoiCalc();
+  }
+
+  document.querySelectorAll('#lp-country-switcher button[data-lpc]').forEach((btn) => {
+    btn.addEventListener('click', () => applyLandingCountry(btn.dataset.lpc));
+  });
+
   function updateRoiCalc() {
+    const rule = getCountryRule(lpCountry);
     const hrs = Number($('lp-roi-hrs')?.value || 8);
     const rate = Number($('lp-roi-rate')?.value || 125);
     const monthlyHrs = Math.round(hrs * 4.33);
     const monthlyVal = Math.round(hrs * rate * 4.33);
     if ($('lp-roi-hrs-val')) $('lp-roi-hrs-val').textContent = `${hrs} hrs/week`;
-    if ($('lp-roi-rate-val')) $('lp-roi-rate-val').textContent = `$${rate}/hr`;
-    if ($('lp-roi-monthly')) $('lp-roi-monthly').textContent = `$${monthlyVal.toLocaleString('en-AU')}/mo`;
+    if ($('lp-roi-rate-val')) $('lp-roi-rate-val').textContent = `${rule.symbol}${rate}/hr`;
+    if ($('lp-roi-monthly')) $('lp-roi-monthly').textContent = `${rule.symbol}${monthlyVal.toLocaleString(rule.locale)}/mo`;
     if ($('lp-roi-sub')) {
-      $('lp-roi-sub').innerHTML = `That's <strong>${monthlyHrs} hours/month</strong> off the tools — vs <strong>$49/mo</strong> all-in for AuraTradie.`;
+      $('lp-roi-sub').innerHTML = `That's <strong>${monthlyHrs} hours/month</strong> off the tools — vs <strong>${escapeHtml(rule.priceDisplay)}</strong> all-in for AuraTradie.`;
     }
   }
   $('lp-roi-hrs')?.addEventListener('input', updateRoiCalc);
   $('lp-roi-rate')?.addEventListener('input', updateRoiCalc);
-  updateRoiCalc();
+  applyLandingCountry(lpCountry);
 
   // Auto-swap to real recorded 30-sec ute video when public/media/ute-demo.mp4 exists
   const uteVideo = $('lp-ute-video');
@@ -434,6 +497,7 @@ export function initSaasPlatform(ctx) {
     const password = $('pw-password')?.value || '';
     const businessName = $('pw-biz')?.value.trim();
     const tradeType = $('pw-trade')?.value || 'Plumbing & Gas';
+    const country = normalizeCountry($('pw-country')?.value || lpCountry || 'AU');
     const errBox = $('pw-auth-error');
     const btn = $('pw-auth-submit');
     if (errBox) errBox.style.display = 'none';
@@ -443,7 +507,7 @@ export function initSaasPlatform(ctx) {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, businessName, tradeType }),
+        body: JSON.stringify({ email, password, businessName, tradeType, country }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Authentication failed.');
@@ -453,6 +517,7 @@ export function initSaasPlatform(ctx) {
         ...(currentUser?.profile || {}),
         ...(businessName ? { businessName } : {}),
         ...(tradeType ? { tradeType } : {}),
+        country: normalizeCountry(currentUser?.country || currentUser?.profile?.country || country),
         email: currentUser?.email || '',
       });
       renderAccountAndPlanBadges();
@@ -611,14 +676,17 @@ export function initSaasPlatform(ctx) {
       const plans = (b.plans || []).slice(0, 1);
       grid.innerHTML = plans
         .map((plan) => {
+          const sym = plan.symbol || '$';
+          const amt = plan.priceAmount ?? plan.priceAud ?? 49;
+          const cur = plan.currency || 'AUD';
           const cta = isReturning
-            ? `Subscribe to ${plan.name} — $${plan.priceAud}/mo AUD`
-            : 'Start 7-Day Free Trial ($0 Today)';
+            ? `Subscribe to ${plan.name} — ${sym}${amt}/mo ${cur}`
+            : `Start 7-Day Free Trial (${sym}0 Today)`;
           return `
             <div class="plan-card hero">
               ${plan.badge ? `<div class="plan-badge">${escapeHtml(plan.badge)}</div>` : ''}
               <div class="plan-name">${escapeHtml(plan.name)}</div>
-              <div class="plan-price">$${plan.priceAud}<span> AUD/mo after 7 days</span></div>
+              <div class="plan-price">${sym}${amt}<span> ${cur}/mo after 7 days</span></div>
               <div class="plan-tagline">${escapeHtml(plan.tagline)}</div>
               <ul class="plan-features">
                 ${(plan.features || []).map((f) => `<li>✓ ${escapeHtml(f)}</li>`).join('')}
@@ -699,7 +767,7 @@ export function initSaasPlatform(ctx) {
       }
 
       if (setupCard) {
-        const hasIntegrations = Boolean(data.integrations?.gmailConnected || data.integrations?.xeroConnected);
+        const hasIntegrations = Boolean(data.integrations?.gmailConnected || data.integrations?.xeroConnected || data.integrations?.qboConnected);
         const stepsDone = [hasBiz, hasPay, Boolean(currentUser), hasIntegrations].filter(Boolean).length;
         if (stepsDone >= 4) {
           setupCard.style.display = 'none';
@@ -721,7 +789,7 @@ export function initSaasPlatform(ctx) {
                 <small>${currentUser ? escapeHtml(currentUser.email) : '7-day trial ($0 today) →'}</small>
               </div>
               <div class="setup-check ${hasIntegrations ? 'done' : ''}" data-setup-act="settings">
-                <span>${hasIntegrations ? '✅' : '4️⃣'} Connect Xero &amp; Gmail (Optional)</span>
+                <span>${hasIntegrations ? '✅' : '4️⃣'} Connect Xero / QuickBooks &amp; Gmail (Optional)</span>
                 <small>${hasIntegrations ? 'Connected' : '1-click sync →'}</small>
               </div>
             `;
@@ -880,6 +948,7 @@ export function initSaasPlatform(ctx) {
     const password = $('auth-password')?.value || '';
     const businessName = $('auth-biz-name')?.value.trim();
     const tradeType = $('auth-trade')?.value || 'Plumbing & Gas';
+    const country = normalizeCountry($('auth-country')?.value || lpCountry || 'AU');
     const errBox = $('auth-error');
     const btn = $('auth-submit-btn');
 
@@ -890,7 +959,7 @@ export function initSaasPlatform(ctx) {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, businessName, tradeType }),
+        body: JSON.stringify({ email, password, businessName, tradeType, country }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Authentication failed.');
@@ -901,6 +970,7 @@ export function initSaasPlatform(ctx) {
         ...(currentUser?.profile || {}),
         ...(businessName ? { businessName } : {}),
         ...(tradeType ? { tradeType } : {}),
+        country: normalizeCountry(currentUser?.country || currentUser?.profile?.country || country),
         email: currentUser?.email || '',
       });
       renderAccountAndPlanBadges();
@@ -953,8 +1023,14 @@ export function initSaasPlatform(ctx) {
 
   function openOnboardingModal() {
     const p = getProfile();
+    const rule = getCountryRule(p.country || currentUser?.country || 'AU');
     if ($('ob-biz')) $('ob-biz').value = p.businessName || currentUser?.businessName || '';
-    if ($('ob-abn-payid')) $('ob-abn-payid').value = p.payId || p.license || '';
+    if ($('ob-abn-payid')) {
+      $('ob-abn-payid').value = p.payId || p.license || '';
+      $('ob-abn-payid').placeholder = rule.bizIdPlaceholder;
+    }
+    if ($('ob-lbl-bizid')) $('ob-lbl-bizid').textContent = `2. ${rule.bizIdLabel} or ${rule.instantPayLabel} (for Invoices)`;
+    if ($('ob-lbl-hourly')) $('ob-lbl-hourly').textContent = `3. Hourly Rate (${rule.symbol} ${rule.currency})`;
     if ($('ob-hourly')) $('ob-hourly').value = p.hourlyRate ?? 125;
     onboardModal?.classList.add('open');
     setTimeout(() => $('ob-biz')?.focus(), 60);
@@ -1048,13 +1124,13 @@ export function initSaasPlatform(ctx) {
               <div class="plan-card hero">
                 ${plan.badge ? `<div class="plan-badge">${escapeHtml(plan.badge)}</div>` : ''}
                 <div class="plan-name">${escapeHtml(plan.name)}</div>
-                <div class="plan-price">$${plan.priceAud}<span> AUD/mo</span></div>
+                <div class="plan-price">${plan.symbol || '$'}${plan.priceAmount ?? plan.priceAud ?? 49}<span> ${plan.currency || 'AUD'}/mo</span></div>
                 <div class="plan-tagline">${escapeHtml(plan.tagline)}</div>
                 <ul class="plan-features">
                   ${(plan.features || []).map((f) => `<li>✓ ${escapeHtml(f)}</li>`).join('')}
                 </ul>
                 <button class="btn btn-primary" type="button" data-checkout-plan="${escapeHtml(plan.id)}" ${isCurrent ? 'disabled' : ''} style="width:100%; justify-content:center; margin-top:auto">
-                  ${isCurrent ? 'Active Plan' : !b.hadTrial ? 'Start 7-Day Free Trial ($0 Today)' : `Subscribe — $${plan.priceAud}/mo AUD`}
+                  ${isCurrent ? 'Active Plan' : !b.hadTrial ? `Start 7-Day Free Trial (${plan.symbol || '$'}0 Today)` : `Subscribe — ${plan.symbol || '$'}${plan.priceAmount ?? plan.priceAud ?? 49}/mo ${plan.currency || 'AUD'}`}
                 </button>
               </div>`;
           })

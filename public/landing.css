@@ -61,6 +61,29 @@ body.native-app-mode #public-landing-page {
   align-items: center;
   gap: 8px;
 }
+.lp-country-sw {
+  display: inline-flex;
+  align-items: center;
+  background: #10161f;
+  border: 1px solid #2e4056;
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+.lp-country-sw button {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.lp-country-sw button.active {
+  background: #f59e0b;
+  color: #11161c;
+}
 
 /* Hero Section */
 .lp-hero {

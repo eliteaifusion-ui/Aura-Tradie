@@ -1,5 +1,6 @@
 import { buildSupplierUrl, getSuppliersForTrade, renderSupplierBuyChipsHtml } from './suppliers.js';
 import { attachLiveVoiceButton } from './voice.js';
+import { getCountryRule, formatCountryMoney } from './regions.js';
 
 // Modular Desktop Controller for Trade Power Tools:
 // 1. Single "Can't Resist" Quotes (Job List + Live Editor)
@@ -1587,6 +1588,8 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     if ($('inv-bsb') && !$('inv-bsb').value) $('inv-bsb').value = p.bankBsb || '';
     if ($('inv-acc-num') && !$('inv-acc-num').value) $('inv-acc-num').value = p.bankAccountNumber || '';
     if ($('inv-payid') && !$('inv-payid').value) $('inv-payid').value = p.payId || '';
+    const rule = getCountryRule(p.country || 'AU');
+    if ($('inv-tax-rate') && !activeInvoice) $('inv-tax-rate').value = String(rule.defaultTaxRate);
     applyPayMethodVisibility(p.paymentMethod || selectedPayMethod || 'both');
   }
 
@@ -1731,7 +1734,8 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     const out = $('inv-output');
     if (!out) return;
     const p = getProfile();
-    const money = (n) => `$${Number(n || 0).toFixed(2)}`;
+    const invRule = getCountryRule(inv.country || p.country || 'AU');
+    const money = (n) => formatCountryMoney(n, invRule.code);
     const pay = inv.payment;
     const pm = pay.method || 'both';
 
@@ -1745,6 +1749,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         <div style="display:flex; gap:6px; flex-wrap:wrap">
           <button class="btn btn-success btn-sm" type="button" id="inv-download-pdf">⬇️ Download Invoice PDF</button>
           <button class="btn btn-success btn-sm" type="button" id="inv-push-xero" style="background:#0ea5e9; color:#06202e">💚 Push Draft to Xero</button>
+          <button class="btn btn-success btn-sm" type="button" id="inv-push-qbo" style="background:#2ca01c; color:#ffffff">🟢 Push to QuickBooks</button>
           <button class="btn btn-primary btn-sm" type="button" id="inv-send-gmail">📧 Preview &amp; Send Gmail</button>
           <button class="btn btn-purple btn-sm" type="button" id="inv-save-vault">🔐 Save to Vault</button>
           <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-email">📋 Copy Email</button>
@@ -1763,7 +1768,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             </div>
           </div>
           <div class="report-doc-tag">
-            <div class="doc-type">Tax Invoice</div>
+            <div class="doc-type">${escapeHtml(invRule.invoiceDocTitle)}</div>
             <div class="doc-ref">${escapeHtml(inv.invoiceNumber)}</div>
             <div class="doc-status" style="background:#92400e; color:#fef3c7">Due ${escapeHtml(inv.dueDate)}</div>
           </div>
@@ -1807,7 +1812,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           <div class="inv-totals-box">
             <div class="inv-totals-row"><span>Subtotal</span><strong id="inv-sub-val">${money(inv.subtotal)}</strong></div>
             <div class="inv-totals-row">
-              <span>Tax / GST (<input type="number" id="inv-ed-tax" value="${inv.taxRate}" min="0" max="30" step="0.5" style="width:62px; min-height:38px; border:1px solid #cbd5e1; border-radius:6px; padding:4px 6px; font-size:14px; font-weight:700" />%)</span>
+              <span>${escapeHtml(invRule.taxName)} (<input type="number" id="inv-ed-tax" value="${inv.taxRate}" min="0" max="30" step="0.5" style="width:62px; min-height:38px; border:1px solid #cbd5e1; border-radius:6px; padding:4px 6px; font-size:14px; font-weight:700" />%)</span>
               <strong id="inv-tax-val">${money(inv.taxAmount)}</strong>
             </div>
             <div class="inv-totals-row grand"><span>Total Due</span><span id="inv-grand-val">${money(inv.total)}</span></div>
@@ -1817,10 +1822,10 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px">
               <strong style="font-size:11.5px; text-transform:uppercase; color:#92400e">Payment Details on Invoice</strong>
               <select id="inv-ed-paymethod" class="inv-input-cell" style="width:auto; font-weight:700">
-                <option value="both" ${pm === 'both' ? 'selected' : ''}>🏦⚡ Bank Transfer + PayID</option>
-                <option value="bank" ${pm === 'bank' ? 'selected' : ''}>🏦 Bank Transfer Only (BSB &amp; Acc)</option>
-                <option value="payid" ${pm === 'payid' ? 'selected' : ''}>⚡ PayID Only</option>
-                <option value="cash" ${pm === 'cash' ? 'selected' : ''}>💵 Cash / Card on Site</option>
+                <option value="both" ${pm === 'both' ? 'selected' : ''}>🏦⚡ ${escapeHtml(invRule.payBothLabel)}</option>
+                <option value="bank" ${pm === 'bank' ? 'selected' : ''}>🏦 ${escapeHtml(invRule.payBankLabel)}</option>
+                <option value="payid" ${pm === 'payid' ? 'selected' : ''}>⚡ ${escapeHtml(invRule.instantPayLabel)}</option>
+                <option value="cash" ${pm === 'cash' ? 'selected' : ''}>💵 ${escapeHtml(invRule.cashLabel)}</option>
               </select>
             </div>
             <div id="inv-ed-bank-wrap" style="display:${pm === 'bank' || pm === 'both' ? 'grid' : 'none'}; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; margin-bottom:8px">
@@ -2013,6 +2018,29 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       } finally {
         btn.disabled = false;
         btn.textContent = '💚 Push to Xero';
+      }
+    });
+
+    $('inv-push-qbo')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '⏳ Pushing to QuickBooks...';
+      try {
+        calcInvoiceTotals(activeInvoice);
+        const res = await fetch('/api/qbo/invoice', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ invoice: activeInvoice }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not push to QuickBooks');
+        showToast(`🟢 Pushed ${data.invoiceNumber || activeInvoice.invoiceNumber} to QuickBooks Online (unsent for review)!`);
+      } catch (err) {
+        showToast(err.message);
+        if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🟢 Push to QuickBooks';
       }
     });
 

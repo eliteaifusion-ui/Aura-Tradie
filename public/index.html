@@ -40,6 +40,10 @@
           <a href="#lp-pricing">Pricing</a>
         </nav>
         <div class="lp-nav-ctas">
+          <div class="lp-country-sw" id="lp-country-switcher" role="group" aria-label="Select country">
+            <button type="button" data-lpc="AU" class="active">AU</button>
+            <button type="button" data-lpc="US">US</button>
+          </div>
           <button class="btn btn-secondary btn-sm" type="button" data-lp-action="login">Sign In</button>
           <button class="btn btn-primary btn-sm" type="button" data-lp-action="signup">7-Day Free Trial</button>
         </div>
@@ -49,9 +53,9 @@
     <!-- HERO -->
     <section class="lp-container lp-hero">
       <div>
-        <div class="lp-eyebrow">Built for Solo Australian Tradies</div>
-        <h1>Speak a Job From Your Ute. Send the <span>Invoice in 15 Seconds</span>.</h1>
-        <p class="lp-hero-sub">
+        <div class="lp-eyebrow" id="lp-eyebrow-region">Built for Solo Australian Tradies</div>
+        <h1 id="lp-hero-h1">Speak a Job From Your Ute. Send the <span>Invoice in 15 Seconds</span>.</h1>
+        <p class="lp-hero-sub" id="lp-hero-sub">
           Built for solo plumbers, sparkies, chippies, and HVAC operators. Talk into your phone to build branded PDF invoices, SMS quotes, Xero drafts, and receipt summaries—no night-time typing.
         </p>
         <div class="lp-hero-actions">
@@ -59,10 +63,10 @@
           <a class="lp-cta-secondary" href="#lp-demo">Watch 30-Sec Flow</a>
         </div>
         <div class="lp-trust-row">
-          <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> $0 charged for 7 days</span>
+          <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> <span id="lp-trust-trial">$0 charged for 7 days</span></span>
           <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> 1-click cancel anytime</span>
-          <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Xero Drafts &amp; Gmail Review</span>
-          <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> AU 10% GST · BSB · PayID</span>
+          <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> <span id="lp-trust-acct">Xero Drafts &amp; Gmail Review</span></span>
+          <span><svg class="lp-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> <span id="lp-trust-tax">10% AU GST · BSB · PayID</span></span>
         </div>
       </div>
 
@@ -142,35 +146,35 @@
               <div class="lp-inv-head">
                 <div>
                   <div class="lp-inv-biz">Your Trade Business Pty Ltd</div>
-                  <div class="lp-inv-meta">Plumbing &amp; Gas · ABN: XX XXX XXX XXX · Lic #123456 · 04XX XXX XXX</div>
+                  <div class="lp-inv-meta" id="lp-inv-biz-meta">Plumbing &amp; Gas · ABN: XX XXX XXX XXX · Lic #123456 · 04XX XXX XXX</div>
                 </div>
                 <div class="lp-inv-badge">
-                  <div class="t">TAX INVOICE</div>
+                  <div class="t" id="lp-inv-doc-type">TAX INVOICE</div>
                   <div class="n">INV-1042</div>
                   <div class="due">Due in 7 days</div>
                 </div>
               </div>
               <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:11.5px; margin-bottom:8px">
-                <div><strong style="color:#64748b; font-size:10px; text-transform:uppercase; display:block">Bill To</strong>Sarah Mitchell<br/>14 King St, Norwood SA 5067</div>
+                <div id="lp-inv-addr"><strong style="color:#64748b; font-size:10px; text-transform:uppercase; display:block">Bill To</strong>Sarah Mitchell<br/>14 King St, Norwood SA 5067</div>
                 <div style="text-align:right"><strong style="color:#64748b; font-size:10px; text-transform:uppercase; display:block">Work Completed</strong>Replaced leaking kitchen mixer tap, tested pressure &amp; cleaned site.</div>
               </div>
               <table class="lp-inv-tbl">
                 <thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Unit</th><th class="r">Amount</th></tr></thead>
                 <tbody>
-                  <tr><td>Labour — plumbing repair &amp; testing</td><td class="r">2</td><td class="r">$125.00</td><td class="r">$250.00</td></tr>
-                  <tr><td>Kitchen mixer tap &amp; braided hoses</td><td class="r">1</td><td class="r">$110.00</td><td class="r">$110.00</td></tr>
+                  <tr><td>Labour — plumbing repair &amp; testing</td><td class="r">2</td><td class="r" id="lp-inv-u1">$125.00</td><td class="r" id="lp-inv-a1">$250.00</td></tr>
+                  <tr><td>Kitchen mixer tap &amp; braided hoses</td><td class="r">1</td><td class="r" id="lp-inv-u2">$110.00</td><td class="r" id="lp-inv-a2">$110.00</td></tr>
                 </tbody>
               </table>
               <div class="lp-inv-foot">
-                <div class="lp-inv-paybox">
+                <div class="lp-inv-paybox" id="lp-inv-paybox">
                   <strong>Pay via Bank Transfer or PayID</strong>
                   BSB: 062-000 · Acc: 1234 5678<br/>
                   PayID: 04XX XXX XXX (Ref: INV-1042)
                 </div>
                 <div class="lp-inv-totals">
-                  <div><span>Subtotal</span><strong>$360.00</strong></div>
-                  <div><span>GST (10%)</span><strong>$36.00</strong></div>
-                  <div class="grand"><span>Total Due (AUD)</span><span>$396.00</span></div>
+                  <div><span>Subtotal</span><strong id="lp-inv-sub">$360.00</strong></div>
+                  <div><span id="lp-inv-tax-lbl">GST (10%)</span><strong id="lp-inv-tax">$36.00</strong></div>
+                  <div class="grand"><span id="lp-inv-tot-lbl">Total Due (AUD)</span><span id="lp-inv-tot">$396.00</span></div>
                 </div>
               </div>
               <div class="lp-inv-powered">Powered by AuraTradie (auratradie.com) — Quotes, job photos &amp; invoices in 15 seconds</div>
@@ -390,14 +394,14 @@
           <div class="plan-card hero" style="padding:28px">
             <div class="plan-badge">ALL-IN SOLO PLAN</div>
             <div class="plan-name" style="font-size:21px">Solo Tradie</div>
-            <div class="plan-price" style="font-size:42px">$49<span> AUD/mo</span></div>
+            <div class="plan-price" style="font-size:42px"><span id="lp-price-amount">$49</span><span id="lp-price-curr"> AUD/mo</span></div>
             <div class="plan-tagline">7-day free trial ($0 today, card required). Cancel anytime in 1 click.</div>
             <ul class="plan-features" style="margin:14px 0 18px">
               <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Voice-to-Invoice + Branded A4 PDF</li>
               <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Xero Drafts &amp; Review-First Gmail Sends</li>
               <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Branded Customer Photo Links</li>
               <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> SMS-First Quotes (Full · Fast · 48-Hr Nudge)</li>
-              <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Glovebox Receipt &amp; GST Summary (Accountant CSV)</li>
+              <li id="lp-price-tax-li"><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Glovebox Receipt &amp; GST Summary (Accountant CSV)</li>
               <li><svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Smart Calendar, GPS Map &amp; Permanent Job Vault</li>
             </ul>
             <button class="lp-cta-primary" type="button" data-lp-action="signup" style="width:100%">Start 7-Day Free Trial — $0 Today</button>
@@ -452,12 +456,12 @@
 
         <footer class="lp-footer">
           <div>
-            <strong>AuraTradie</strong> · Built for Australian Trades · auratradie.com
+            <strong>AuraTradie</strong> · <span id="lp-footer-region">Built for Australian Trades</span> · auratradie.com
             <span id="lp-footer-bizmeta"></span>
           </div>
           <div class="lp-footer-links">
-            <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
-            <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
+            <a id="lp-link-privacy" href="/privacy?country=AU" target="_blank" rel="noopener">Privacy Policy</a>
+            <a id="lp-link-terms" href="/terms?country=AU" target="_blank" rel="noopener">Terms of Service</a>
             <a id="lp-footer-support" href="mailto:support@auratradie.com" style="display:none">Support</a>
             <span id="lp-footer-phone" style="display:none"></span>
           </div>
@@ -1388,25 +1392,25 @@
                   <div class="form-group"><label>Invoice #</label><input id="inv-number" class="field-input" placeholder="Auto (e.g. INV-1042)" /></div>
                   <div class="form-group"><label>Issue Date</label><input id="inv-date" type="date" class="field-input" /></div>
                   <div class="form-group"><label>Due In (Days)</label><input id="inv-due-days" type="number" class="field-input" value="7" min="0" max="120" /></div>
-                  <div class="form-group"><label>Tax / GST (%)</label><input id="inv-tax-rate" type="number" class="field-input" value="10" min="0" max="30" step="0.5" /></div>
+                  <div class="form-group"><label id="lbl-inv-tax">Tax / GST (%)</label><input id="inv-tax-rate" type="number" class="field-input" value="10" min="0" max="30" step="0.5" /></div>
                 </div>
 
                 <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border)">
                   <label style="display:block; font-size:11.5px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:7px">Choose Payment Option for This Invoice</label>
                   <div class="mode-pills" id="inv-pay-method-pills" style="grid-template-columns:repeat(4, minmax(0, 1fr)); margin-bottom:10px">
-                    <button class="mode-pill active" type="button" data-paymethod="both"><strong>🏦⚡ Both</strong><small>BSB + PayID</small></button>
-                    <button class="mode-pill" type="button" data-paymethod="bank"><strong>🏦 Bank</strong><small>BSB &amp; Acc</small></button>
-                    <button class="mode-pill" type="button" data-paymethod="payid"><strong>⚡ PayID</strong><small>PayID Only</small></button>
+                    <button class="mode-pill active" type="button" data-paymethod="both"><strong>🏦⚡ Both</strong><small id="lbl-inv-pm-both">BSB + PayID</small></button>
+                    <button class="mode-pill" type="button" data-paymethod="bank"><strong>🏦 Bank</strong><small id="lbl-inv-pm-bank">BSB &amp; Acc</small></button>
+                    <button class="mode-pill" type="button" data-paymethod="payid"><strong>⚡ Instant</strong><small id="lbl-inv-pm-instant">PayID Only</small></button>
                     <button class="mode-pill" type="button" data-paymethod="cash"><strong>💵 On Site</strong><small>Cash / Card</small></button>
                   </div>
 
                   <div id="inv-bank-fields" class="form-grid" style="margin-bottom:8px">
                     <div class="form-group"><label>Account Name</label><input id="inv-acc-name" class="field-input" placeholder="e.g. Dave's Plumbing Pty Ltd" /></div>
-                    <div class="form-group"><label>BSB</label><input id="inv-bsb" class="field-input" placeholder="e.g. 062-000" /></div>
-                    <div class="form-group"><label>Account Number</label><input id="inv-acc-num" class="field-input" placeholder="e.g. 1234 5678" /></div>
+                    <div class="form-group"><label id="lbl-inv-bsb">BSB</label><input id="inv-bsb" class="field-input" placeholder="e.g. 062-000" /></div>
+                    <div class="form-group"><label id="lbl-inv-acc">Account Number</label><input id="inv-acc-num" class="field-input" placeholder="e.g. 1234 5678" /></div>
                   </div>
                   <div id="inv-payid-field" class="form-group">
-                    <label>PayID (Phone, Email, or ABN)</label>
+                    <label id="lbl-inv-payid">PayID (Phone, Email, or ABN)</label>
                     <input id="inv-payid" class="field-input" placeholder="e.g. 0400 123 456 or pay@yourbusiness.com.au" />
                   </div>
                 </div>
@@ -1511,15 +1515,15 @@
           <!-- RECEIPT & GST SUMMARY KPIS -->
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:12px; margin-bottom:16px">
             <div class="kpi-card">
-              <div class="kpi-label">Total Purchases (inc GST)</div>
+              <div class="kpi-label" id="lbl-exp-kpi-total">Total Purchases (inc GST)</div>
               <div class="kpi-val" id="exp-kpi-total">$0.00</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-label">Estimated GST Included</div>
+              <div class="kpi-label" id="lbl-exp-kpi-gst">Estimated GST Included</div>
               <div class="kpi-val" id="exp-kpi-gst" style="color:#6ee7b7">$0.00</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-label">Ex-GST Deductions</div>
+              <div class="kpi-label" id="lbl-exp-kpi-exgst">Ex-GST Deductions</div>
               <div class="kpi-val" id="exp-kpi-exgst">$0.00</div>
             </div>
             <div class="kpi-card">
@@ -1535,7 +1539,7 @@
             <div class="pane-stack">
               <div class="card">
                 <h2 class="card-title">🧤 Snap Glovebox Receipt</h2>
-                <p class="card-desc">Snap faded Bunnings, Reece, BP or supplier receipts. AI pulls out Supplier, ABN, Date, Total &amp; GST for an accountant-ready CSV summary. Confirm all figures with your accountant or BAS agent.</p>
+                <p class="card-desc" id="lbl-exp-desc">Snap faded Bunnings, Reece, BP or supplier receipts. AI pulls out Supplier, ABN, Date, Total &amp; GST for an accountant-ready CSV summary. Confirm all figures with your accountant or BAS agent.</p>
 
                 <div class="upload-zone" id="exp-dropzone" style="margin:12px 0; padding:14px">
                   <div style="font-size:26px; margin-bottom:4px">📸</div>
@@ -1571,8 +1575,8 @@
                 <div class="form-grid">
                   <div class="form-group"><label>Supplier / Store *</label><input type="text" id="exp-f-supplier" class="field-input" placeholder="e.g. Bunnings Warehouse" /></div>
                   <div class="form-group"><label>Date</label><input type="date" id="exp-f-date" class="field-input" /></div>
-                  <div class="form-group"><label>Total Inc GST ($ AUD) *</label><input type="number" step="0.01" min="0" id="exp-f-total" class="field-input" placeholder="0.00" /></div>
-                  <div class="form-group"><label>GST Amount ($ AUD)</label><input type="number" step="0.01" min="0" id="exp-f-gst" class="field-input" placeholder="Auto 1/11th" /></div>
+                  <div class="form-group"><label id="lbl-exp-f-total">Total Inc GST ($ AUD) *</label><input type="number" step="0.01" min="0" id="exp-f-total" class="field-input" placeholder="0.00" /></div>
+                  <div class="form-group"><label id="lbl-exp-f-gst">GST Amount ($ AUD)</label><input type="number" step="0.01" min="0" id="exp-f-gst" class="field-input" placeholder="Auto 1/11th" /></div>
                   <div class="form-group"><label>Category</label>
                     <select id="exp-f-category" class="field-select">
                       <option>Materials &amp; Parts</option>
@@ -1597,7 +1601,7 @@
                       <option>Bank Transfer / EFT</option>
                     </select>
                   </div>
-                  <div class="form-group"><label>Supplier ABN</label><input type="text" id="exp-f-abn" class="field-input" placeholder="XX XXX XXX XXX" /></div>
+                  <div class="form-group"><label id="lbl-exp-f-abn">Supplier ABN</label><input type="text" id="exp-f-abn" class="field-input" placeholder="XX XXX XXX XXX" /></div>
                   <div class="form-group"><label>Receipt / Invoice #</label><input type="text" id="exp-f-ref" class="field-input" placeholder="Optional" /></div>
                   <div class="form-group" style="grid-column:1/-1"><label>Job / Client Tag (Optional)</label><input type="text" id="exp-f-job" class="field-input" placeholder="e.g. Sarah Norwood — Kitchen Reno" /></div>
                   <div class="form-group" style="grid-column:1/-1"><label>Notes / Items Bought</label><input type="text" id="exp-f-notes" class="field-input" placeholder="Short summary for your accountant" /></div>
@@ -1826,7 +1830,14 @@
               <div class="form-group"><label>Technician Name</label><input type="text" id="set-tech-name" class="field-input" /></div>
               <div class="form-group"><label>Phone</label><input type="text" id="set-phone" class="field-input" /></div>
               <div class="form-group"><label>Email</label><input type="email" id="set-email" class="field-input" /></div>
-              <div class="form-group"><label>License / ABN #</label><input type="text" id="set-license" class="field-input" /></div>
+              <div class="form-group">
+                <label>Country (Tax, Currency &amp; Laws)</label>
+                <select id="set-country" class="field-select">
+                  <option value="AU">Australia (AUD · GST 10% · ABN · BSB/PayID)</option>
+                  <option value="US">United States (USD · Sales Tax · EIN · ACH/Zelle)</option>
+                </select>
+              </div>
+              <div class="form-group"><label id="lbl-set-bizid">License / ABN #</label><input type="text" id="set-license" class="field-input" /></div>
               <div class="form-group">
                 <label>Default Invoice Payment Option</label>
                 <select id="set-payment-method" class="field-select">
@@ -1837,12 +1848,12 @@
                 </select>
               </div>
               <div class="form-group"><label>Bank Account Name</label><input type="text" id="set-bank-acc-name" class="field-input" placeholder="e.g. Dave's Plumbing Pty Ltd" /></div>
-              <div class="form-group"><label>BSB</label><input type="text" id="set-bank-bsb" class="field-input" placeholder="e.g. 062-000" /></div>
-              <div class="form-group"><label>Account Number</label><input type="text" id="set-bank-acc-num" class="field-input" placeholder="e.g. 1234 5678" /></div>
-              <div class="form-group"><label>PayID (Phone / Email / ABN)</label><input type="text" id="set-payid" class="field-input" placeholder="e.g. 0400 123 456" /></div>
+              <div class="form-group"><label id="lbl-set-bankcode">BSB</label><input type="text" id="set-bank-bsb" class="field-input" placeholder="e.g. 062-000" /></div>
+              <div class="form-group"><label id="lbl-set-bankacc">Account Number</label><input type="text" id="set-bank-acc-num" class="field-input" placeholder="e.g. 1234 5678" /></div>
+              <div class="form-group"><label id="lbl-set-instantpay">PayID (Phone / Email / ABN)</label><input type="text" id="set-payid" class="field-input" placeholder="e.g. 0400 123 456" /></div>
               <div class="form-group"><label>Google Review Link</label><input type="url" id="set-review-url" class="field-input" /></div>
               <div class="form-group"><label>Material Markup %</label><input type="number" id="set-markup" class="field-input" min="0" max="300" /></div>
-              <div class="form-group"><label>Hourly Rate ($/hr)</label><input type="number" id="set-hourly" class="field-input" min="0" max="1000" /></div>
+              <div class="form-group"><label id="lbl-set-hourly">Hourly Rate ($/hr)</label><input type="number" id="set-hourly" class="field-input" min="0" max="1000" /></div>
               <div class="form-group"><label>Callout Fee ($)</label><input type="number" id="set-callout" class="field-input" min="0" max="1000" /></div>
               <div class="form-group"><label>Brand Color</label><input type="color" id="set-color" class="field-input" style="height:40px; padding:4px" /></div>
               <div class="form-group" style="grid-column:1/-1">
@@ -1880,17 +1891,17 @@
             </div>
           </div>
 
-          <!-- DIRECT XERO & GMAIL CONNECTIONS -->
+          <!-- DIRECT ACCOUNTING & GMAIL CONNECTIONS -->
           <div class="card" style="margin-top:16px">
             <div class="card-header">
               <div>
-                <h2 class="card-title">🔗 Connect Xero &amp; Gmail</h2>
-                <p class="card-desc">Send Invoices (with PDF attached), Job Reports, Quotes &amp; Reminders directly from your Gmail, and 1-click push Invoices straight into Xero.</p>
+                <h2 class="card-title">🔗 Connect Accounting &amp; Gmail (Xero · QuickBooks · Gmail)</h2>
+                <p class="card-desc">Send Invoices (with PDF attached), Job Reports, Quotes &amp; Reminders directly from your Gmail, and 1-click push Invoices straight into Xero or QuickBooks Online.</p>
               </div>
               <button class="btn btn-secondary btn-sm" type="button" id="btn-toggle-oauth-creds">🔑 OAuth Keys Setup</button>
             </div>
 
-            <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(280px, 1fr))">
+            <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(260px, 1fr))">
               <div class="kv-card" style="padding:14px 16px; display:grid; gap:10px">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px">
                   <strong style="font-size:15px">📧 Gmail</strong>
@@ -1914,14 +1925,27 @@
                   <button class="btn btn-danger btn-sm" type="button" id="btn-disconnect-xero" style="display:none">Disconnect</button>
                 </div>
               </div>
+
+              <div class="kv-card" style="padding:14px 16px; display:grid; gap:10px">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px">
+                  <strong style="font-size:15px">🟢 QuickBooks Online</strong>
+                  <span class="receipt-pill" id="conn-qbo-pill">Not connected</span>
+                </div>
+                <div style="font-size:12.5px; color:var(--text-muted)" id="conn-qbo-meta">Push review-first (unsent) invoices with exact line items straight into QuickBooks Online.</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap">
+                  <a class="btn btn-success btn-sm" id="btn-connect-qbo" href="/api/oauth/qbo/start" style="background:#2ca01c; color:#ffffff">🔗 Connect QuickBooks</a>
+                  <button class="btn btn-danger btn-sm" type="button" id="btn-disconnect-qbo" style="display:none">Disconnect</button>
+                </div>
+              </div>
             </div>
 
             <div id="oauth-creds-panel" style="display:none; margin-top:14px; padding-top:14px; border-top:1px solid var(--border)">
               <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px">
-                Paste your free <strong>Google Cloud</strong> &amp; <strong>Xero Developer</strong> OAuth Client ID &amp; Secret once. Set these exact Redirect URIs in your Google/Xero app settings:
+                Paste your <strong>Google Cloud</strong>, <strong>Xero Developer</strong> &amp; <strong>Intuit QuickBooks</strong> OAuth Client ID &amp; Secret once. Set these exact Redirect URIs in your app settings:
                 <div style="margin-top:6px; font-family:monospace; font-size:11.5px; color:#7dd3fc">
                   Gmail Redirect URI: <span id="oauth-gmail-redir">https://www.auratradie.com/api/oauth/gmail/callback</span><br/>
-                  Xero Redirect URI: <span id="oauth-xero-redir">https://www.auratradie.com/api/oauth/xero/callback</span>
+                  Xero Redirect URI: <span id="oauth-xero-redir">https://www.auratradie.com/api/oauth/xero/callback</span><br/>
+                  QuickBooks Redirect URI: <span id="oauth-qbo-redir">https://www.auratradie.com/api/oauth/qbo/callback</span>
                 </div>
               </div>
               <div class="form-grid">
@@ -1929,6 +1953,8 @@
                 <div class="form-group"><label>Google Client Secret</label><input id="oauth-g-sec" type="password" class="field-input" placeholder="GOCSPX-..." /></div>
                 <div class="form-group"><label>Xero Client ID</label><input id="oauth-x-id" class="field-input" placeholder="Xero App Client ID" /></div>
                 <div class="form-group"><label>Xero Client Secret</label><input id="oauth-x-sec" type="password" class="field-input" placeholder="Xero App Client Secret" /></div>
+                <div class="form-group"><label>QuickBooks Client ID</label><input id="oauth-q-id" class="field-input" placeholder="Intuit QuickBooks Client ID" /></div>
+                <div class="form-group"><label>QuickBooks Client Secret</label><input id="oauth-q-sec" type="password" class="field-input" placeholder="Intuit QuickBooks Client Secret" /></div>
               </div>
               <button class="btn btn-primary btn-sm" type="button" id="btn-save-oauth-creds" style="margin-top:10px">💾 Save OAuth Credentials</button>
             </div>
@@ -2093,7 +2119,14 @@
             <button class="subtab-btn" type="button" id="auth-tab-login" style="flex:1">Sign In</button>
           </div>
           <div id="auth-signup-fields" style="display:grid; gap:10px">
-            <div class="form-group"><label>Business Name</label><input id="auth-biz-name" class="field-input" placeholder="e.g. Apex Plumbing Adelaide" /></div>
+            <div class="form-group">
+              <label>Country You Live In *</label>
+              <select id="auth-country" class="field-select">
+                <option value="AU">Australia (AUD · GST 10%)</option>
+                <option value="US">United States (USD · Sales Tax)</option>
+              </select>
+            </div>
+            <div class="form-group"><label>Business Name</label><input id="auth-biz-name" class="field-input" placeholder="e.g. Apex Plumbing &amp; Gas" /></div>
             <div class="form-group">
               <label>Trade Type</label>
               <select id="auth-trade" class="field-select">
@@ -2152,11 +2185,11 @@
           <input id="ob-biz" class="field-input" style="min-height:46px; font-size:15px" placeholder="e.g. Apex Plumbing &amp; Gas" />
         </div>
         <div class="form-group">
-          <label>2. ABN or PayID (for Invoices)</label>
+          <label id="ob-lbl-bizid">2. ABN or PayID (for Invoices)</label>
           <input id="ob-abn-payid" class="field-input" style="min-height:46px; font-size:15px" placeholder="e.g. ABN or 0400 123 456" />
         </div>
         <div class="form-group">
-          <label>3. Hourly Rate ($ AUD)</label>
+          <label id="ob-lbl-hourly">3. Hourly Rate ($ AUD)</label>
           <input id="ob-hourly" type="number" class="field-input" style="min-height:46px; font-size:15px" value="125" />
         </div>
         <button class="btn btn-primary btn-lg" type="button" id="ob-save-btn">Save &amp; Speak My First Invoice →</button>
@@ -2218,6 +2251,13 @@
             <button class="subtab-btn" type="button" id="pw-tab-login" style="flex:1">Already a Member? Sign In</button>
           </div>
           <div id="pw-signup-extra" style="display:grid; gap:10px">
+            <div class="form-group">
+              <label>Country You Live In *</label>
+              <select id="pw-country" class="field-select">
+                <option value="AU">Australia (AUD · GST 10%)</option>
+                <option value="US">United States (USD · Sales Tax)</option>
+              </select>
+            </div>
             <div class="form-group"><label>Business Name</label><input id="pw-biz" class="field-input" placeholder="e.g. Apex Plumbing &amp; Gas" /></div>
             <div class="form-group">
               <label>Trade Type</label>

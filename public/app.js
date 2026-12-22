@@ -6,6 +6,7 @@ import { attachLiveVoiceButton } from './voice.js';
 import { initSmartCalendar } from './calendar.js';
 import { initSaasPlatform } from './saas.js';
 import { initExpensesTracker } from './expenses.js';
+import { getCountryRule, normalizeCountry, detectBrowserCountry } from './regions.js';
 
 const STORAGE_KEYS = {
   PROFILE: 'sitesnap_profile_v2',
@@ -57,6 +58,7 @@ function replaceProfileForAccount(userId, serverProfile = null) {
     next.logoDataUrl = typeof srv.logoDataUrl === 'string'
       ? srv.logoDataUrl
       : (typeof scopedSaved.logoDataUrl === 'string' ? scopedSaved.logoDataUrl : '');
+    next.country = normalizeCountry(srv.country || scopedSaved.country || 'AU');
     state.profile = next;
     state.logoSourceForAi = next.logoDataUrl || '';
     try {
@@ -64,6 +66,7 @@ function replaceProfileForAccount(userId, serverProfile = null) {
     } catch { /* ignore */ }
   }
   hydrateSettingsForm();
+  applyCountryUi(state.profile.country);
   refreshLogoPreview();
   if ($('in-business-name')) $('in-business-name').value = state.profile.businessName || '';
   if ($('logo-lightbox-modal')) {
@@ -75,6 +78,7 @@ function replaceProfileForAccount(userId, serverProfile = null) {
 }
 
 const DEFAULT_PROFILE = {
+  country: 'AU',
   businessName: '',
   tradeType: 'Plumbing & Gas',
   techName: '',
@@ -2135,8 +2139,54 @@ function renderRecycleBin() {
   container.appendChild(listWrap);
 }
 
+function applyCountryUi(code) {
+  const rule = getCountryRule(code);
+  const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  const setPh = (id, v) => { const el = $(id); if (el) el.placeholder = v; };
+  if ($('set-country')) $('set-country').value = rule.code;
+  setTxt('lbl-set-bizid', rule.bizIdLabel);
+  setPh('set-license', rule.bizIdPlaceholder);
+  setTxt('lbl-set-bankcode', rule.bankCodeLabel);
+  setPh('set-bank-bsb', rule.bankCodePlaceholder);
+  setTxt('lbl-set-bankacc', rule.bankAccLabel);
+  setPh('set-bank-acc-num', rule.bankAccPlaceholder);
+  setTxt('lbl-set-instantpay', rule.instantPayLabel);
+  setPh('set-payid', rule.instantPayPlaceholder);
+  setTxt('lbl-set-hourly', `Hourly Rate (${rule.symbol}/hr ${rule.currency})`);
+  const pmSel = $('set-payment-method');
+  if (pmSel && pmSel.options.length >= 4) {
+    pmSel.options[0].text = `🏦⚡ Both (${rule.payBothLabel})`;
+    pmSel.options[1].text = `🏦 Bank Transfer Only (${rule.payBankLabel})`;
+    pmSel.options[2].text = `⚡ ${rule.payInstantLabel}`;
+    pmSel.options[3].text = `💵 ${rule.cashLabel}`;
+  }
+  setTxt('lbl-inv-tax', `${rule.taxName} (%)`);
+  setTxt('lbl-inv-bsb', rule.bankCodeLabel);
+  setPh('inv-bsb', rule.bankCodePlaceholder);
+  setTxt('lbl-inv-acc', rule.bankAccLabel);
+  setPh('inv-acc-num', rule.bankAccPlaceholder);
+  setTxt('lbl-inv-payid', rule.instantPayLabel);
+  setPh('inv-payid', rule.instantPayPlaceholder);
+  setTxt('lbl-inv-pm-both', rule.payBothLabel);
+  setTxt('lbl-inv-pm-bank', rule.payBankLabel);
+  setTxt('lbl-inv-pm-instant', rule.payInstantLabel);
+  setTxt('lbl-exp-kpi-total', `Total Purchases (inc ${rule.taxName})`);
+  setTxt('lbl-exp-kpi-gst', `Estimated ${rule.taxName} Included`);
+  setTxt('lbl-exp-kpi-exgst', `Ex-${rule.taxName} Deductions`);
+  setTxt('lbl-exp-f-total', `Total Inc ${rule.taxName} (${rule.symbol} ${rule.currency}) *`);
+  setTxt('lbl-exp-f-gst', `${rule.taxName} Amount (${rule.symbol} ${rule.currency})`);
+  setTxt('lbl-exp-f-abn', `Supplier ${rule.bizIdLabel}`);
+  setTxt('lbl-exp-desc', `Snap faded ${rule.supplierExamples} or supplier receipts. AI pulls out Supplier, ${rule.bizIdLabel}, Date, Total & ${rule.taxName} for an accountant-ready CSV summary. Confirm all figures with your ${rule.taxBody}.`);
+  setTxt('ob-lbl-bizid', `2. ${rule.bizIdLabel} or ${rule.instantPayLabel} (for Invoices)`);
+  setPh('ob-abn-payid', rule.bizIdPlaceholder);
+  setTxt('ob-lbl-hourly', `3. Hourly Rate (${rule.symbol} ${rule.currency})`);
+  window.__expensesTracker?.refreshCountryUi?.();
+  window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
+}
+
 function hydrateSettingsForm() {
   const p = state.profile;
+  if ($('set-country')) $('set-country').value = normalizeCountry(p.country || 'AU');
   $('set-biz-name').value = p.businessName || '';
   $('set-trade').value = p.tradeType || 'Plumbing & Gas';
   $('set-tech-name').value = p.techName || '';
@@ -2503,9 +2553,18 @@ async function init() {
   });
   window.__refreshRecycleBin = fetchRecycleBin;
 
+  $('set-country')?.addEventListener('change', (e) => {
+    const c = normalizeCountry(e.target.value);
+    const rule = getCountryRule(c);
+    state.profile.country = c;
+    if ($('inv-tax-rate')) $('inv-tax-rate').value = String(rule.defaultTaxRate);
+    applyCountryUi(c);
+  });
+
   $('btn-save-settings').addEventListener('click', () => {
     state.profile = {
       ...state.profile,
+      country: normalizeCountry($('set-country')?.value || state.profile.country || 'AU'),
       businessName: $('set-biz-name').value.trim(),
       tradeType: $('set-trade').value,
       techName: $('set-tech-name').value.trim(),
@@ -2566,8 +2625,10 @@ async function init() {
       if (!res.ok || !data.ok) return;
       const g = data.gmail || {};
       const x = data.xero || {};
+      const q = data.qbo || {};
       if ($('oauth-gmail-redir') && g.redirectUri) $('oauth-gmail-redir').textContent = g.redirectUri;
       if ($('oauth-xero-redir') && x.redirectUri) $('oauth-xero-redir').textContent = x.redirectUri;
+      if ($('oauth-qbo-redir') && q.redirectUri) $('oauth-qbo-redir').textContent = q.redirectUri;
 
       const gPill = $('conn-gmail-pill');
       if (gPill) {
@@ -2594,6 +2655,19 @@ async function init() {
       }
       if ($('btn-disconnect-xero')) $('btn-disconnect-xero').style.display = x.connected ? 'inline-flex' : 'none';
       if ($('btn-connect-xero')) $('btn-connect-xero').textContent = x.connected ? '🔄 Reconnect Xero' : '🔗 Connect Xero';
+
+      const qPill = $('conn-qbo-pill');
+      if (qPill) {
+        qPill.className = q.connected ? 'receipt-pill approved' : 'receipt-pill';
+        qPill.textContent = q.connected ? `✅ Connected` : q.configured ? 'Ready to Connect' : 'Needs OAuth Keys';
+      }
+      if ($('conn-qbo-meta')) {
+        q.connected
+          ? ($('conn-qbo-meta').textContent = `Connected to ${q.companyName || 'QuickBooks Online'}${q.sandbox ? ' (Sandbox)' : ''} — invoices push unsent for your review.`)
+          : ($('conn-qbo-meta').textContent = 'Push review-first (unsent) invoices with exact line items straight into QuickBooks Online.');
+      }
+      if ($('btn-disconnect-qbo')) $('btn-disconnect-qbo').style.display = q.connected ? 'inline-flex' : 'none';
+      if ($('btn-connect-qbo')) $('btn-connect-qbo').textContent = q.connected ? '🔄 Reconnect QuickBooks' : '🔗 Connect QuickBooks';
     } catch { /* ignore */ }
   }
 
@@ -2610,11 +2684,13 @@ async function init() {
         googleClientSecret: $('oauth-g-sec')?.value.trim(),
         xeroClientId: $('oauth-x-id')?.value.trim(),
         xeroClientSecret: $('oauth-x-sec')?.value.trim(),
+        qboClientId: $('oauth-q-id')?.value.trim(),
+        qboClientSecret: $('oauth-q-sec')?.value.trim(),
       }),
     });
     if (res.ok) {
       await refreshConnectionStatus();
-      showToast('🔑 OAuth credentials saved! Click Connect Gmail or Connect Xero now.');
+      showToast('🔑 OAuth credentials saved! Click Connect Gmail, Xero, or QuickBooks now.');
     }
   });
   $('btn-disconnect-gmail')?.addEventListener('click', async () => {
@@ -2627,14 +2703,20 @@ async function init() {
     await refreshConnectionStatus();
     showToast('Disconnected Xero');
   });
+  $('btn-disconnect-qbo')?.addEventListener('click', async () => {
+    await fetch('/api/oauth/qbo/disconnect', { method: 'POST' });
+    await refreshConnectionStatus();
+    showToast('Disconnected QuickBooks Online');
+  });
 
   hydrateSettingsForm();
   await refreshConnectionStatus();
   const urlParams = new URLSearchParams(location.search);
   const justConnected = urlParams.get('connected');
-  if (justConnected === 'gmail' || justConnected === 'xero') {
+  if (justConnected === 'gmail' || justConnected === 'xero' || justConnected === 'qbo') {
+    const lbl = justConnected === 'gmail' ? 'Gmail' : justConnected === 'xero' ? 'Xero' : 'QuickBooks Online';
     switchTab('settings');
-    showToast(`✅ Connected to ${justConnected === 'gmail' ? 'Gmail' : 'Xero'} successfully!`);
+    showToast(`✅ Connected to ${lbl} successfully!`);
     history.replaceState({}, '', '/');
   }
   await fetchVault();
@@ -2687,6 +2769,7 @@ async function init() {
   });
 
   window.__expensesTracker = initExpensesTracker({
+    getCountry: () => normalizeCountry(state.profile?.country || 'AU'),
     compressImageFile,
     showToast,
     escapeHtml,
