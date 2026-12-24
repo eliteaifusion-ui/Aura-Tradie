@@ -1260,6 +1260,10 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             if ($('in-link-url')?.textContent?.includes(id)) {
               $('in-link-box').style.display = 'none';
             }
+            if (currentMcUrl && currentMcUrl.includes(id)) {
+              try { localStorage.removeItem(MC_LINK_STORAGE); } catch { /* ignore */ }
+              renderMissedCallBox('');
+            }
             await refreshCustomerLinks();
             await refreshIntakeLeads();
             refreshVault?.();
@@ -1325,14 +1329,18 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         body: JSON.stringify({
           businessName: ($('in-business-name')?.value || p.businessName || 'My Trade Business').trim(),
           customerName: 'Missed Call Auto-Reply',
+          tradeType: p.tradeType || 'General Trade',
+          accentColor: p.accentColor || '#d97706',
+          logoDataUrl: p.logoDataUrl || '',
           priceBands: $('in-bands')?.value || '',
           minBudget: Number($('in-min-budget')?.value || 0),
         }),
       });
       const data = await res.json();
-      if (!res.ok || !data.ok || !data.url) throw new Error(data.error || 'Could not generate link.');
-      try { localStorage.setItem(MC_LINK_STORAGE, data.url); } catch { /* ignore */ }
-      renderMissedCallBox(data.url);
+      const genUrl = data.intakeUrl || data.url || '';
+      if (!res.ok || !data.ok || !genUrl) throw new Error(data.error || 'Could not generate link.');
+      try { localStorage.setItem(MC_LINK_STORAGE, genUrl); } catch { /* ignore */ }
+      renderMissedCallBox(genUrl);
       await refreshCustomerLinks();
       await navigator.clipboard.writeText($('mc-sms-text')?.value || '').catch(() => {});
       showToast('📞 Missed-call link ready & auto-reply text copied!');
