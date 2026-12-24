@@ -2815,6 +2815,7 @@ async function init() {
       const res = await fetch('/api/connect/payouts/status');
       const data = await res.json();
       if (!res.ok || !data.ok) return;
+      window.__payoutsConnected = Boolean(data.connected);
       const pill = $('conn-payouts-pill');
       if (pill) {
         pill.className = data.connected ? 'receipt-pill approved' : 'receipt-pill';

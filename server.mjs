@@ -1494,7 +1494,7 @@ function extractPdfJpeg(dataUrl) {
   return null;
 }
 
-function assemblePdf14({ pages, W, H, logoJpeg = null }) {
+function assemblePdf14({ pages, W, H, logoJpeg = null, linkAnnots = [] }) {
   const objs = []; // each entry is a Buffer
   const addTextObj = (str) => {
     objs.push(Buffer.from(str, 'latin1'));
@@ -1519,11 +1519,19 @@ function assemblePdf14({ pages, W, H, logoJpeg = null }) {
 
   const xobjRes = im1Id ? ` /XObject << /Im1 ${im1Id} 0 R >>` : '';
   const pageIds = [];
-  for (const stream of pages) {
+  for (let pageIdx = 0; pageIdx < pages.length; pageIdx++) {
+    const stream = pages[pageIdx];
     const streamBuf = Buffer.from(stream, 'latin1');
     const contentId = addBinObj(`<< /Length ${streamBuf.length} >>\nstream\n`, streamBuf);
+    const pageAnnots = (linkAnnots || []).filter((a) => (a.pageIndex || 0) === pageIdx && a.uri && Array.isArray(a.rect));
+    const annotIds = pageAnnots.map((a) => {
+      const [x1, y1, x2, y2] = a.rect.map((v) => Number(v).toFixed(1));
+      const safeUri = pdfEsc(a.uri);
+      return addTextObj(`<< /Type /Annot /Subtype /Link /Rect [${x1} ${y1} ${x2} ${y2}] /Border [0 0 0] /A << /Type /Action /S /URI /URI (${safeUri}) >> >>`);
+    });
+    const annotsEntry = annotIds.length ? ` /Annots [${annotIds.map((id) => `${id} 0 R`).join(' ')}]` : '';
     const pageId = addTextObj(
-      `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1Id} 0 R /F2 ${f2Id} 0 R >>${xobjRes} >> /Contents ${contentId} 0 R >>`
+      `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1Id} 0 R /F2 ${f2Id} 0 R >>${xobjRes} >>${annotsEntry} /Contents ${contentId} 0 R >>`
     );
     pageIds.push(pageId);
   }
@@ -1566,6 +1574,7 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   const logoJpeg = extractPdfJpeg(profile.logoDataUrl || '');
 
   const pages = [];
+  const linkAnnots = [];
   let ops = [];
   let y = H;
 
@@ -1720,6 +1729,22 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   textRight(money(total), totX + totW - 12, y - 64, 12.5, true, [0.06, 0.09, 0.16]);
   y -= totH + 18;
 
+  // Clickable Quick Pay Button directly on Invoice PDF (when Pay Now link exists)
+  const payUrlClean = inv.payUrl ? String(inv.payUrl).trim() : '';
+  if (payUrlClean) {
+    ensureSpace(64);
+    const btnH = 34;
+    const btnY = y - btnH;
+    fillRect(M, btnY, CW, btnH, [0.086, 0.639, 0.290]);
+    const btnLabel = `PAY NOW ONLINE  -  Card / Apple Pay / Google Pay (${money(total)})`;
+    text(btnLabel, M + 18, btnY + 13, 10.5, true, [1, 1, 1]);
+    linkAnnots.push({ pageIndex: pages.length, rect: [M, btnY, M + CW, y], uri: payUrlClean });
+    const subUrlLine = `Or open: ${payUrlClean}`;
+    text(subUrlLine, M, btnY - 12, 7.8, false, [0.08, 0.42, 0.21]);
+    linkAnnots.push({ pageIndex: pages.length, rect: [M, btnY - 16, M + CW, btnY - 2], uri: payUrlClean });
+    y -= btnH + 24;
+  }
+
   // Payment Details Box (strictly matching tradie's country & selected payment option)
   const pay = inv.payment || {};
   const pm = pay.method || (rule.code === 'US' ? 'payid' : 'both');
@@ -1777,7 +1802,7 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   text('Powered by AuraTradie (auratradie.com) - Quotes, job photos & invoices in 15 seconds', M, 28, 7.8, false, [0.55, 0.6, 0.68]);
 
   if (ops.length) pages.push(ops.join('\n'));
-  return assemblePdf14({ pages, W, H, logoJpeg });
+  return assemblePdf14({ pages, W, H, logoJpeg, linkAnnots });
 }
 
 // Pure Zero-Dependency Branded A4 PDF Generator for Cleaned Paperwork Documents

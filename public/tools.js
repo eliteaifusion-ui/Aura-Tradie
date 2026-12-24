@@ -1760,29 +1760,35 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     const rule = getCountryRule(inv.country || getProfile().country || 'AU');
     const isUS = rule.code === 'US';
     const m = pay.method || (isUS ? 'payid' : 'both');
+    const quickPayHtml = inv.payUrl
+      ? `<div style="background:#ecfdf5;border:1.5px solid #10b981;border-radius:10px;padding:12px 14px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div><div style="font-size:11px;text-transform:uppercase;font-weight:800;color:#065f46">Quick Pay Online</div><div style="font-size:12.5px;color:#064e3b">Pay securely by Card, Apple Pay, or Google Pay</div></div>
+          <a href="${escapeHtml(inv.payUrl)}" target="_blank" style="background:#16a34a;color:#ffffff;font-weight:800;font-size:13.5px;padding:10px 18px;border-radius:8px;text-decoration:none;display:inline-block">Pay Now ${formatCountryMoney(inv.total, rule.code)}</a>
+        </div>`
+      : '';
     if (isUS) {
       if (m === 'cash') {
-        return `<div class="pay"><strong>Payment Method:</strong> ${escapeHtml(rule.cashLabel)}<br/><small>Reference: <strong>${escapeHtml(inv.invoiceNumber)}</strong></small></div>`;
+        return `${quickPayHtml}<div class="pay"><strong>Payment Method:</strong> ${escapeHtml(rule.cashLabel)}<br/><small>Reference: <strong>${escapeHtml(inv.invoiceNumber)}</strong></small></div>`;
       }
       if (pay.payId) {
-        return `<div class="pay">
+        return `${quickPayHtml}<div class="pay">
           <div style="font-size:11px;text-transform:uppercase;font-weight:800;color:#92400e;margin-bottom:6px">How to Pay</div>
           <div><strong>⚡ ${escapeHtml(rule.instantPayLabel)}</strong><div style="margin-top:4px;line-height:1.5"><strong>${escapeHtml(pay.payId)}</strong></div></div>
           <div style="margin-top:8px;padding-top:6px;border-top:1px solid #fcd34d;font-size:12px">Please use Invoice <strong>${escapeHtml(inv.invoiceNumber)}</strong> as your payment reference.</div>
         </div>`;
       }
-      return '';
+      return quickPayHtml;
     }
     if (m === 'cash') {
-      return `<div class="pay"><strong>Payment Method:</strong> Cash or EFTPOS / Card on Site<br/><small>Reference: <strong>${escapeHtml(inv.invoiceNumber)}</strong></small></div>`;
+      return `${quickPayHtml}<div class="pay"><strong>Payment Method:</strong> Cash or EFTPOS / Card on Site<br/><small>Reference: <strong>${escapeHtml(inv.invoiceNumber)}</strong></small></div>`;
     }
     const showBank = (m === 'bank' || m === 'both') && (pay.accountName || pay.bsb || pay.accountNumber);
     const showPayId = (m === 'payid' || m === 'both') && pay.payId;
     if (!showBank && !showPayId && inv.paymentDetails) {
-      return `<div class="pay"><strong>Payment Details:</strong> ${escapeHtml(inv.paymentDetails)}<br/><small>Reference: <strong>${escapeHtml(inv.invoiceNumber)}</strong></small></div>`;
+      return `${quickPayHtml}<div class="pay"><strong>Payment Details:</strong> ${escapeHtml(inv.paymentDetails)}<br/><small>Reference: <strong>${escapeHtml(inv.invoiceNumber)}</strong></small></div>`;
     }
-    if (!showBank && !showPayId) return '';
-    return `<div class="pay">
+    if (!showBank && !showPayId) return quickPayHtml;
+    return `${quickPayHtml}<div class="pay">
       <div style="font-size:11px;text-transform:uppercase;font-weight:800;color:#92400e;margin-bottom:6px">How to Pay</div>
       <div style="display:grid;grid-template-columns:${showBank && showPayId ? '1fr 1fr' : '1fr'};gap:12px">
         ${showBank ? `<div><strong>🏦 Bank Transfer (EFT)</strong><div style="margin-top:4px;line-height:1.5">${pay.accountName ? `Account Name: <strong>${escapeHtml(pay.accountName)}</strong><br/>` : ''}${pay.bsb ? `BSB: <strong>${escapeHtml(pay.bsb)}</strong><br/>` : ''}${pay.accountNumber ? `Account No: <strong>${escapeHtml(pay.accountNumber)}</strong>` : ''}</div></div>` : ''}
@@ -1970,7 +1976,9 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             <div class="inv-totals-row grand"><span>Total Due</span><span id="inv-grand-val">${money(inv.total)}</span></div>
           </div>
 
-          <div class="upsell-pdf-box" style="margin-top:16px">
+          <div id="inv-sheet-paynow-box" style="margin-top:16px"></div>
+
+          <div class="upsell-pdf-box" style="margin-top:12px">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px">
               <strong style="font-size:11.5px; text-transform:uppercase; color:#92400e">Payment Details on Invoice</strong>
               <select id="inv-ed-paymethod" class="inv-input-cell" style="width:auto; font-weight:700">
@@ -2154,10 +2162,34 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       }
     });
 
-    $('inv-create-paylink')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = '⏳ Creating Link...';
+    const renderSheetPayNowBox = () => {
+      const box = $('inv-sheet-paynow-box');
+      if (!box) return;
+      if (activeInvoice.payUrl) {
+        const isPaid = activeInvoice.payStatus === 'paid';
+        box.innerHTML = `
+          <div style="background:#ecfdf5; border:1.5px solid #10b981; border-radius:10px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap">
+            <div>
+              <div style="font-size:11px; text-transform:uppercase; font-weight:800; color:#065f46; letter-spacing:0.04em">💳 Quick Pay Online ${isPaid ? '— ✅ PAID' : ''}</div>
+              <div style="font-size:12.5px; color:#064e3b; margin-top:2px">Customer pays instantly by Card, Apple Pay, or Google Pay (clickable button on PDF too).</div>
+            </div>
+            <a href="${escapeHtml(activeInvoice.payUrl)}" target="_blank" style="background:${isPaid ? '#065f46' : '#16a34a'}; color:#ffffff; font-weight:800; font-size:13.5px; padding:10px 18px; border-radius:8px; text-decoration:none; white-space:nowrap">${isPaid ? '✅ Paid Receipt' : `💳 Pay Now ${money(activeInvoice.total)}`}</a>
+          </div>`;
+      } else {
+        box.innerHTML = `
+          <div class="no-print" style="background:#f8fafc; border:1.5px dashed #cbd5e1; border-radius:10px; padding:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap">
+            <span style="font-size:12.5px; color:#334155; font-weight:600">💳 Want a clickable <strong>Pay Now (Card / Apple Pay)</strong> button directly on this invoice &amp; PDF?</span>
+            <button type="button" id="inv-sheet-add-paynow" style="background:#16a34a; color:#ffffff; border:none; border-radius:8px; padding:8px 14px; font-weight:800; font-size:12.5px; cursor:pointer; white-space:nowrap">💳 Add Quick Pay Button</button>
+          </div>`;
+        $('inv-sheet-add-paynow')?.addEventListener('click', (e) => attachPayLinkToInvoice(e.currentTarget, false));
+      }
+    };
+
+    const attachPayLinkToInvoice = async (btn = null, silent = false) => {
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Creating Link...';
+      }
       try {
         calcInvoiceTotals(activeInvoice);
         const res = await fetch('/api/pay-links/create', {
@@ -2168,8 +2200,10 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         const data = await res.json();
         if (!res.ok || !data.ok) {
           if (data.code === 'PAYOUTS_NOT_CONNECTED') {
-            showToast('Connect Card & Apple Pay Payouts in Business Profile first (takes 2 min)');
-            switchTab('settings');
+            if (!silent) {
+              showToast('Connect Card & Apple Pay Payouts in Business Profile first (takes 2 min)');
+              switchTab('settings');
+            }
             return;
           }
           throw new Error(data.error || 'Could not create Pay Now link.');
@@ -2193,16 +2227,27 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           $('inv-paylink-status').className = 'receipt-pill';
           $('inv-paylink-status').textContent = '⏳ Unpaid';
         }
-        await navigator.clipboard.writeText(data.payUrl).catch(() => {});
-        btn.textContent = '💳 Pay Link Ready';
-        showToast('💳 Pay Now link created, copied & added to email/SMS/PDF!');
+        if ($('inv-create-paylink')) $('inv-create-paylink').textContent = '💳 Pay Link Ready';
+        renderSheetPayNowBox();
+        if (!silent) {
+          await navigator.clipboard.writeText(data.payUrl).catch(() => {});
+          showToast('💳 Quick Pay button added to invoice, PDF, email & SMS (link copied)!');
+        }
       } catch (err) {
-        showToast(err.message);
-        btn.textContent = activeInvoice.payUrl ? '💳 Pay Link Ready' : '💳 Create Pay Now Link';
+        if (!silent) showToast(err.message);
+        if (btn) btn.textContent = activeInvoice.payUrl ? '💳 Pay Link Ready' : '💳 Create Pay Now Link';
       } finally {
-        btn.disabled = false;
+        if (btn) btn.disabled = false;
       }
-    });
+    };
+
+    renderSheetPayNowBox();
+    if (window.__payoutsConnected && !activeInvoice.payUrl && !activeInvoice._autoPayTried && Number(activeInvoice.total) >= 1) {
+      activeInvoice._autoPayTried = true;
+      attachPayLinkToInvoice(null, true);
+    }
+
+    $('inv-create-paylink')?.addEventListener('click', (e) => attachPayLinkToInvoice(e.currentTarget, false));
 
     $('inv-copy-paylink')?.addEventListener('click', async () => {
       if (!activeInvoice?.payUrl) return;
@@ -2220,9 +2265,11 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         const pill = $('inv-paylink-status');
         if (data.status === 'paid') {
           if (pill) { pill.className = 'receipt-pill approved'; pill.textContent = '✅ PAID'; }
+          renderSheetPayNowBox();
           showToast(`✅ Invoice ${activeInvoice.invoiceNumber} is PAID!`);
         } else {
           if (pill) { pill.className = 'receipt-pill'; pill.textContent = '⏳ Unpaid'; }
+          renderSheetPayNowBox();
           showToast('Still awaiting customer payment.');
         }
       } catch (err) {
