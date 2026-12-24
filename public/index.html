@@ -1244,6 +1244,37 @@
             </div>
           </div>
 
+          <div class="card" id="missed-call-card" style="margin-bottom:16px; border-color:rgba(16,185,129,0.45)">
+            <div class="card-header" style="margin-bottom:10px">
+              <div>
+                <h2 class="card-title">📞 Missed-Call Text-Back → Photo Link</h2>
+                <p class="card-desc" id="mc-card-desc">Missed a call on the tools? Send a 1-tap text back with your Customer Photo Link so the homeowner sends photos &amp; details instead of calling the next guy.</p>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap">
+                <button class="btn btn-primary btn-sm" type="button" id="btn-mc-gen-link">🔗 Generate Missed-Call Link</button>
+                <button class="btn btn-success btn-sm" type="button" id="btn-mc-copy">📋 Copy Text</button>
+              </div>
+            </div>
+            <div id="mc-link-row" style="display:none; font-size:12.5px; color:#7dd3fc; margin-bottom:8px; word-break:break-all">
+              🔗 Permanent Link: <a id="mc-link-url" href="#" target="_blank" style="color:#7dd3fc; font-weight:700"></a>
+            </div>
+            <textarea id="mc-sms-text" class="field-textarea" style="min-height:70px; font-size:13px; margin-bottom:10px" placeholder="Click 'Generate Missed-Call Link' above to create your ready-to-paste auto-reply text..."></textarea>
+            <div class="subtabs" style="width:fit-content; margin-bottom:8px">
+              <button class="subtab-btn active" type="button" id="mc-tab-iphone">iPhone (20 sec)</button>
+              <button class="subtab-btn" type="button" id="mc-tab-android">Android (20 sec)</button>
+            </div>
+            <div id="mc-guide-iphone" style="font-size:12.5px; color:var(--text-muted); line-height:1.6">
+              1. Tap <strong>Copy Text</strong> above.<br/>
+              2. Open iPhone <strong>Settings → Phone → Respond with Text</strong>.<br/>
+              3. Paste into Slot 1. When a call rings while you're busy, tap <strong>Message</strong> → 1 tap sends your Photo Link from your real number.
+            </div>
+            <div id="mc-guide-android" style="display:none; font-size:12.5px; color:var(--text-muted); line-height:1.6">
+              1. Tap <strong>Copy Text</strong> above.<br/>
+              2. Open Android <strong>Phone app → Menu (⋮) → Settings → Quick decline messages</strong>.<br/>
+              3. Paste it in. When a call rings while you're busy, swipe <strong>Message</strong> → 1 tap sends your Photo Link from your real number.
+            </div>
+          </div>
+
           <div class="card" style="margin-bottom:16px">
             <div class="card-header" style="margin-bottom:10px">
               <div>
@@ -1934,6 +1965,18 @@
                 <div style="display:flex; gap:8px; flex-wrap:wrap">
                   <a class="btn btn-success btn-sm" id="btn-connect-qbo" href="/api/oauth/qbo/start" style="background:#2ca01c; color:#ffffff">🔗 Connect QuickBooks</a>
                   <button class="btn btn-danger btn-sm" type="button" id="btn-disconnect-qbo" style="display:none">Disconnect</button>
+                </div>
+              </div>
+
+              <div class="kv-card" id="conn-card-payouts" style="padding:14px 16px; display:grid; gap:10px; border-color:rgba(245,158,11,0.4)">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px">
+                  <strong style="font-size:15px">💳 Card &amp; Apple Pay Payouts</strong>
+                  <span class="receipt-pill" id="conn-payouts-pill">Not connected</span>
+                </div>
+                <div style="font-size:12.5px; color:var(--text-muted)" id="conn-payouts-meta">Let customers tap Pay Now on your invoices with Apple Pay or Card. Funds go straight to your bank account.</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap">
+                  <button class="btn btn-primary btn-sm" type="button" id="btn-connect-payouts">💳 Enable Pay Now</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btn-payouts-dashboard" style="display:none">🏦 View Payouts</button>
                 </div>
               </div>
             </div>

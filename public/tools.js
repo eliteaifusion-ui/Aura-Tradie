@@ -1213,6 +1213,9 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       const res = await fetch('/api/intake/links');
       const data = await res.json();
       const links = data.links || [];
+      if (!currentMcUrl && links.length && links[0].url) {
+        renderMissedCallBox(links[0].url);
+      }
       if (!links.length) {
         box.innerHTML = `<div style="font-size:12.5px; color:var(--text-muted); padding:6px 2px">No active customer links yet. Click <strong>🔗 Generate Link</strong> above to create one.</div>`;
         return;
@@ -1267,6 +1270,89 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       });
     } catch { /* ignore */ }
   }
+
+  // Missed-Call Text-Back → Customer Photo Link (Free 1-tap iPhone/Android reply)
+  const MC_LINK_STORAGE = 'auratradie_mc_link';
+  let currentMcUrl = '';
+  try { currentMcUrl = localStorage.getItem(MC_LINK_STORAGE) || ''; } catch { currentMcUrl = ''; }
+
+  function buildMissedCallSms(url) {
+    const isUS = normalizeCountry(getProfile().country || 'AU') === 'US';
+    return isUS
+      ? `Hey! Sorry I missed your call, I'm on a job right now. Tap here to send a quick photo & your address and I'll get back to you fast: ${url}`
+      : `Hey! Sorry I missed your call, I'm on the tools right now. Tap here to send a quick photo & your suburb and I'll get back to you fast: ${url}`;
+  }
+
+  function renderMissedCallBox(url = currentMcUrl) {
+    currentMcUrl = url || '';
+    const row = $('mc-link-row');
+    const a = $('mc-link-url');
+    const ta = $('mc-sms-text');
+    if (currentMcUrl) {
+      if (row) row.style.display = 'block';
+      if (a) { a.href = currentMcUrl; a.textContent = currentMcUrl; }
+      if (ta) ta.value = buildMissedCallSms(currentMcUrl);
+    } else if (row) {
+      row.style.display = 'none';
+    }
+  }
+
+  renderMissedCallBox(currentMcUrl);
+
+  $('mc-tab-iphone')?.addEventListener('click', () => {
+    $('mc-tab-iphone')?.classList.add('active');
+    $('mc-tab-android')?.classList.remove('active');
+    if ($('mc-guide-iphone')) $('mc-guide-iphone').style.display = 'block';
+    if ($('mc-guide-android')) $('mc-guide-android').style.display = 'none';
+  });
+  $('mc-tab-android')?.addEventListener('click', () => {
+    $('mc-tab-android')?.classList.add('active');
+    $('mc-tab-iphone')?.classList.remove('active');
+    if ($('mc-guide-android')) $('mc-guide-android').style.display = 'block';
+    if ($('mc-guide-iphone')) $('mc-guide-iphone').style.display = 'none';
+  });
+
+  $('btn-mc-gen-link')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Generating...';
+    try {
+      const p = getProfile();
+      const res = await fetch('/api/intake/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          businessName: ($('in-business-name')?.value || p.businessName || 'My Trade Business').trim(),
+          customerName: 'Missed Call Auto-Reply',
+          priceBands: $('in-bands')?.value || '',
+          minBudget: Number($('in-min-budget')?.value || 0),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.url) throw new Error(data.error || 'Could not generate link.');
+      try { localStorage.setItem(MC_LINK_STORAGE, data.url); } catch { /* ignore */ }
+      renderMissedCallBox(data.url);
+      await refreshCustomerLinks();
+      await navigator.clipboard.writeText($('mc-sms-text')?.value || '').catch(() => {});
+      showToast('📞 Missed-call link ready & auto-reply text copied!');
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  $('btn-mc-copy')?.addEventListener('click', async () => {
+    const txt = $('mc-sms-text')?.value.trim() || '';
+    if (!txt) {
+      showToast('Click "Generate Missed-Call Link" first.');
+      return;
+    }
+    await navigator.clipboard.writeText(txt);
+    showToast('📋 Missed-call text copied! Paste into iPhone or Android quick reply.');
+  });
 
   $('btn-refresh-links')?.addEventListener('click', () => { refreshCustomerLinks(); showToast('Refreshed active links'); });
   refreshCustomerLinks();
@@ -1793,6 +1879,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap">
           <button class="btn btn-success btn-sm" type="button" id="inv-download-pdf">⬇️ Download Invoice PDF</button>
+          <button class="btn btn-primary btn-sm" type="button" id="inv-create-paylink" style="background:#f59e0b; color:#11161c">💳 ${inv.payUrl ? 'Pay Link Ready' : 'Create Pay Now Link'}</button>
           <button class="btn btn-success btn-sm" type="button" id="inv-push-xero" style="background:#0ea5e9; color:#06202e${isUS ? '; display:none' : ''}">💚 Push Draft to Xero</button>
           <button class="btn btn-success btn-sm" type="button" id="inv-push-qbo" style="background:#2ca01c; color:#ffffff${isUS ? '' : '; display:none'}">🟢 Push to QuickBooks</button>
           <button class="btn btn-primary btn-sm" type="button" id="inv-send-gmail">📧 Preview &amp; Send Gmail</button>
@@ -1800,6 +1887,18 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-email">📋 Copy Email</button>
           <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-sms">💬 Copy SMS</button>
           <button class="btn btn-ghost btn-sm" type="button" id="inv-to-chaser">💸 Chase</button>
+        </div>
+      </div>
+
+      <div id="inv-paylink-banner" class="kv-card no-print" style="display:${inv.payUrl ? 'flex' : 'none'}; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; border-color:rgba(245,158,11,0.5); padding:10px 14px">
+        <div style="min-width:0; flex:1; word-break:break-all; font-size:12.5px">
+          <strong>💳 Pay Now Link:</strong> <a id="inv-paylink-href" href="${escapeHtml(inv.payUrl || '#')}" target="_blank" style="color:#fde68a; font-weight:700">${escapeHtml(inv.payUrl || '')}</a>
+          <span class="receipt-pill ${inv.payStatus === 'paid' ? 'approved' : ''}" id="inv-paylink-status" style="margin-left:8px">${inv.payStatus === 'paid' ? '✅ PAID' : '⏳ Unpaid'}</span>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap">
+          <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-paylink">📋 Copy Pay Link</button>
+          <a class="btn btn-ghost btn-sm" id="inv-open-paylink" href="${escapeHtml(inv.payUrl || '#')}" target="_blank">↗️ Open</a>
+          <button class="btn btn-ghost btn-sm" type="button" id="inv-check-paid">🔄 Check Paid</button>
         </div>
       </div>
 
@@ -2044,6 +2143,82 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       } finally {
         btn.disabled = false;
         btn.textContent = '⬇️ Download Invoice PDF';
+      }
+    });
+
+    $('inv-create-paylink')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '⏳ Creating Link...';
+      try {
+        calcInvoiceTotals(activeInvoice);
+        const res = await fetch('/api/pay-links/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ invoice: activeInvoice, profile: getProfile() }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (data.code === 'PAYOUTS_NOT_CONNECTED') {
+            showToast('Connect Card & Apple Pay Payouts in Business Profile first (takes 2 min)');
+            switchTab('settings');
+            return;
+          }
+          throw new Error(data.error || 'Could not create Pay Now link.');
+        }
+        activeInvoice.payId = data.payId;
+        activeInvoice.payUrl = data.payUrl;
+        activeInvoice.payStatus = data.status || 'unpaid';
+        const payLine = `Pay online in 1 tap (Card / Apple Pay): ${data.payUrl}`;
+        activeInvoice.clientEmailDraft = activeInvoice.clientEmailDraft || { subject: `Invoice ${activeInvoice.invoiceNumber}`, body: '' };
+        if (!String(activeInvoice.clientEmailDraft.body || '').includes(data.payUrl)) {
+          activeInvoice.clientEmailDraft.body = `${String(activeInvoice.clientEmailDraft.body || '').trim()}\n\n${payLine}`.trim();
+          if ($('inv-email-draft')) $('inv-email-draft').value = activeInvoice.clientEmailDraft.body;
+        }
+        if (!String(activeInvoice.clientSmsDraft || '').includes(data.payUrl)) {
+          activeInvoice.clientSmsDraft = `${String(activeInvoice.clientSmsDraft || '').trim()}\n${payLine}`.trim();
+        }
+        if ($('inv-paylink-banner')) $('inv-paylink-banner').style.display = 'flex';
+        if ($('inv-paylink-href')) { $('inv-paylink-href').href = data.payUrl; $('inv-paylink-href').textContent = data.payUrl; }
+        if ($('inv-open-paylink')) $('inv-open-paylink').href = data.payUrl;
+        if ($('inv-paylink-status')) {
+          $('inv-paylink-status').className = 'receipt-pill';
+          $('inv-paylink-status').textContent = '⏳ Unpaid';
+        }
+        await navigator.clipboard.writeText(data.payUrl).catch(() => {});
+        btn.textContent = '💳 Pay Link Ready';
+        showToast('💳 Pay Now link created, copied & added to email/SMS/PDF!');
+      } catch (err) {
+        showToast(err.message);
+        btn.textContent = activeInvoice.payUrl ? '💳 Pay Link Ready' : '💳 Create Pay Now Link';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $('inv-copy-paylink')?.addEventListener('click', async () => {
+      if (!activeInvoice?.payUrl) return;
+      await navigator.clipboard.writeText(activeInvoice.payUrl);
+      showToast('💳 Pay Now link copied!');
+    });
+
+    $('inv-check-paid')?.addEventListener('click', async () => {
+      if (!activeInvoice?.payId) return;
+      try {
+        const res = await fetch(`/api/pay-links/${encodeURIComponent(activeInvoice.payId)}/status`);
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not check payment status.');
+        activeInvoice.payStatus = data.status;
+        const pill = $('inv-paylink-status');
+        if (data.status === 'paid') {
+          if (pill) { pill.className = 'receipt-pill approved'; pill.textContent = '✅ PAID'; }
+          showToast(`✅ Invoice ${activeInvoice.invoiceNumber} is PAID!`);
+        } else {
+          if (pill) { pill.className = 'receipt-pill'; pill.textContent = '⏳ Unpaid'; }
+          showToast('Still awaiting customer payment.');
+        }
+      } catch (err) {
+        showToast(err.message);
       }
     });
 
@@ -3323,6 +3498,9 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     openSavedRunsheet() {
       switchTab('calendar');
       showToast('📅 Open Calendar to view your job schedule & crew runs!');
+    },
+    refreshMissedCallTemplate() {
+      if (currentMcUrl) renderMissedCallBox(currentMcUrl);
     },
   };
 }

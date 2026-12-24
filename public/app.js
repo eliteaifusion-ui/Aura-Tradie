@@ -2302,6 +2302,13 @@ function applyCountryUi(code) {
   setTxt('home-tile-inv-sub', isUS ? 'PDF + QuickBooks + Gmail' : 'PDF + Xero + Gmail');
   if ($('inv-push-xero')) $('inv-push-xero').style.display = isUS ? 'none' : '';
   if ($('inv-push-qbo')) $('inv-push-qbo').style.display = isUS ? '' : 'none';
+  setTxt(
+    'mc-card-desc',
+    isUS
+      ? 'Missed a call on a job? Send a 1-tap text back with your Customer Photo Link so the homeowner sends photos & address instead of calling the next guy.'
+      : 'Missed a call on the tools? Send a 1-tap text back with your Customer Photo Link so the homeowner sends photos & suburb instead of calling the next guy.',
+  );
+  window.__sitesnapTools?.refreshMissedCallTemplate?.();
   window.__expensesTracker?.refreshCountryUi?.();
   window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
 }
@@ -2800,7 +2807,77 @@ async function init() {
       if ($('btn-disconnect-qbo')) $('btn-disconnect-qbo').style.display = q.connected ? 'inline-flex' : 'none';
       if ($('btn-connect-qbo')) $('btn-connect-qbo').textContent = q.connected ? '🔄 Reconnect QuickBooks' : '🔗 Connect QuickBooks';
     } catch { /* ignore */ }
+    await refreshPayoutsStatus();
   }
+
+  async function refreshPayoutsStatus() {
+    try {
+      const res = await fetch('/api/connect/payouts/status');
+      const data = await res.json();
+      if (!res.ok || !data.ok) return;
+      const pill = $('conn-payouts-pill');
+      if (pill) {
+        pill.className = data.connected ? 'receipt-pill approved' : 'receipt-pill';
+        pill.textContent = data.connected
+          ? '✅ Payouts Live'
+          : data.accountId
+            ? 'Finish Setup'
+            : 'Not connected';
+      }
+      if ($('conn-payouts-meta')) {
+        $('conn-payouts-meta').textContent = data.connected
+          ? `Card, Apple Pay & Google Pay enabled (${data.currency}). Funds pay out straight to your bank (${data.feePct ?? 1}% platform fee).`
+          : data.accountId
+            ? 'Finish your quick Stripe verification to activate 1-tap Pay Now links on invoices.'
+            : 'Let customers tap Pay Now on your invoices with Apple Pay or Card. Funds go straight to your bank account.';
+      }
+      if ($('btn-connect-payouts')) {
+        $('btn-connect-payouts').textContent = data.connected
+          ? '⚙️ Update Bank / Payouts'
+          : data.accountId
+            ? '⏳ Finish Setup'
+            : '💳 Enable Pay Now';
+      }
+      if ($('btn-payouts-dashboard')) {
+        $('btn-payouts-dashboard').style.display = 'none';
+      }
+    } catch { /* ignore */ }
+  }
+
+  $('btn-connect-payouts')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Opening Stripe...';
+    try {
+      const res = await fetch('/api/connect/payouts/onboard', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.url) throw new Error(data.error || 'Could not start payout setup.');
+      location.href = data.url;
+    } catch (err) {
+      showToast(err.message);
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  $('btn-payouts-dashboard')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Opening...';
+    try {
+      const res = await fetch('/api/connect/payouts/dashboard', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.url) throw new Error(data.error || 'Could not open payout dashboard.');
+      window.open(data.url, '_blank', 'noopener');
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
 
   $('btn-disconnect-gmail')?.addEventListener('click', async () => {
     await fetch('/api/oauth/gmail/disconnect', { method: 'POST' });
@@ -2827,6 +2904,17 @@ async function init() {
     const lbl = justConnected === 'gmail' ? 'Gmail' : justConnected === 'xero' ? 'Xero' : 'QuickBooks Online';
     switchTab('settings');
     showToast(`✅ Connected to ${lbl} successfully!`);
+    history.replaceState({}, '', '/');
+  }
+  const payoutParam = urlParams.get('connect_payouts');
+  if (payoutParam === 'return' || payoutParam === 'refresh') {
+    switchTab('settings');
+    await refreshPayoutsStatus();
+    showToast(
+      payoutParam === 'return'
+        ? '💳 Card & Apple Pay payout setup updated!'
+        : 'Finish your Stripe payout setup whenever you are ready.',
+    );
     history.replaceState({}, '', '/');
   }
   await fetchVault();

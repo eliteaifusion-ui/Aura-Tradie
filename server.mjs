@@ -20,6 +20,7 @@ const VAULT_FOLDERS_FILE = path.join(DATA_DIR, 'vault-folders.json');
 const SHARED_FILE = path.join(DATA_DIR, 'shared-reports.json');
 const VARIATIONS_FILE = path.join(DATA_DIR, 'variations.json');
 const INTAKE_FILE = path.join(DATA_DIR, 'intake-leads.json');
+const PAY_LINKS_FILE = path.join(DATA_DIR, 'pay-links.json');
 const CUSTOM_SUPPLIERS_FILE = path.join(DATA_DIR, 'custom-suppliers.json');
 const CALENDAR_FILE = path.join(DATA_DIR, 'calendar-events.json');
 const EXPENSES_FILE = path.join(DATA_DIR, 'expenses.json');
@@ -175,6 +176,8 @@ function userFromStripeCustomer(cust) {
     trialEndsAt: activeSub?.trial_end ? new Date(Number(activeSub.trial_end) * 1000).toISOString() : null,
     stripeCustomerId: cust.id,
     stripeSubscriptionId: activeSub?.id || '',
+    stripeConnectAccountId: meta.connect_acct_id || '',
+    stripeConnectChargesEnabled: meta.connect_charges === '1',
     onboardingDone: Boolean(meta.biz || cust.name),
     profile: {
       businessName: meta.biz || cust.name || '',
@@ -202,6 +205,8 @@ async function backupUserToStripe(user) {
       'metadata[plan]': String(user.plan || 'none'),
       'metadata[had_trial]': user.hadTrial ? '1' : '0',
       'metadata[country]': normalizeCountry(user.country || user.profile?.country || 'AU'),
+      'metadata[connect_acct_id]': String(user.stripeConnectAccountId || ''),
+      'metadata[connect_charges]': user.stripeConnectChargesEnabled ? '1' : '0',
     });
     if (user.phone) params.set('phone', user.phone);
     const endpoint = user.stripeCustomerId
@@ -296,6 +301,8 @@ async function restoreUserFromStripe({ email = '', customerId = '' }) {
         currentPeriodEnd: restored.currentPeriodEnd || users[idx].currentPeriodEnd || null,
         hadTrial: Boolean(users[idx].hadTrial || restored.hadTrial),
         trialEndsAt: restored.trialEndsAt || users[idx].trialEndsAt,
+        stripeConnectAccountId: users[idx].stripeConnectAccountId || restored.stripeConnectAccountId || '',
+        stripeConnectChargesEnabled: Boolean(users[idx].stripeConnectChargesEnabled || restored.stripeConnectChargesEnabled),
       };
     } else {
       users.push(restored);
@@ -1717,6 +1724,9 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
   const pay = inv.payment || {};
   const pm = pay.method || (rule.code === 'US' ? 'payid' : 'both');
   const payLines = [];
+  if (inv.payUrl) {
+    payLines.push(`Pay Online (Card / Apple Pay): ${String(inv.payUrl).trim()}`);
+  }
   if (rule.code === 'US') {
     if (pm === 'cash') {
       payLines.push(`Payment Method: ${rule.cashLabel}`);
@@ -3670,6 +3680,16 @@ async function handleRequest(req, res) {
 
       let updatedUser = null;
       if (event.type === 'checkout.session.completed') {
+        if (obj.metadata?.payId && obj.payment_status === 'paid') {
+          const allPayLinks = loadPayLinks();
+          const pl = allPayLinks[obj.metadata.payId];
+          if (pl) {
+            pl.status = 'paid';
+            pl.paidAt = new Date().toISOString();
+            pl.stripeSessionId = obj.id || pl.stripeSessionId || '';
+            savePayLinks(allPayLinks);
+          }
+        }
         const uid = obj.metadata?.userId;
         const planId = obj.metadata?.planId || 'pro';
         const custEmail = String(obj.customer_email || obj.customer_details?.email || '').trim().toLowerCase();
@@ -3782,7 +3802,9 @@ async function handleRequest(req, res) {
     !urlPath.startsWith('/api/feedback/public') &&
     !urlPath.startsWith('/api/auth/') &&
     !urlPath.startsWith('/api/billing/') &&
+    !urlPath.startsWith('/api/pay/') &&
     !urlPath.startsWith('/api/connect/status') &&
+    !urlPath.startsWith('/api/connect/payouts/status') &&
     !urlPath.startsWith('/api/oauth/') &&
     !urlPath.startsWith('/api/intake/submit/') &&
     !/^\/api\/share\/[^/]+\/(approve|status)$/.test(urlPath) &&
@@ -4851,6 +4873,485 @@ Return ONLY valid JSON:
   // =========================================================================
   // 10. SUPER-ADVANCED AUTONOMOUS AI TRADE AGENT (MULTI-STEP TOOL EXECUTOR)
   // =========================================================================
+  // =========================================================================
+  // 12B. 1-CLICK "PAY INVOICE NOW" (STRIPE CONNECT EXPRESS — AU & US)
+  // =========================================================================
+  function loadPayLinks() {
+    const d = loadJsonFile(PAY_LINKS_FILE, {});
+    return d && typeof d === 'object' ? d : {};
+  }
+  function savePayLinks(map) {
+    saveJsonFile(PAY_LINKS_FILE, map);
+  }
+  function getConnectFeePct() {
+    const raw = process.env.STRIPE_CONNECT_FEE_PCT;
+    if (raw === undefined || String(raw).trim() === '') return 1.0;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return 1.0;
+    return Math.min(10, Math.max(0, n));
+  }
+  function getActiveConnectAccountRecord() {
+    const active = getActiveUser();
+    if (active) {
+      return {
+        mode: 'user',
+        userId: active.id,
+        country: normalizeCountry(active.country || active.profile?.country || 'AU'),
+        email: active.email || '',
+        businessName: active.businessName || active.profile?.businessName || 'Trade Business',
+        accountId: active.stripeConnectAccountId || '',
+        chargesEnabled: Boolean(active.stripeConnectChargesEnabled),
+        payoutsEnabled: Boolean(active.stripeConnectPayoutsEnabled),
+        detailsSubmitted: Boolean(active.stripeConnectDetailsSubmitted),
+      };
+    }
+    const conn = loadConnections();
+    return {
+      mode: 'local',
+      userId: '',
+      country: getActiveCountry(),
+      email: '',
+      businessName: 'Trade Business',
+      accountId: conn.stripeConnectAccountId || '',
+      chargesEnabled: Boolean(conn.stripeConnectChargesEnabled),
+      payoutsEnabled: Boolean(conn.stripeConnectPayoutsEnabled),
+      detailsSubmitted: Boolean(conn.stripeConnectDetailsSubmitted),
+    };
+  }
+  function saveConnectAccountRecord(patch) {
+    const active = getActiveUser();
+    if (active) {
+      const users = loadUsers();
+      const target = users.find((u) => u.id === active.id);
+      if (target) {
+        Object.assign(target, patch);
+        saveUsers(users);
+        backupUserToStripe(target).catch(() => {});
+      }
+      return;
+    }
+    const conn = loadConnections();
+    Object.assign(conn, patch);
+    saveConnections(conn);
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/connect/payouts/status') {
+    const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+    const rec = getActiveConnectAccountRecord();
+    const rule = getCountryRule(rec.country);
+    let { accountId, chargesEnabled, payoutsEnabled, detailsSubmitted } = rec;
+    if (accountId && stripeKey) {
+      try {
+        const sRes = await fetch(`https://api.stripe.com/v1/accounts/${encodeURIComponent(accountId)}`, {
+          headers: { Authorization: `Bearer ${stripeKey}` },
+        });
+        const sData = await sRes.json().catch(() => ({}));
+        if (sRes.ok && sData.id) {
+          chargesEnabled = Boolean(sData.charges_enabled);
+          payoutsEnabled = Boolean(sData.payouts_enabled);
+          detailsSubmitted = Boolean(sData.details_submitted);
+          saveConnectAccountRecord({
+            stripeConnectChargesEnabled: chargesEnabled,
+            stripeConnectPayoutsEnabled: payoutsEnabled,
+            stripeConnectDetailsSubmitted: detailsSubmitted,
+          });
+        }
+      } catch { /* keep cached flags */ }
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      stripeConfigured: Boolean(stripeKey),
+      connected: Boolean(accountId && chargesEnabled),
+      accountId: accountId || '',
+      chargesEnabled,
+      payoutsEnabled,
+      detailsSubmitted,
+      feePct: getConnectFeePct(),
+      country: rule.code,
+      currency: rule.currency,
+    });
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/connect/payouts/onboard') {
+    try {
+      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+      if (!stripeKey) {
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'STRIPE_NOT_CONFIGURED',
+          error: 'Card & Apple Pay payouts are temporarily unavailable — please try again shortly.',
+        });
+      }
+      const active = getActiveUser();
+      if (!active && !isLocalRequest(req)) {
+        return sendJson(res, 401, { ok: false, error: 'Please sign in first to enable Card & Apple Pay payouts.' });
+      }
+      const rec = getActiveConnectAccountRecord();
+      let accountId = rec.accountId;
+      if (!accountId) {
+        const createParams = new URLSearchParams({
+          country: rec.country === 'US' ? 'US' : 'AU',
+          business_type: 'individual',
+          'controller[fees][payer]': 'account',
+          'controller[losses][payments]': 'stripe',
+          'controller[stripe_dashboard][type]': 'full',
+          'controller[requirement_collection]': 'stripe',
+          'capabilities[card_payments][requested]': 'true',
+          'capabilities[transfers][requested]': 'true',
+          'business_profile[name]': rec.businessName || 'Trade Business',
+        });
+        if (rec.email) createParams.set('email', rec.email);
+        const aRes = await fetch('https://api.stripe.com/v1/accounts', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${stripeKey}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: createParams,
+        });
+        const aData = await aRes.json().catch(() => ({}));
+        if (!aRes.ok || !aData.id) {
+          return sendJson(res, 502, { ok: false, error: aData.error?.message || 'Could not start payout setup.' });
+        }
+        accountId = aData.id;
+        saveConnectAccountRecord({
+          stripeConnectAccountId: accountId,
+          stripeConnectChargesEnabled: Boolean(aData.charges_enabled),
+          stripeConnectPayoutsEnabled: Boolean(aData.payouts_enabled),
+          stripeConnectDetailsSubmitted: Boolean(aData.details_submitted),
+        });
+      }
+      const baseUrl = getPublicBaseUrl(req);
+      const linkParams = new URLSearchParams({
+        account: accountId,
+        refresh_url: `${baseUrl}/?connect_payouts=refresh`,
+        return_url: `${baseUrl}/?connect_payouts=return`,
+        type: 'account_onboarding',
+      });
+      const lRes = await fetch('https://api.stripe.com/v1/account_links', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: linkParams,
+      });
+      const lData = await lRes.json().catch(() => ({}));
+      if (!lRes.ok || !lData.url) {
+        return sendJson(res, 502, { ok: false, error: lData.error?.message || 'Could not create Stripe onboarding link.' });
+      }
+      return sendJson(res, 200, { ok: true, url: lData.url, accountId });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/connect/payouts/dashboard') {
+    try {
+      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+      const rec = getActiveConnectAccountRecord();
+      if (!stripeKey || !rec.accountId) {
+        return sendJson(res, 400, { ok: false, error: 'Card & Apple Pay payouts are not connected yet.' });
+      }
+      const baseUrl = getPublicBaseUrl(req);
+      const lRes = await fetch('https://api.stripe.com/v1/account_links', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          account: rec.accountId,
+          refresh_url: `${baseUrl}/?connect_payouts=refresh`,
+          return_url: `${baseUrl}/?connect_payouts=return`,
+          type: 'account_onboarding',
+        }),
+      });
+      const lData = await lRes.json().catch(() => ({}));
+      if (!lRes.ok || !lData.url) {
+        return sendJson(res, 502, { ok: false, error: lData.error?.message || 'Could not open payout dashboard.' });
+      }
+      return sendJson(res, 200, { ok: true, url: lData.url });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/pay-links/create') {
+    try {
+      const body = await readJsonBody(req);
+      const inv = body.invoice && typeof body.invoice === 'object' ? body.invoice : {};
+      const profile = body.profile && typeof body.profile === 'object' ? body.profile : {};
+      const total = Number(inv.total || 0);
+      if (!Number.isFinite(total) || total < 1) {
+        return sendJson(res, 400, { ok: false, error: 'Invoice total must be at least $1.00 to create a Pay Now link.' });
+      }
+      const acct = getActiveConnectAccountRecord();
+      if (!acct.accountId || !acct.chargesEnabled) {
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'PAYOUTS_NOT_CONNECTED',
+          error: 'Enable Card & Apple Pay Payouts in Business Profile first (takes 2 minutes).',
+        });
+      }
+      const invCountry = normalizeCountry(inv.country || profile.country || acct.country || 'AU');
+      const rule = getCountryRule(invCountry);
+      const amountCents = Math.round(total * 100);
+      const feePct = getConnectFeePct();
+      const applicationFeeCents = Math.round(amountCents * (feePct / 100));
+      const payId = `pay_${crypto.randomBytes(8).toString('hex')}`;
+      const lineItems = (Array.isArray(inv.lineItems) ? inv.lineItems : []).map((li) => ({
+        description: String(li.description || 'Trade Work').trim(),
+        qty: Number(li.qty || 1),
+        unitPrice: Number(li.unitPrice || 0),
+      }));
+      const all = loadPayLinks();
+      all[payId] = {
+        payId,
+        ownerUserId: acct.userId || '',
+        stripeConnectAccountId: acct.accountId,
+        businessName: String(profile.businessName || acct.businessName || 'Trade Business').trim(),
+        businessContact: [profile.phone, profile.email].filter(Boolean).join(' · '),
+        invoiceNumber: String(inv.invoiceNumber || payId).trim(),
+        jobTitle: String(inv.jobTitle || 'Trade Services Invoice').trim(),
+        clientName: String(inv.clientName || '').trim(),
+        propertyAddress: String(inv.propertyAddress || '').trim(),
+        issueDate: String(inv.issueDate || new Date().toISOString().slice(0, 10)),
+        dueDate: String(inv.dueDate || '').trim(),
+        lineItems,
+        subtotal: Number(inv.subtotal || total),
+        taxRate: Number(inv.taxRate || 0),
+        taxAmount: Number(inv.taxAmount || 0),
+        total: Number(total.toFixed(2)),
+        amountCents,
+        feePct,
+        applicationFeeCents,
+        country: rule.code,
+        currency: rule.stripeCurrency,
+        currencyCode: rule.currency,
+        status: 'unpaid',
+        paidAt: null,
+        createdAt: new Date().toISOString(),
+      };
+      savePayLinks(all);
+      const payUrl = `${getPublicBaseUrl(req)}/pay/${payId}`;
+      return sendJson(res, 200, {
+        ok: true,
+        payId,
+        payUrl,
+        status: 'unpaid',
+        amountCents,
+        currency: rule.currency,
+        feePct,
+      });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  const payStatusMatch = urlPath.match(/^\/api\/pay-links\/([a-zA-Z0-9_-]+)\/status$/);
+  if (req.method === 'GET' && payStatusMatch) {
+    const payId = payStatusMatch[1];
+    const all = loadPayLinks();
+    const rec = all[payId];
+    if (!rec) return sendJson(res, 404, { ok: false, error: 'Payment link not found.' });
+    const active = getActiveUser();
+    if (rec.ownerUserId && rec.ownerUserId !== active?.id && !isLocalRequest(req)) {
+      return sendJson(res, 403, { ok: false, error: 'Not authorised for this payment link.' });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      payId: rec.payId,
+      status: rec.status || 'unpaid',
+      paidAt: rec.paidAt || null,
+      total: rec.total,
+      currency: rec.currencyCode || String(rec.currency || 'AUD').toUpperCase(),
+      invoiceNumber: rec.invoiceNumber,
+    });
+  }
+
+  const payPageMatch = urlPath.match(/^\/pay\/([a-zA-Z0-9_-]+)$/);
+  if (req.method === 'GET' && payPageMatch) {
+    const payId = payPageMatch[1];
+    const all = loadPayLinks();
+    const rec = all[payId];
+    if (!rec) {
+      return sendHtml(
+        res,
+        404,
+        '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment Link Not Found</title></head><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#f1f5f9;padding:40px 18px;text-align:center"><div style="max-width:440px;margin:0 auto;background:#fff;padding:28px;border-radius:14px;border:1px solid #cbd5e1"><h2 style="margin:0 0 8px">Invoice Link Not Found</h2><p style="color:#475569;margin:0">Please contact your contractor for an updated payment link.</p></div></body></html>',
+      );
+    }
+    const parsedUrl = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+    const paidFlag = parsedUrl.searchParams.get('paid');
+    const sessionId = parsedUrl.searchParams.get('session_id');
+    const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+    if (paidFlag === '1' && sessionId && stripeKey && rec.status !== 'paid') {
+      try {
+        const sRes = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, {
+          headers: {
+            Authorization: `Bearer ${stripeKey}`,
+            'Stripe-Account': rec.stripeConnectAccountId,
+          },
+        });
+        const sData = await sRes.json().catch(() => ({}));
+        if (sRes.ok && sData.payment_status === 'paid' && (!sData.metadata?.payId || sData.metadata.payId === payId)) {
+          rec.status = 'paid';
+          rec.paidAt = new Date().toISOString();
+          rec.stripeSessionId = sessionId;
+          savePayLinks(all);
+        }
+      } catch { /* ignore verify failure */ }
+    }
+    const rule = getCountryRule(rec.country || 'AU');
+    const money = (n) => `${rule.symbol}${(Number(n) || 0).toFixed(2)}`;
+    const isPaid = rec.status === 'paid';
+    const cancelled = parsedUrl.searchParams.get('cancelled') === '1';
+    const linesHtml = (rec.lineItems || [])
+      .map(
+        (li) =>
+          `<tr><td style="padding:10px 8px;border-bottom:1px solid #e2e8f0">${escapeHtml(li.description)}</td><td style="padding:10px 8px;border-bottom:1px solid #e2e8f0;text-align:right">${escapeHtml(li.qty)}</td><td style="padding:10px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700">${money((Number(li.qty) || 0) * (Number(li.unitPrice) || 0))}</td></tr>`,
+      )
+      .join('');
+    return sendHtml(
+      res,
+      200,
+      `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pay Invoice ${escapeHtml(rec.invoiceNumber)} — ${escapeHtml(rec.businessName)}</title>
+  <style>
+    body{margin:0;background:#f1f5f9;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;padding:24px 14px}
+    .card{max-width:560px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:16px;padding:24px;box-shadow:0 12px 30px rgba(15,23,42,.08)}
+    .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:2px solid #f59e0b;padding-bottom:14px;margin-bottom:16px}
+    .biz{font-size:20px;font-weight:800;margin:0}
+    .meta{font-size:12.5px;color:#475569;margin-top:3px}
+    .inv-badge{text-align:right}
+    .inv-badge .t{font-size:11px;font-weight:800;color:#92400e;letter-spacing:.06em;text-transform:uppercase}
+    .inv-badge .n{font-size:16px;font-weight:800}
+    table{width:100%;border-collapse:collapse;font-size:13.5px;margin:12px 0}
+    th{text-align:left;font-size:11px;text-transform:uppercase;color:#64748b;padding:8px;border-bottom:1px solid #cbd5e1}
+    th.r{text-align:right}
+    .totals{margin-left:auto;max-width:240px;font-size:13.5px;display:grid;gap:6px;margin-top:8px}
+    .totals div{display:flex;justify-content:space-between}
+    .totals .grand{font-size:18px;font-weight:900;border-top:2px solid #0f172a;padding-top:8px;margin-top:4px}
+    .pay-btn{width:100%;border:none;background:#16a34a;color:#fff;font-size:16px;font-weight:800;padding:15px 18px;border-radius:12px;cursor:pointer;margin-top:18px}
+    .pay-btn:disabled{opacity:.65;cursor:not-allowed}
+    .paid-box{margin-top:18px;background:#ecfdf5;border:1px solid #10b981;color:#065f46;border-radius:12px;padding:14px;text-align:center;font-weight:800;font-size:15px}
+    .warn-box{margin-top:12px;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;border-radius:10px;padding:10px 12px;font-size:13px}
+    .err{margin-top:10px;color:#b91c1c;font-size:13px;font-weight:600;display:none;text-align:center}
+    .foot{margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;text-align:center;font-size:11.5px;color:#64748b}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <div>
+        <h1 class="biz">${escapeHtml(rec.businessName)}</h1>
+        ${rec.businessContact ? `<div class="meta">${escapeHtml(rec.businessContact)}</div>` : ''}
+      </div>
+      <div class="inv-badge">
+        <div class="t">${escapeHtml(rule.invoiceDocTitle)}</div>
+        <div class="n">${escapeHtml(rec.invoiceNumber)}</div>
+        ${rec.dueDate ? `<div class="meta">Due ${escapeHtml(rec.dueDate)}</div>` : ''}
+      </div>
+    </div>
+    ${rec.clientName || rec.propertyAddress ? `<div style="font-size:13px;color:#334155;margin-bottom:10px"><strong>Bill To:</strong> ${escapeHtml([rec.clientName, rec.propertyAddress].filter(Boolean).join(' — '))}</div>` : ''}
+    ${rec.jobTitle ? `<div style="font-size:14.5px;font-weight:700;margin-bottom:6px">${escapeHtml(rec.jobTitle)}</div>` : ''}
+    ${linesHtml ? `<table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Amount</th></tr></thead><tbody>${linesHtml}</tbody></table>` : ''}
+    <div class="totals">
+      <div><span>Subtotal</span><strong>${money(rec.subtotal)}</strong></div>
+      ${Number(rec.taxRate) > 0 ? `<div><span>${escapeHtml(rule.taxName)} (${escapeHtml(rec.taxRate)}%)</span><strong>${money(rec.taxAmount)}</strong></div>` : ''}
+      <div class="grand"><span>Total Due (${escapeHtml(rule.currency)})</span><span>${money(rec.total)}</span></div>
+    </div>
+    ${cancelled && !isPaid ? '<div class="warn-box">Payment was cancelled — you can try again anytime below.</div>' : ''}
+    ${
+      isPaid
+        ? `<div class="paid-box">✅ PAID — Thank you for your payment!${rec.paidAt ? `<div style="font-size:12px;font-weight:600;margin-top:4px">${escapeHtml(new Date(rec.paidAt).toLocaleString(rule.locale))}</div>` : ''}</div>`
+        : `<button class="pay-btn" id="btn-pay-now" type="button">💳 Pay Now ${money(rec.total)} (Card / Apple Pay / Google Pay)</button>
+           <div style="text-align:center;font-size:11.5px;color:#64748b;margin-top:8px">Secured by Stripe · Instant receipt</div>
+           <div class="err" id="pay-err"></div>`
+    }
+    <div class="foot">Powered by AuraTradie (auratradie.com)</div>
+  </div>
+  ${
+    isPaid
+      ? ''
+      : `<script>
+    const btn = document.getElementById('btn-pay-now');
+    const err = document.getElementById('pay-err');
+    btn?.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Opening secure checkout...';
+      err.style.display = 'none';
+      try {
+        const res = await fetch('/api/pay/${encodeURIComponent(payId)}/checkout', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok || !data.ok || !data.url) throw new Error(data.error || 'Could not start payment.');
+        location.href = data.url;
+      } catch (e) {
+        err.textContent = e.message;
+        err.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = '💳 Pay Now ${money(rec.total)} (Card / Apple Pay / Google Pay)';
+      }
+    });
+  </script>`
+  }
+</body>
+</html>`,
+    );
+  }
+
+  const payCheckoutMatch = urlPath.match(/^\/api\/pay\/([a-zA-Z0-9_-]+)\/checkout$/);
+  if (req.method === 'POST' && payCheckoutMatch) {
+    try {
+      const payId = payCheckoutMatch[1];
+      const all = loadPayLinks();
+      const rec = all[payId];
+      if (!rec) return sendJson(res, 404, { ok: false, error: 'Payment link not found.' });
+      if (rec.status === 'paid') return sendJson(res, 400, { ok: false, error: 'This invoice has already been paid.' });
+      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+      if (!stripeKey) {
+        return sendJson(res, 400, { ok: false, error: 'Online card payments are not available right now. Please contact your contractor.' });
+      }
+      const baseUrl = getPublicBaseUrl(req);
+      const params = new URLSearchParams({
+        mode: 'payment',
+        success_url: `${baseUrl}/pay/${payId}?paid=1&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/pay/${payId}?cancelled=1`,
+        'line_items[0][price_data][currency]': rec.currency || 'aud',
+        'line_items[0][price_data][unit_amount]': String(rec.amountCents),
+        'line_items[0][price_data][product_data][name]': `Invoice ${rec.invoiceNumber} — ${rec.businessName}`,
+        'line_items[0][price_data][product_data][description]': rec.jobTitle || 'Trade Services',
+        'line_items[0][quantity]': '1',
+        'metadata[payId]': payId,
+        'payment_intent_data[metadata][payId]': payId,
+      });
+      if (Number(rec.applicationFeeCents) > 0) {
+        params.set('payment_intent_data[application_fee_amount]', String(rec.applicationFeeCents));
+      }
+      const sRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Stripe-Account': rec.stripeConnectAccountId,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params,
+      });
+      const sData = await sRes.json().catch(() => ({}));
+      if (!sRes.ok || !sData.url) {
+        return sendJson(res, 502, { ok: false, error: sData.error?.message || 'Could not start Stripe Checkout.' });
+      }
+      return sendJson(res, 200, { ok: true, url: sData.url });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
   // =========================================================================
   // 12. DIRECT OFFICIAL GMAIL + XERO OAUTH 2.0 CONNECTIONS & LIVE ACTIONS
   // =========================================================================
