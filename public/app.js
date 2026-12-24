@@ -2847,6 +2847,8 @@ async function init() {
   $('btn-connect-payouts')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     const orig = btn.textContent;
+    const errEl = $('conn-payouts-err');
+    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
     btn.disabled = true;
     btn.textContent = 'Opening Stripe...';
     try {
@@ -2855,6 +2857,7 @@ async function init() {
       if (!res.ok || !data.ok || !data.url) throw new Error(data.error || 'Could not start payout setup.');
       location.href = data.url;
     } catch (err) {
+      if (errEl) { errEl.textContent = err.message; errEl.style.display = 'block'; }
       showToast(err.message);
       btn.disabled = false;
       btn.textContent = orig;

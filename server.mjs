@@ -4990,15 +4990,8 @@ Return ONLY valid JSON:
       let accountId = rec.accountId;
       if (!accountId) {
         const createParams = new URLSearchParams({
+          type: 'standard',
           country: rec.country === 'US' ? 'US' : 'AU',
-          business_type: 'individual',
-          'controller[fees][payer]': 'account',
-          'controller[losses][payments]': 'stripe',
-          'controller[stripe_dashboard][type]': 'full',
-          'controller[requirement_collection]': 'stripe',
-          'capabilities[card_payments][requested]': 'true',
-          'capabilities[transfers][requested]': 'true',
-          'business_profile[name]': rec.businessName || 'Trade Business',
         });
         if (rec.email) createParams.set('email', rec.email);
         const aRes = await fetch('https://api.stripe.com/v1/accounts', {
