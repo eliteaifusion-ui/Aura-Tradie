@@ -2201,7 +2201,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         if (!res.ok || !data.ok) {
           if (data.code === 'PAYOUTS_NOT_CONNECTED') {
             if (!silent) {
-              showToast('Connect Card & Apple Pay Payouts in Business Profile first (takes 2 min)');
+              showToast('Connect Card & Apple Pay in Business Profile first (takes 2 min)');
               switchTab('settings');
             }
             return;

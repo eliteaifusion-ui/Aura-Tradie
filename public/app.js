@@ -2820,7 +2820,7 @@ async function init() {
       if (pill) {
         pill.className = data.connected ? 'receipt-pill approved' : 'receipt-pill';
         pill.textContent = data.connected
-          ? '✅ Payouts Live'
+          ? '✅ Active'
           : data.accountId
             ? 'Finish Setup'
             : 'Not connected';
@@ -2834,7 +2834,7 @@ async function init() {
       }
       if ($('btn-connect-payouts')) {
         $('btn-connect-payouts').textContent = data.connected
-          ? '⚙️ Update Bank / Payouts'
+          ? '⚙️ Manage Bank Details'
           : data.accountId
             ? '⏳ Finish Setup'
             : '💳 Enable Pay Now';
@@ -2916,8 +2916,8 @@ async function init() {
     await refreshPayoutsStatus();
     showToast(
       payoutParam === 'return'
-        ? '💳 Card & Apple Pay payout setup updated!'
-        : 'Finish your Stripe payout setup whenever you are ready.',
+        ? '💳 Card & Apple Pay setup updated!'
+        : 'Finish your Card & Apple Pay setup whenever you are ready.',
     );
     history.replaceState({}, '', '/');
   }

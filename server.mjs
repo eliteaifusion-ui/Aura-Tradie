@@ -5004,12 +5004,12 @@ Return ONLY valid JSON:
         return sendJson(res, 400, {
           ok: false,
           code: 'STRIPE_NOT_CONFIGURED',
-          error: 'Card & Apple Pay payouts are temporarily unavailable — please try again shortly.',
+          error: 'Card & Apple Pay is temporarily unavailable — please try again shortly.',
         });
       }
       const active = getActiveUser();
       if (!active && !isLocalRequest(req)) {
-        return sendJson(res, 401, { ok: false, error: 'Please sign in first to enable Card & Apple Pay payouts.' });
+        return sendJson(res, 401, { ok: false, error: 'Please sign in first to enable Card & Apple Pay.' });
       }
       const rec = getActiveConnectAccountRecord();
       let accountId = rec.accountId;
@@ -5069,7 +5069,7 @@ Return ONLY valid JSON:
       const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
       const rec = getActiveConnectAccountRecord();
       if (!stripeKey || !rec.accountId) {
-        return sendJson(res, 400, { ok: false, error: 'Card & Apple Pay payouts are not connected yet.' });
+        return sendJson(res, 400, { ok: false, error: 'Card & Apple Pay is not connected yet.' });
       }
       const baseUrl = getPublicBaseUrl(req);
       const lRes = await fetch('https://api.stripe.com/v1/account_links', {
@@ -5109,7 +5109,7 @@ Return ONLY valid JSON:
         return sendJson(res, 400, {
           ok: false,
           code: 'PAYOUTS_NOT_CONNECTED',
-          error: 'Enable Card & Apple Pay Payouts in Business Profile first (takes 2 minutes).',
+          error: 'Enable Card & Apple Pay in Business Profile first (takes 2 minutes).',
         });
       }
       const invCountry = normalizeCountry(inv.country || profile.country || acct.country || 'AU');
