@@ -1343,6 +1343,12 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
 
   // Missed-Call Text-Back → Customer Photo Link (Free 1-tap iPhone/Android reply)
   const MC_LINK_STORAGE = 'auratradie_mc_link';
+  const MC_VARIANT_STORAGE = 'auratradie_mc_variant';
+  let mcVariantIndex = 0;
+  try {
+    const savedVar = parseInt(localStorage.getItem(MC_VARIANT_STORAGE) || '0', 10);
+    if (Number.isFinite(savedVar) && savedVar >= 0) mcVariantIndex = savedVar;
+  } catch { mcVariantIndex = 0; }
 
   function slugifyBizClient(name) {
     return String(name || '')
@@ -1392,21 +1398,36 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     });
   }
 
-  function buildMissedCallSms(url) {
+  function getMissedCallVariants(url) {
     const p = getProfile();
     const isUS = normalizeCountry(p.country || 'AU') === 'US';
     const tech = String(p.techName || $('set-tech-name')?.value || '').trim();
     const biz = getMcBusinessName();
-    const intro = tech && biz
-      ? `Hey, it's ${tech} from ${biz}!`
-      : tech
-        ? `Hey, it's ${tech}!`
-        : biz
-          ? `Hey, it's ${biz}!`
-          : 'Hey!';
-    return isUS
-      ? `${intro} Sorry I missed your call, I'm on a job right now. Tap here to send a quick photo & your address and I'll get back to you fast: ${url}`
-      : `${intro} Sorry I missed your call, I'm on the tools right now. Tap here to send a quick photo & your suburb and I'll get back to you fast: ${url}`;
+    const who = tech && biz ? `${tech} from ${biz}` : (tech || biz || '');
+    const intro = who ? `Hey, it's ${who}!` : 'Hey!';
+    if (isUS) {
+      return [
+        `${intro} Sorry I missed your call, I'm on a job right now. Tap here to send a quick photo & your address and I'll get back to you fast: ${url}`,
+        `${who ? `Hi, ${who} here — sorry` : 'Hi! Sorry'} I missed your call while on a job. Drop a quick photo & your address here so I can get you an estimate faster as soon as I'm free: ${url}`,
+        `${intro} Can't grab the phone right now, I'm mid-job. Send over a quick photo & what you need done here and I'll call you right back: ${url}`,
+        `Sorry I missed you${who ? ` — ${who} here!` : '!'} Send a quick photo & your address via this link and I'll get right back to you once I wrap up: ${url}`,
+        `${intro} Hands are full on a service call right now. Tap this link to send a couple of photos & your ZIP so I can get back to you ASAP: ${url}`,
+        `Hey! ${who ? `${who} here — sorry` : 'Sorry'} I couldn't answer. Drop a quick photo & job details in here and I'll be in touch shortly with pricing or availability: ${url}`,
+      ];
+    }
+    return [
+      `${intro} Sorry I missed your call, I'm on the tools right now. Tap here to send a quick photo & your suburb and I'll get back to you fast: ${url}`,
+      `${who ? `Hi, ${who} here — sorry` : 'Hi! Sorry'} I missed your call while on a job. Drop a quick photo & your suburb here so I can quote you faster as soon as I'm free: ${url}`,
+      `${intro} Can't grab the phone right now, I'm mid-job. Send through a quick photo & what you need done here and I'll call you right back: ${url}`,
+      `Sorry I missed you${who ? ` — ${who} here!` : '!'} Send a quick photo & your suburb via this link and I'll get straight back to you once I wash up: ${url}`,
+      `${intro} Hands are full on site right now. Tap this link to flick through a couple of photos & your suburb so I can get back to you ASAP: ${url}`,
+      `Hey! ${who ? `${who} here — sorry` : 'Sorry'} I couldn't answer. Pop a quick photo & job details in here and I'll be in touch shortly with a rough idea or time to swing by: ${url}`,
+    ];
+  }
+
+  function buildMissedCallSms(url, variantIdx = mcVariantIndex) {
+    const variants = getMissedCallVariants(url);
+    return variants[((variantIdx % variants.length) + variants.length) % variants.length];
   }
 
   function renderMissedCallBox(url = currentMcUrl) {
@@ -1484,6 +1505,18 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       btn.disabled = false;
       btn.textContent = orig;
     }
+  });
+
+  $('btn-mc-regen')?.addEventListener('click', () => {
+    if (!currentMcUrl) {
+      showToast('Click "Generate Missed-Call Link" first.');
+      return;
+    }
+    const variants = getMissedCallVariants(currentMcUrl);
+    mcVariantIndex = (mcVariantIndex + 1) % variants.length;
+    try { localStorage.setItem(MC_VARIANT_STORAGE, String(mcVariantIndex)); } catch { /* ignore */ }
+    renderMissedCallBox(currentMcUrl);
+    showToast(`🔄 Message style ${mcVariantIndex + 1} of ${variants.length} ready — tap Copy Text or regenerate again!`);
   });
 
   $('btn-mc-copy')?.addEventListener('click', async () => {
