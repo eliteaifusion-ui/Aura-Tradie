@@ -1393,11 +1393,20 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
   }
 
   function buildMissedCallSms(url) {
-    const isUS = normalizeCountry(getProfile().country || 'AU') === 'US';
+    const p = getProfile();
+    const isUS = normalizeCountry(p.country || 'AU') === 'US';
+    const tech = String(p.techName || $('set-tech-name')?.value || '').trim();
     const biz = getMcBusinessName();
+    const intro = tech && biz
+      ? `Hey, it's ${tech} from ${biz}!`
+      : tech
+        ? `Hey, it's ${tech}!`
+        : biz
+          ? `Hey, it's ${biz}!`
+          : 'Hey!';
     return isUS
-      ? `Hey! Sorry we missed your call${biz ? ` (${biz})` : ''} — we're on a job right now. Tap here to send a quick photo & your address and we'll get back to you fast: ${url}`
-      : `Hey! Sorry we missed your call${biz ? ` (${biz})` : ''} — we're on the tools right now. Tap here to send a quick photo & your suburb and we'll get back to you fast: ${url}`;
+      ? `${intro} Sorry I missed your call, I'm on a job right now. Tap here to send a quick photo & your address and I'll get back to you fast: ${url}`
+      : `${intro} Sorry I missed your call, I'm on the tools right now. Tap here to send a quick photo & your suburb and I'll get back to you fast: ${url}`;
   }
 
   function renderMissedCallBox(url = currentMcUrl) {
