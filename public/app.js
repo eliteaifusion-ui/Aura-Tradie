@@ -73,12 +73,15 @@ function replaceProfileForAccount(userId, serverProfile = null) {
   applyCountryUi(state.profile.country);
   refreshLogoPreview();
   if ($('in-business-name')) $('in-business-name').value = state.profile.businessName || '';
+  if ($('mc-business-name')) $('mc-business-name').value = state.profile.businessName || '';
   if ($('logo-lightbox-modal')) {
     $('logo-lightbox-modal').classList.remove('open');
     delete $('logo-lightbox-modal').dataset.currentSrc;
   }
   window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
   window.__sitesnapTools?.refreshSupplierChips?.();
+  window.__sitesnapTools?.refreshMissedCallTemplate?.();
+  if (activeProfileUserId) window.__sitesnapTools?.refreshCustomerLinks?.();
 }
 
 const DEFAULT_PROFILE = {
@@ -2850,6 +2853,8 @@ async function init() {
       body: JSON.stringify({ profile: state.profile, completeOnboarding: false }),
     }).catch(() => {});
     if ($('in-business-name')) $('in-business-name').value = state.profile.businessName;
+    if ($('mc-business-name')) $('mc-business-name').value = state.profile.businessName;
+    window.__sitesnapTools?.refreshMissedCallTemplate?.();
     window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
     window.__sitesnapTools?.refreshSupplierChips?.();
     window.__tradieSnapSaas?.refreshHomeDashboard?.();
@@ -3131,6 +3136,10 @@ async function init() {
       if ($('in-business-name')) {
         $('in-business-name').value = state.profile.businessName || '';
       }
+      if ($('mc-business-name')) {
+        $('mc-business-name').value = state.profile.businessName || '';
+      }
+      window.__sitesnapTools?.refreshMissedCallTemplate?.();
       window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
       window.__sitesnapTools?.refreshSupplierChips?.();
     },

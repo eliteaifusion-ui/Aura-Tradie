@@ -4489,8 +4489,9 @@ Return ONLY valid JSON:
       };
 
       const baseUrl = getPublicBaseUrl(req);
-      const customerFor = String(body.customerName || '').trim();
-      const custPart = slugifyBusiness(customerFor).slice(0, 18) || 'job';
+      const isMissedCall = Boolean(body.isMissedCall);
+      const customerFor = isMissedCall ? '' : String(body.customerName || '').trim();
+      const custPart = isMissedCall ? 'callback' : (slugifyBusiness(customerFor).slice(0, 18) || 'job');
       // Guarantee a brand-new, unique link ID every single time Generate Link is clicked
       let linkId = '';
       do {
@@ -4505,6 +4506,8 @@ Return ONLY valid JSON:
         slug,
         ownerUserId: getActiveUser()?.id || '',
         ...store.configs[slug],
+        isMissedCall,
+        label: isMissedCall ? 'Missed-Call Auto-Reply Link' : '',
         customerName: customerFor,
         url: intakeUrl,
         smsInvite,
@@ -4517,9 +4520,11 @@ Return ONLY valid JSON:
       upsertVaultEntry({
         id: linkId,
         kind: 'customer_link',
-        title: customerFor ? `${customerFor} — Customer Job Link` : `${store.configs[slug].businessName} — Customer Job Link`,
+        title: isMissedCall
+          ? `${store.configs[slug].businessName} — Missed-Call Photo Link`
+          : (customerFor ? `${customerFor} — Customer Job Link` : `${store.configs[slug].businessName} — Customer Job Link`),
         ref: linkId.toUpperCase(),
-        clientName: customerFor || 'Awaiting Customer',
+        clientName: isMissedCall ? 'Missed Call Auto-Reply' : (customerFor || 'Awaiting Customer'),
         address: '',
         status: 'Link Sent (Awaiting Customer)',
         sentLinks: [{ label: 'Customer Job Link (Photos & Details Stay Inside)', url: intakeUrl }],

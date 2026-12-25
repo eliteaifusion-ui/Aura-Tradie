@@ -1213,8 +1213,21 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       const res = await fetch('/api/intake/links');
       const data = await res.json();
       const links = data.links || [];
-      if (!currentMcUrl && links.length && links[0].url) {
-        renderMissedCallBox(links[0].url);
+      const bizNameNow = getMcBusinessName();
+      const bizSlugNow = slugifyBizClient(bizNameNow);
+      const mcLink = links.find((l) => (l.isMissedCall || l.customerName === 'Missed Call Auto-Reply') && (!bizSlugNow || l.slug === bizSlugNow));
+      const currentStillValid = Boolean(
+        currentMcUrl &&
+        links.some((l) => l.url === currentMcUrl && (!bizSlugNow || l.slug === bizSlugNow) && (l.isMissedCall || l.customerName === 'Missed Call Auto-Reply'))
+      );
+      if (!currentStillValid) {
+        if (mcLink?.url) {
+          try { localStorage.setItem(MC_LINK_STORAGE, mcLink.url); } catch { /* ignore */ }
+          renderMissedCallBox(mcLink.url);
+        } else {
+          try { localStorage.removeItem(MC_LINK_STORAGE); } catch { /* ignore */ }
+          renderMissedCallBox('');
+        }
       }
       if (!links.length) {
         box.innerHTML = `<div style="font-size:12.5px; color:var(--text-muted); padding:6px 2px">No active customer links yet. Click <strong>🔗 Generate Link</strong> above to create one.</div>`;
@@ -1237,7 +1250,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
               <input type="checkbox" class="bulk-cb lnk-select-cb" data-id="${escapeHtml(lnk.linkId)}" data-url="${escapeHtml(lnk.url)}" aria-label="Select link" style="margin-top:3px" />
               <div style="min-width:0; flex:1">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
-                  <strong>${escapeHtml(lnk.customerName || lnk.businessName || lnk.linkId)}</strong>
+                  <strong>${escapeHtml(lnk.customerName || (lnk.isMissedCall ? '📞 Missed-Call Auto-Reply Link' : lnk.businessName || lnk.linkId))}</strong>
                   <span class="step-tag">${escapeHtml(lnk.businessName || lnk.slug)}</span>
                   ${badge}
                 </div>
@@ -1330,14 +1343,61 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
 
   // Missed-Call Text-Back → Customer Photo Link (Free 1-tap iPhone/Android reply)
   const MC_LINK_STORAGE = 'auratradie_mc_link';
+
+  function slugifyBizClient(name) {
+    return String(name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/['’]/g, '')
+      .replace(/&/g, 'and')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60);
+  }
+
+  function getMcBusinessName() {
+    return ($('mc-business-name')?.value || $('in-business-name')?.value || getProfile().businessName || '').trim();
+  }
+
+  function urlMatchesBizSlug(url, bizName) {
+    const slug = slugifyBizClient(bizName);
+    if (!url || !slug) return false;
+    return String(url).toLowerCase().includes(`/${slug}/request/`);
+  }
+
   let currentMcUrl = '';
-  try { currentMcUrl = localStorage.getItem(MC_LINK_STORAGE) || ''; } catch { currentMcUrl = ''; }
+  try {
+    const savedMc = localStorage.getItem(MC_LINK_STORAGE) || '';
+    const initBiz = getMcBusinessName();
+    if (savedMc && (!initBiz || urlMatchesBizSlug(savedMc, initBiz))) {
+      currentMcUrl = savedMc;
+    } else if (savedMc) {
+      localStorage.removeItem(MC_LINK_STORAGE);
+    }
+  } catch { currentMcUrl = ''; }
+
+  const mcBizInput = $('mc-business-name');
+  if (mcBizInput) {
+    mcBizInput.value = getProfile().businessName || '';
+    mcBizInput.addEventListener('input', () => {
+      const val = mcBizInput.value.trim();
+      if ($('in-business-name') && $('in-business-name').value !== mcBizInput.value) {
+        $('in-business-name').value = mcBizInput.value;
+      }
+      setBusinessName?.(val);
+      if (currentMcUrl && !urlMatchesBizSlug(currentMcUrl, val)) {
+        try { localStorage.removeItem(MC_LINK_STORAGE); } catch { /* ignore */ }
+        renderMissedCallBox('');
+      }
+    });
+  }
 
   function buildMissedCallSms(url) {
     const isUS = normalizeCountry(getProfile().country || 'AU') === 'US';
+    const biz = getMcBusinessName();
     return isUS
-      ? `Hey! Sorry I missed your call, I'm on a job right now. Tap here to send a quick photo & your address and I'll get back to you fast: ${url}`
-      : `Hey! Sorry I missed your call, I'm on the tools right now. Tap here to send a quick photo & your suburb and I'll get back to you fast: ${url}`;
+      ? `Hey! Sorry we missed your call${biz ? ` (${biz})` : ''} — we're on a job right now. Tap here to send a quick photo & your address and we'll get back to you fast: ${url}`
+      : `Hey! Sorry we missed your call${biz ? ` (${biz})` : ''} — we're on the tools right now. Tap here to send a quick photo & your suburb and we'll get back to you fast: ${url}`;
   }
 
   function renderMissedCallBox(url = currentMcUrl) {
@@ -1349,8 +1409,10 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       if (row) row.style.display = 'block';
       if (a) { a.href = currentMcUrl; a.textContent = currentMcUrl; }
       if (ta) ta.value = buildMissedCallSms(currentMcUrl);
-    } else if (row) {
-      row.style.display = 'none';
+    } else {
+      if (row) row.style.display = 'none';
+      if (a) { a.href = '#'; a.textContent = ''; }
+      if (ta) ta.value = '';
     }
   }
 
@@ -1370,18 +1432,28 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
   });
 
   $('btn-mc-gen-link')?.addEventListener('click', async (e) => {
+    const p = getProfile();
+    const businessName = getMcBusinessName();
+    if (!businessName) {
+      showToast('Enter your Business Name first — it must appear on your Missed-Call link!');
+      ($('mc-business-name') || $('in-business-name'))?.focus();
+      return;
+    }
+    if ($('mc-business-name')) $('mc-business-name').value = businessName;
+    if ($('in-business-name')) $('in-business-name').value = businessName;
+    setBusinessName?.(businessName);
     const btn = e.currentTarget;
     const orig = btn.textContent;
     btn.disabled = true;
     btn.textContent = 'Generating...';
     try {
-      const p = getProfile();
       const res = await fetch('/api/intake/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          businessName: ($('in-business-name')?.value || p.businessName || 'My Trade Business').trim(),
-          customerName: 'Missed Call Auto-Reply',
+          businessName,
+          isMissedCall: true,
+          customerName: '',
           tradeType: p.tradeType || 'General Trade',
           accentColor: p.accentColor || '#d97706',
           logoDataUrl: p.logoDataUrl || '',
@@ -1653,7 +1725,15 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
   if (inBizInput) {
     inBizInput.value = getProfile().businessName || '';
     inBizInput.addEventListener('input', () => {
-      setBusinessName?.(inBizInput.value.trim());
+      const val = inBizInput.value.trim();
+      if ($('mc-business-name') && $('mc-business-name').value !== inBizInput.value) {
+        $('mc-business-name').value = inBizInput.value;
+      }
+      setBusinessName?.(val);
+      if (currentMcUrl && !urlMatchesBizSlug(currentMcUrl, val)) {
+        try { localStorage.removeItem(MC_LINK_STORAGE); } catch { /* ignore */ }
+        renderMissedCallBox('');
+      }
     });
   }
 
@@ -3652,7 +3732,14 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       showToast('📅 Open Calendar to view your job schedule & crew runs!');
     },
     refreshMissedCallTemplate() {
-      if (currentMcUrl) renderMissedCallBox(currentMcUrl);
+      const biz = getProfile().businessName || '';
+      if ($('mc-business-name')) $('mc-business-name').value = biz;
+      if (currentMcUrl && !urlMatchesBizSlug(currentMcUrl, biz)) {
+        try { localStorage.removeItem(MC_LINK_STORAGE); } catch { /* ignore */ }
+        renderMissedCallBox('');
+      } else if (currentMcUrl) {
+        renderMissedCallBox(currentMcUrl);
+      }
     },
   };
 }

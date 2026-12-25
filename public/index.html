@@ -1224,7 +1224,7 @@
               </div>
             </div>
             <div class="form-grid">
-              <div class="form-group"><label>Your Business Name (Shown in Link)</label><input id="in-business-name" class="field-input" placeholder="e.g. Dave's Plumbing" /></div>
+              <div class="form-group"><label>Your Business Name (Shown in Link)</label><input id="in-business-name" class="field-input" placeholder="e.g. Apex Plumbing &amp; Gas" /></div>
               <div class="form-group"><label>Customer Name (Optional)</label><input id="in-customer-name" class="field-input" placeholder="e.g. Sarah" /></div>
               <div class="form-group"><label>Price Guide (Optional)</label><input id="in-bands" class="field-input" value="Small repair $180–$380 • Medium $450–$1,400 • Major $1,500+" /></div>
               <div class="form-group" style="max-width:190px"><label>Min Budget ($)</label><input id="in-min-budget" type="number" class="field-input" value="200" /></div>
@@ -1254,6 +1254,10 @@
                 <button class="btn btn-primary btn-sm" type="button" id="btn-mc-gen-link">🔗 Generate Missed-Call Link</button>
                 <button class="btn btn-success btn-sm" type="button" id="btn-mc-copy">📋 Copy Text</button>
               </div>
+            </div>
+            <div class="form-group" style="margin-bottom:10px; max-width:380px">
+              <label for="mc-business-name">Business Name Shown on Link (Required)</label>
+              <input id="mc-business-name" class="field-input" placeholder="e.g. Apex Plumbing &amp; Gas" />
             </div>
             <div id="mc-link-row" style="display:none; font-size:12.5px; color:#7dd3fc; margin-bottom:8px; word-break:break-all">
               🔗 Permanent Link: <a id="mc-link-url" href="#" target="_blank" style="color:#7dd3fc; font-weight:700"></a>
