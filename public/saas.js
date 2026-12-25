@@ -48,7 +48,7 @@ export function initSaasPlatform(ctx) {
         ? {
             input: '<strong>"Invoice Sarah at 412 Oak Ridge Rd Austin for 2 hours labor plus a $110 kitchen faucet, then push it to QuickBooks."</strong>',
             steps: [
-              ['Drafted Invoice PDF ($360.00 USD · Zelle &amp; Card)', 'Ready'],
+              ['Drafted Invoice PDF ($360.00 USD · Card, Apple Pay &amp; Zelle)', 'Ready'],
               ['Pushed Unsent Invoice Straight to QuickBooks Online', 'For review'],
               ['Review-First Gmail Preview With PDF Attached', 'You approve'],
               ['Saved Inside Client Folder in Your Vault', 'Filed'],
@@ -57,7 +57,7 @@ export function initSaasPlatform(ctx) {
         : {
             input: '<strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour plus a $110 kitchen mixer tap, then draft it in Xero."</strong>',
             steps: [
-              ['Drafted Tax Invoice PDF ($396.00 inc GST · PayID &amp; BSB)', 'Ready'],
+              ['Drafted Tax Invoice PDF ($396.00 inc GST · Card, Apple Pay &amp; PayID)', 'Ready'],
               ['Pushed Draft Invoice Straight to Xero', 'Draft'],
               ['Review-First Gmail Preview With PDF Attached', 'You approve'],
               ['Saved Inside Client Folder in Your Vault', 'Filed'],
@@ -74,7 +74,7 @@ export function initSaasPlatform(ctx) {
       },
       bas: {
         input: isUS
-          ? '<strong>Snapped faded Home Depot receipt + gas station docket right off the truck dashboard.</strong>'
+          ? '<strong>Snapped faded Home Depot receipt + gas station receipt right off the truck dashboard.</strong>'
           : '<strong>Snapped faded Bunnings receipt + BP fuel docket right off the ute dashboard.</strong>',
         steps: [
           [isUS ? 'Extracted Vendor, Date, Total &amp; Sales Tax' : 'Extracted Supplier, ABN, Date, Total &amp; GST', 'Review first'],
@@ -84,7 +84,9 @@ export function initSaasPlatform(ctx) {
         ],
       },
       link: {
-        input: '<strong>Sent to homeowner via SMS:</strong> <code>auratradie.com/yourbiz/request/sarah-x9k2a1</code>',
+        input: isUS
+          ? '<strong>1-Tap Missed-Call Text-Back from your real cell:</strong> <code>auratradie.com/yourbiz/request/callback-x9k2a1</code>'
+          : '<strong>1-Tap Missed-Call Text-Back from your real mobile:</strong> <code>auratradie.com/yourbiz/request/callback-x9k2a1</code>',
         steps: [
           [isUS ? 'Customer Uploaded 4 Photos + ZIP / Address Details' : 'Customer Uploaded 4 Photos + Suburb Details', 'No 45-min drive'],
           ['Private AI Review &amp; Ballpark Range for Your Eyes First', 'You approve'],
@@ -224,6 +226,11 @@ export function initSaasPlatform(ctx) {
         ? "Snap Home Depot, Lowe's, Ferguson, and gas receipts before thermal ink fades. Extracts vendor, date, total, and sales tax for a CPA-ready CSV summary so tax time takes minutes—not a weekend."
         : 'Snap Bunnings, Reece, and fuel dockets before thermal ink fades. Extracts supplier, ABN, total, and GST for an accountant-ready CSV summary so tax time takes minutes—not a weekend.',
     );
+    if ($('lp-feat6-desc')) {
+      $('lp-feat6-desc').innerHTML = isUS
+        ? 'Save $50+/mo on separate missed-call apps. Tap once when your phone rings on a job to text back from your <strong>real cell number</strong> with your name &amp; business-branded photo link—no fake tracking number.'
+        : 'Save $50+/mo on separate missed-call apps. Tap once when your phone rings on the tools to text back from your <strong>real mobile number</strong> with your name &amp; business-branded photo link—no fake tracking number.';
+    }
     setTxt('lp-cmp-eyebrow', isUS ? 'Why Solo Contractors Switch' : 'Why Solo Tradies Switch');
     setTxt(
       'lp-cmp-h2',
@@ -235,6 +242,12 @@ export function initSaasPlatform(ctx) {
     setTxt('lp-cmp-col3', isUS ? 'Legacy Field Service Apps' : 'Legacy Tradie Apps');
     setTxt('lp-cmp-row4', isUS ? 'Receipt & Tax Summary CSV' : 'Receipt & GST Summary CSV');
     setTxt('lp-cmp-row4-old', isUS ? 'Faded receipts in truck' : 'Faded dockets in glovebox');
+    setTxt('lp-cmp-pay-old', isUS ? 'Chasing checks & transfers for weeks' : 'Chasing bank transfers for weeks');
+    if ($('lp-cmp-mpay-old')) {
+      $('lp-cmp-mpay-old').innerHTML = isUS
+        ? '<span class="lp-cmp-lbl">Old Way / Legacy</span>Chasing checks / add-ons'
+        : '<span class="lp-cmp-lbl">Old Way / Legacy</span>Chasing transfers / add-ons';
+    }
     setTxt('lp-cmp-m4-title', isUS ? 'Receipt & Tax Summary CSV' : 'Receipt & GST Summary CSV');
     if ($('lp-cmp-m4-old')) {
       $('lp-cmp-m4-old').innerHTML = isUS
