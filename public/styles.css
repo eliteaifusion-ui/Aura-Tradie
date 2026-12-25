@@ -1799,3 +1799,40 @@ body.paywall-locked {
     print-color-adjust: exact;
   }
 }
+
+/* Bulk Multi-Select Tick Boxes & Action Bars */
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 13px;
+  margin-bottom: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+.bulk-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+.bulk-cb {
+  width: 19px;
+  height: 19px;
+  accent-color: #f59e0b;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin: 0;
+}
+.card.bulk-selected,
+.history-card.bulk-selected {
+  border-color: rgba(245, 158, 11, 0.85) !important;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+}

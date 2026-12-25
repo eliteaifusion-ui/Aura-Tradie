@@ -1220,7 +1220,12 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         box.innerHTML = `<div style="font-size:12.5px; color:var(--text-muted); padding:6px 2px">No active customer links yet. Click <strong>🔗 Generate Link</strong> above to create one.</div>`;
         return;
       }
-      box.innerHTML = links.map((lnk) => {
+      const bulkBarHtml = `
+        <div class="bulk-bar" style="margin-bottom:6px">
+          <label class="bulk-select-label"><input type="checkbox" class="bulk-cb" id="links-select-all" /> Select All (<span id="links-sel-count">0</span>/${links.length})</label>
+          <button class="btn btn-danger btn-sm" type="button" id="links-bulk-del" disabled>🗑️ Delete Selected</button>
+        </div>`;
+      box.innerHTML = bulkBarHtml + links.map((lnk) => {
         const subCount = (lnk.submissions || []).length;
         const photoCount = (lnk.submissions || []).reduce((s, x) => s + (x.photos?.length || 0), 0);
         const badge = subCount
@@ -1228,14 +1233,17 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           : `<span style="color:#fbbf24; font-size:11.5px; font-weight:700">⏳ Awaiting customer</span>`;
         return `
           <div class="history-card" style="padding:12px 14px">
-            <div style="min-width:0; flex:1">
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
-                <strong>${escapeHtml(lnk.customerName || lnk.businessName || lnk.linkId)}</strong>
-                <span class="step-tag">${escapeHtml(lnk.businessName || lnk.slug)}</span>
-                ${badge}
-              </div>
-              <div class="history-meta" style="word-break:break-all; margin-top:4px">
-                🔗 <a href="${escapeHtml(lnk.url)}" target="_blank" style="color:#7dd3fc">${escapeHtml(lnk.url)}</a>
+            <div style="min-width:0; flex:1; display:flex; align-items:flex-start; gap:10px">
+              <input type="checkbox" class="bulk-cb lnk-select-cb" data-id="${escapeHtml(lnk.linkId)}" data-url="${escapeHtml(lnk.url)}" aria-label="Select link" style="margin-top:3px" />
+              <div style="min-width:0; flex:1">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                  <strong>${escapeHtml(lnk.customerName || lnk.businessName || lnk.linkId)}</strong>
+                  <span class="step-tag">${escapeHtml(lnk.businessName || lnk.slug)}</span>
+                  ${badge}
+                </div>
+                <div class="history-meta" style="word-break:break-all; margin-top:4px">
+                  🔗 <a href="${escapeHtml(lnk.url)}" target="_blank" style="color:#7dd3fc">${escapeHtml(lnk.url)}</a>
+                </div>
               </div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; flex-shrink:0">
@@ -1245,6 +1253,51 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             </div>
           </div>`;
       }).join('');
+
+      const lAll = box.querySelector('#links-select-all');
+      const lCnt = box.querySelector('#links-sel-count');
+      const lDel = box.querySelector('#links-bulk-del');
+      const lCbs = () => Array.from(box.querySelectorAll('.lnk-select-cb'));
+      const syncLinksBulk = () => {
+        const cbs = lCbs();
+        const sel = cbs.filter((cb) => cb.checked);
+        cbs.forEach((cb) => cb.closest('.history-card')?.classList.toggle('bulk-selected', cb.checked));
+        if (lCnt) lCnt.textContent = String(sel.length);
+        if (lAll) lAll.checked = cbs.length > 0 && sel.length === cbs.length;
+        if (lDel) {
+          lDel.disabled = sel.length === 0;
+          lDel.textContent = sel.length ? `🗑️ Delete Selected (${sel.length})` : '🗑️ Delete Selected';
+        }
+      };
+      lAll?.addEventListener('change', () => {
+        lCbs().forEach((cb) => { cb.checked = lAll.checked; });
+        syncLinksBulk();
+      });
+      lCbs().forEach((cb) => cb.addEventListener('change', syncLinksBulk));
+      lDel?.addEventListener('click', async () => {
+        const ids = lCbs().filter((cb) => cb.checked).map((cb) => cb.dataset.id).filter(Boolean);
+        if (!ids.length) return;
+        if (!confirm(`Move ${ids.length} selected customer link(s) to the Recycle Bin?\n\nYou can restore them anytime.`)) return;
+        lDel.disabled = true;
+        lDel.textContent = 'Deleting...';
+        let removed = 0;
+        for (const id of ids) {
+          const r = await fetch(`/api/intake/links/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          if (r.ok) {
+            removed++;
+            if ($('in-link-url')?.textContent?.includes(id)) $('in-link-box').style.display = 'none';
+            if (currentMcUrl && currentMcUrl.includes(id)) {
+              try { localStorage.removeItem(MC_LINK_STORAGE); } catch { /* ignore */ }
+              renderMissedCallBox('');
+            }
+          }
+        }
+        await refreshCustomerLinks();
+        await refreshIntakeLeads();
+        refreshVault?.();
+        window.__refreshRecycleBin?.();
+        showToast(`🗑️ Moved ${removed} customer link(s) to Recycle Bin!`);
+      });
 
       box.querySelectorAll('.lnk-copy-btn').forEach((b) => {
         b.addEventListener('click', async () => {
@@ -1385,7 +1438,12 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         return;
       }
 
-      list.innerHTML = leads.map((l, idx) => {
+      const leadsBulkBarHtml = `
+        <div class="bulk-bar" style="margin-bottom:6px">
+          <label class="bulk-select-label"><input type="checkbox" class="bulk-cb" id="leads-select-all" /> Select All (<span id="leads-sel-count">0</span>/${leads.length})</label>
+          <button class="btn btn-danger btn-sm" type="button" id="leads-bulk-del" disabled>🗑️ Delete Selected</button>
+        </div>`;
+      list.innerHTML = leadsBulkBarHtml + leads.map((l, idx) => {
         const a = l.aiAssessment || {};
         const q = a.qualification || 'Needs Tradie Check';
         const isLow = q.toLowerCase().includes('tire-kicker') || q.toLowerCase().includes('low');
@@ -1409,13 +1467,16 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         return `
           <div class="card" style="border-color:${isLow ? 'rgba(239,68,68,0.45)' : 'rgba(245,158,11,0.45)'}">
             <div class="card-header" style="margin-bottom:8px">
-              <div>
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
-                  <strong style="font-size:15.5px">${escapeHtml(l.name)} — ${escapeHtml(l.suburb || 'Address TBC')}</strong>
-                  <span class="step-tag" style="color:${isLow ? '#fca5a5' : '#6ee7b7'}">${escapeHtml(q)}</span>
-                  ${statusBadge}
+              <div style="display:flex; align-items:flex-start; gap:10px; min-width:0; flex:1">
+                <input type="checkbox" class="bulk-cb lead-select-cb" data-id="${escapeHtml(l.id)}" aria-label="Select submission" style="margin-top:4px" />
+                <div style="min-width:0; flex:1">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                    <strong style="font-size:15.5px">${escapeHtml(l.name)} — ${escapeHtml(l.suburb || 'Address TBC')}</strong>
+                    <span class="step-tag" style="color:${isLow ? '#fca5a5' : '#6ee7b7'}">${escapeHtml(q)}</span>
+                    ${statusBadge}
+                  </div>
+                  <div class="history-meta">📞 ${escapeHtml(l.contact || 'No contact')} • 🗓️ ${escapeHtml(l.preferredSlot)} • 💰 Customer Budget: ${escapeHtml(l.budget || 'Not stated')} • 📸 ${l.photoCount || 0} photo(s)${l.linkUrl ? ` • 🔗 <a href="${escapeHtml(l.linkUrl)}" target="_blank" style="color:#7dd3fc">Open Saved Link</a>` : ''}</div>
                 </div>
-                <div class="history-meta">📞 ${escapeHtml(l.contact || 'No contact')} • 🗓️ ${escapeHtml(l.preferredSlot)} • 💰 Customer Budget: ${escapeHtml(l.budget || 'Not stated')} • 📸 ${l.photoCount || 0} photo(s)${l.linkUrl ? ` • 🔗 <a href="${escapeHtml(l.linkUrl)}" target="_blank" style="color:#7dd3fc">Open Saved Link</a>` : ''}</div>
               </div>
               <div style="text-align:right">
                 <div style="font-size:10.5px; text-transform:uppercase; color:var(--text-muted); font-weight:800">Private AI Estimate (Tradie Only)</div>
@@ -1548,6 +1609,42 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             showToast('🗑️ Customer submission moved to Recycle Bin (restore anytime)');
           }
         });
+      });
+
+      const ldAll = list.querySelector('#leads-select-all');
+      const ldCnt = list.querySelector('#leads-sel-count');
+      const ldDel = list.querySelector('#leads-bulk-del');
+      const ldCbs = () => Array.from(list.querySelectorAll('.lead-select-cb'));
+      const syncLeadsBulk = () => {
+        const cbs = ldCbs();
+        const sel = cbs.filter((cb) => cb.checked);
+        cbs.forEach((cb) => cb.closest('.card')?.classList.toggle('bulk-selected', cb.checked));
+        if (ldCnt) ldCnt.textContent = String(sel.length);
+        if (ldAll) ldAll.checked = cbs.length > 0 && sel.length === cbs.length;
+        if (ldDel) {
+          ldDel.disabled = sel.length === 0;
+          ldDel.textContent = sel.length ? `🗑️ Delete Selected (${sel.length})` : '🗑️ Delete Selected';
+        }
+      };
+      ldAll?.addEventListener('change', () => {
+        ldCbs().forEach((cb) => { cb.checked = ldAll.checked; });
+        syncLeadsBulk();
+      });
+      ldCbs().forEach((cb) => cb.addEventListener('change', syncLeadsBulk));
+      ldDel?.addEventListener('click', async () => {
+        const ids = ldCbs().filter((cb) => cb.checked).map((cb) => cb.dataset.id).filter(Boolean);
+        if (!ids.length) return;
+        if (!confirm(`Move ${ids.length} selected submission(s) to the Recycle Bin?\n\nYou can restore them anytime.`)) return;
+        ldDel.disabled = true;
+        ldDel.textContent = 'Deleting...';
+        let removed = 0;
+        for (const id of ids) {
+          const r = await fetch(`/api/intake/leads/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          if (r.ok) removed++;
+        }
+        await refreshIntakeLeads();
+        window.__refreshRecycleBin?.();
+        showToast(`🗑️ Moved ${removed} submission(s) to Recycle Bin!`);
       });
     } catch { /* ignore */ }
   }

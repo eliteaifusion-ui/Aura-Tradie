@@ -1797,6 +1797,13 @@ function renderVault() {
 
   const listWrap = document.createElement('div');
   listWrap.className = 'history-list';
+  const vaultBulkBar = document.createElement('div');
+  vaultBulkBar.className = 'bulk-bar';
+  vaultBulkBar.innerHTML = `
+    <label class="bulk-select-label"><input type="checkbox" class="bulk-cb" id="vault-select-all" /> Select All (<span id="vault-sel-count">0</span>/${filtered.length})</label>
+    <button class="btn btn-danger btn-sm" type="button" id="vault-bulk-del" disabled>🗑️ Delete Selected</button>
+  `;
+  listWrap.appendChild(vaultBulkBar);
   if (state.vaultFolderId === 'all' && !q) {
     const heading = document.createElement('div');
     heading.style.cssText = 'font-size:11.5px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:2px; letter-spacing:0.06em';
@@ -1882,7 +1889,9 @@ function renderVault() {
     card.style.padding = '15px 16px';
     card.innerHTML = `
       <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap">
-        <div style="min-width:0; flex:1">
+        <div style="min-width:0; flex:1; display:flex; align-items:flex-start; gap:10px">
+          <input type="checkbox" class="bulk-cb vault-item-cb" data-id="${escapeHtml(item.id)}" aria-label="Select item" style="margin-top:3px" />
+          <div style="min-width:0; flex:1">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
             <span class="step-tag" style="color:${km.color}">${km.icon} ${km.label}</span>
             <strong style="font-size:15px">${escapeHtml(item.title || 'Saved Item')}</strong>
@@ -1893,6 +1902,7 @@ function renderVault() {
             ${item.clientName ? `👤 ${escapeHtml(item.clientName)} • ` : ''}${item.address ? `📍 ${escapeHtml(item.address)} • ` : ''}${item.amount ? `💰 ${escapeHtml(item.amount)} • ` : ''}📅 ${escapeHtml(item.dateCompleted || (item.createdAt || '').slice(0, 10))}${allItemPhotos.length ? ` • 📸 ${allItemPhotos.length} photo(s)` : ''}
           </div>
           ${item.summary ? `<div style="font-size:12.5px; color:var(--text-muted); margin-top:6px; line-height:1.45; white-space:pre-wrap">${escapeHtml(item.summary)}</div>` : ''}
+          </div>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; flex-shrink:0">
           ${folderBtnHtml}
@@ -2018,6 +2028,44 @@ function renderVault() {
 
   container.innerHTML = '';
   container.appendChild(listWrap);
+
+  const vAll = listWrap.querySelector('#vault-select-all');
+  const vCnt = listWrap.querySelector('#vault-sel-count');
+  const vDel = listWrap.querySelector('#vault-bulk-del');
+  const vCbs = () => Array.from(listWrap.querySelectorAll('.vault-item-cb'));
+  const syncVaultBulk = () => {
+    const cbs = vCbs();
+    const sel = cbs.filter((cb) => cb.checked);
+    cbs.forEach((cb) => cb.closest('.card')?.classList.toggle('bulk-selected', cb.checked));
+    if (vCnt) vCnt.textContent = String(sel.length);
+    if (vAll) vAll.checked = cbs.length > 0 && sel.length === cbs.length;
+    if (vDel) {
+      vDel.disabled = sel.length === 0;
+      vDel.textContent = sel.length ? `🗑️ Delete Selected (${sel.length})` : '🗑️ Delete Selected';
+    }
+  };
+  vAll?.addEventListener('change', () => {
+    vCbs().forEach((cb) => { cb.checked = vAll.checked; });
+    syncVaultBulk();
+  });
+  vCbs().forEach((cb) => cb.addEventListener('change', syncVaultBulk));
+  vDel?.addEventListener('click', async () => {
+    const ids = vCbs().filter((cb) => cb.checked).map((cb) => cb.dataset.id).filter(Boolean);
+    if (!ids.length) return;
+    if (!confirm(`Move ${ids.length} selected item(s) to the Recycle Bin?\n\nYou can restore them anytime from the Recycle Bin.`)) return;
+    vDel.disabled = true;
+    vDel.textContent = 'Deleting...';
+    let removed = 0;
+    for (const id of ids) {
+      const r = await fetch(`/api/vault/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (r.ok) removed++;
+    }
+    await fetchVault();
+    await fetchRecycleBin();
+    window.__sitesnapTools?.refreshCustomerLinks?.();
+    window.__tradieSnapSaas?.refreshHomeDashboard?.();
+    showToast(`🗑️ Moved ${removed} item(s) to Recycle Bin!`);
+  });
 }
 
 function updateBinBadge() {
@@ -2086,6 +2134,17 @@ function renderRecycleBin() {
   const listWrap = document.createElement('div');
   listWrap.style.display = 'grid';
   listWrap.style.gap = '10px';
+  const binBulkBar = document.createElement('div');
+  binBulkBar.className = 'bulk-bar';
+  binBulkBar.style.marginBottom = '0';
+  binBulkBar.innerHTML = `
+    <label class="bulk-select-label"><input type="checkbox" class="bulk-cb" id="bin-select-all" /> Select All (<span id="bin-sel-count">0</span>/${filtered.length})</label>
+    <div style="display:flex; gap:6px; flex-wrap:wrap">
+      <button class="btn btn-success btn-sm" type="button" id="bin-bulk-restore" disabled>♻️ Restore Selected</button>
+      <button class="btn btn-danger btn-sm" type="button" id="bin-bulk-del" disabled>🔥 Delete Permanently</button>
+    </div>
+  `;
+  listWrap.appendChild(binBulkBar);
 
   filtered.forEach((entry) => {
     const card = document.createElement('div');
@@ -2093,13 +2152,16 @@ function renderRecycleBin() {
     card.style.padding = '14px 16px';
     card.innerHTML = `
       <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap">
-        <div style="min-width:0; flex:1">
+        <div style="min-width:0; flex:1; display:flex; align-items:flex-start; gap:10px">
+          <input type="checkbox" class="bulk-cb bin-item-cb" data-id="${escapeHtml(entry.binId)}" aria-label="Select deleted item" style="margin-top:3px" />
+          <div style="min-width:0; flex:1">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
             <span class="step-tag" style="color:#fde68a">${escapeHtml(entry.icon || '📄')} ${escapeHtml(entry.category || 'Deleted Item')}</span>
             <strong style="font-size:15px">${escapeHtml(entry.title || 'Deleted Item')}</strong>
           </div>
           ${entry.subtitle ? `<div style="font-size:12.5px; color:var(--text-muted); margin-top:5px">${escapeHtml(entry.subtitle)}</div>` : ''}
           <div style="font-size:11.5px; color:var(--text-dim); margin-top:6px">🗑️ Deleted ${escapeHtml(formatDeletedWhen(entry.deletedAt))}</div>
+          </div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; flex-shrink:0">
           <button class="btn btn-success btn-sm bin-restore-btn" type="button">♻️ Restore</button>
@@ -2141,6 +2203,64 @@ function renderRecycleBin() {
 
   container.innerHTML = '';
   container.appendChild(listWrap);
+
+  const bAll = listWrap.querySelector('#bin-select-all');
+  const bCnt = listWrap.querySelector('#bin-sel-count');
+  const bRest = listWrap.querySelector('#bin-bulk-restore');
+  const bDel = listWrap.querySelector('#bin-bulk-del');
+  const bCbs = () => Array.from(listWrap.querySelectorAll('.bin-item-cb'));
+  const syncBinBulk = () => {
+    const cbs = bCbs();
+    const sel = cbs.filter((cb) => cb.checked);
+    cbs.forEach((cb) => cb.closest('.card')?.classList.toggle('bulk-selected', cb.checked));
+    if (bCnt) bCnt.textContent = String(sel.length);
+    if (bAll) bAll.checked = cbs.length > 0 && sel.length === cbs.length;
+    if (bRest) {
+      bRest.disabled = sel.length === 0;
+      bRest.textContent = sel.length ? `♻️ Restore Selected (${sel.length})` : '♻️ Restore Selected';
+    }
+    if (bDel) {
+      bDel.disabled = sel.length === 0;
+      bDel.textContent = sel.length ? `🔥 Delete Permanently (${sel.length})` : '🔥 Delete Permanently';
+    }
+  };
+  bAll?.addEventListener('change', () => {
+    bCbs().forEach((cb) => { cb.checked = bAll.checked; });
+    syncBinBulk();
+  });
+  bCbs().forEach((cb) => cb.addEventListener('change', syncBinBulk));
+  bRest?.addEventListener('click', async () => {
+    const ids = bCbs().filter((cb) => cb.checked).map((cb) => cb.dataset.id).filter(Boolean);
+    if (!ids.length) return;
+    bRest.disabled = true;
+    bRest.textContent = 'Restoring...';
+    let restored = 0;
+    for (const id of ids) {
+      const r = await fetch(`/api/recycle-bin/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+      if (r.ok) restored++;
+    }
+    await fetchRecycleBin();
+    await fetchVault();
+    window.__sitesnapCalendar?.refreshCalendar?.();
+    window.__expensesTracker?.refreshExpenses?.();
+    window.__sitesnapTools?.refreshCustomerLinks?.();
+    window.__tradieSnapSaas?.refreshHomeDashboard?.();
+    showToast(`♻️ Restored ${restored} item(s)!`);
+  });
+  bDel?.addEventListener('click', async () => {
+    const ids = bCbs().filter((cb) => cb.checked).map((cb) => cb.dataset.id).filter(Boolean);
+    if (!ids.length) return;
+    if (!confirm(`PERMANENTLY delete ${ids.length} selected item(s)?\n\nThis will erase them forever and cannot be undone.`)) return;
+    bDel.disabled = true;
+    bDel.textContent = 'Deleting...';
+    let deleted = 0;
+    for (const id of ids) {
+      const r = await fetch(`/api/recycle-bin/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (r.ok) deleted++;
+    }
+    await fetchRecycleBin();
+    showToast(`🔥 Permanently deleted ${deleted} item(s)`);
+  });
 }
 
 function applyCountryUi(code) {

@@ -280,6 +280,14 @@ export function initExpensesTracker({ getCountry, compressImageFile, showToast, 
     const wrap = document.createElement('div');
     wrap.style.display = 'grid';
     wrap.style.gap = '10px';
+    const expBulkBar = document.createElement('div');
+    expBulkBar.className = 'bulk-bar';
+    expBulkBar.style.marginBottom = '0';
+    expBulkBar.innerHTML = `
+      <label class="bulk-select-label"><input type="checkbox" class="bulk-cb" id="exp-select-all" /> Select All (<span id="exp-sel-count">0</span>/${filtered.length})</label>
+      <button class="btn btn-danger btn-sm" type="button" id="exp-bulk-del" disabled>🗑️ Delete Selected</button>
+    `;
+    wrap.appendChild(expBulkBar);
 
     filtered.forEach((it) => {
       const fy = getFiscalYearInfo(it.date, activeCountry());
@@ -292,6 +300,7 @@ export function initExpensesTracker({ getCountry, compressImageFile, showToast, 
       card.style.padding = '13px 15px';
       card.innerHTML = `
         <div style="display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap">
+          <input type="checkbox" class="bulk-cb exp-select-cb" data-id="${escapeHtml(it.id)}" aria-label="Select receipt" style="margin-top:4px" />
           ${photo?.url ? `
             <button type="button" class="exp-photo-thumb-btn" style="padding:0; border:1px solid var(--border-strong); border-radius:9px; overflow:hidden; width:62px; height:76px; flex-shrink:0; cursor:zoom-in; background:#0f172a" title="Click to zoom receipt photo">
               <img src="${escapeHtml(photo.url)}" alt="Receipt" style="width:100%; height:100%; object-fit:cover; display:block" loading="lazy" />
@@ -366,6 +375,43 @@ export function initExpensesTracker({ getCountry, compressImageFile, showToast, 
 
     listBox.innerHTML = '';
     listBox.appendChild(wrap);
+
+    const eAll = wrap.querySelector('#exp-select-all');
+    const eCnt = wrap.querySelector('#exp-sel-count');
+    const eDel = wrap.querySelector('#exp-bulk-del');
+    const eCbs = () => Array.from(wrap.querySelectorAll('.exp-select-cb'));
+    const syncExpBulk = () => {
+      const cbs = eCbs();
+      const sel = cbs.filter((cb) => cb.checked);
+      cbs.forEach((cb) => cb.closest('.card')?.classList.toggle('bulk-selected', cb.checked));
+      if (eCnt) eCnt.textContent = String(sel.length);
+      if (eAll) eAll.checked = cbs.length > 0 && sel.length === cbs.length;
+      if (eDel) {
+        eDel.disabled = sel.length === 0;
+        eDel.textContent = sel.length ? `🗑️ Delete Selected (${sel.length})` : '🗑️ Delete Selected';
+      }
+    };
+    eAll?.addEventListener('change', () => {
+      eCbs().forEach((cb) => { cb.checked = eAll.checked; });
+      syncExpBulk();
+    });
+    eCbs().forEach((cb) => cb.addEventListener('change', syncExpBulk));
+    eDel?.addEventListener('click', async () => {
+      const ids = eCbs().filter((cb) => cb.checked).map((cb) => cb.dataset.id).filter(Boolean);
+      if (!ids.length) return;
+      if (!confirm(`Move ${ids.length} selected receipt(s) to the Recycle Bin?\n\nYou can restore them anytime from the Recycle Bin.`)) return;
+      eDel.disabled = true;
+      eDel.textContent = 'Deleting...';
+      const deletedSet = new Set();
+      for (const id of ids) {
+        const r = await fetch(`/api/expenses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (r.ok) deletedSet.add(id);
+      }
+      expenses = expenses.filter((x) => !deletedSet.has(x.id));
+      renderExpenses();
+      window.__refreshRecycleBin?.();
+      showToast(`🗑️ Moved ${deletedSet.size} receipt(s) to Recycle Bin!`);
+    });
   }
 
   async function refreshExpenses() {
