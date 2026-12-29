@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auratradie-shell-v1';
+const CACHE_NAME = 'snaptrades-shell-v1';
 const SHELL_ASSETS = ['/', '/styles.css', '/icon.svg', '/manifest.json'];
 
 self.addEventListener('install', (event) => {

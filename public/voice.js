@@ -169,7 +169,7 @@ export function attachLiveVoiceButton({
     speechWorking = false;
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      showToast('Microphone is unavailable in this browser — open AuraTradie in Chrome, Safari, or Edge.');
+      showToast('Microphone is unavailable in this browser — open SnapTrades in Chrome, Safari, or Edge.');
       return;
     }
 

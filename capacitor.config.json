@@ -1,19 +1,19 @@
 {
-  "appId": "com.auratradie.app",
-  "appName": "AuraTradie",
+  "appId": "io.snaptrades.app",
+  "appName": "SnapTrades",
   "webDir": "public",
   "server": {
-    "url": "https://auratradie.com/?native=1",
+    "url": "https://snaptrades.io/?native=1",
     "cleartext": false,
-    "allowNavigation": ["auratradie.com", "*.auratradie.com"]
+    "allowNavigation": ["snaptrades.io", "*.snaptrades.io"]
   },
   "ios": {
     "contentInset": "automatic",
     "backgroundColor": "#0b0f14",
-    "appendUserAgent": "AuraTradieNative/1.0"
+    "appendUserAgent": "SnapTradesNative/1.0"
   },
   "android": {
     "backgroundColor": "#0b0f14",
-    "appendUserAgent": "AuraTradieNative/1.0"
+    "appendUserAgent": "SnapTradesNative/1.0"
   }
 }

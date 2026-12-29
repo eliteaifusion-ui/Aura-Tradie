@@ -1,7 +1,7 @@
 {
-  "name": "AuraTradie — Australian Trade Office & AI Admin",
-  "short_name": "AuraTradie",
-  "description": "AI trade assistant, instant PDF invoices, branded customer photo links, smart calendar & permanent job vault built for Australian tradies.",
+  "name": "SnapTrades — Trade Office & AI Admin",
+  "short_name": "SnapTrades",
+  "description": "AI trade assistant, instant PDF invoices, Card & Apple Pay, Missed-Call Text-Back photo links, smart calendar & permanent job vault.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",

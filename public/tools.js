@@ -1342,8 +1342,8 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
   }
 
   // Missed-Call Text-Back → Customer Photo Link (Free 1-tap iPhone/Android reply)
-  const MC_LINK_STORAGE = 'auratradie_mc_link';
-  const MC_VARIANT_STORAGE = 'auratradie_mc_variant';
+  const MC_LINK_STORAGE = 'snaptrades_mc_link';
+  const MC_VARIANT_STORAGE = 'snaptrades_mc_variant';
   let mcVariantIndex = 0;
   try {
     const savedVar = parseInt(localStorage.getItem(MC_VARIANT_STORAGE) || '0', 10);
@@ -1863,7 +1863,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       refreshVault?.();
       showToast(`🔗 New unique link created (${data.linkId}) & saved to Vault!`);
     } catch (err) {
-      showToast(`⚠️ ${err.message || 'Server not reachable — make sure you are on www.auratradie.com or the server is running.'}`);
+      showToast(`⚠️ ${err.message || 'Server not reachable — make sure you are on snaptrades.io or the server is running.'}`);
     } finally {
       if (btn) {
         btn.disabled = false;
@@ -3529,7 +3529,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     agentHistory.length = 0;
     const feed = $('agent-chat-feed');
     if (feed) {
-      feed.innerHTML = `<div class="agent-msg assistant"><div class="agent-msg-role">🤖 AuraTradie AI Assistant</div><div class="agent-msg-body">Chat cleared. Tell me whatever you need done!</div></div>`;
+      feed.innerHTML = `<div class="agent-msg assistant"><div class="agent-msg-role">🤖 SnapTrades AI Assistant</div><div class="agent-msg-body">Chat cleared. Tell me whatever you need done!</div></div>`;
     }
   });
 
@@ -3542,7 +3542,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       ? `<div class="agent-steps-list">${steps.map((s) => `<div class="agent-step-row">✓ ${escapeHtml(s.icon || '⚡')} ${escapeHtml(s.label)}</div>`).join('')}</div>`
       : '';
     msg.innerHTML = `
-      <div class="agent-msg-role">${role === 'user' ? '👷 You' : '🤖 AuraTradie AI Assistant'}${photoCount ? ` • 📸 ${photoCount} photo(s)` : ''}</div>
+      <div class="agent-msg-role">${role === 'user' ? '👷 You' : '🤖 SnapTrades AI Assistant'}${photoCount ? ` • 📸 ${photoCount} photo(s)` : ''}</div>
       ${stepsHtml}
       <div class="agent-msg-body">${escapeHtml(text)}</div>
       ${openActions.length ? `<div class="agent-actions-row"></div>` : ''}

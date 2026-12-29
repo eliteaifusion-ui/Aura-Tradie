@@ -62,7 +62,7 @@ function getSessionSecret() {
     return process.env.SESSION_SECRET.trim();
   }
   // Stable deterministic secret across Render redeploys so users stay signed in!
-  const envSeed = `${process.env.STRIPE_SECRET_KEY || ''}|${process.env.GEMINI_API_KEY || ''}|auratradie-v2`;
+  const envSeed = `${process.env.STRIPE_SECRET_KEY || ''}|${process.env.GEMINI_API_KEY || ''}|snaptrades-v2`;
   if (envSeed.length > 30) {
     return crypto.createHash('sha256').update(envSeed).digest('hex');
   }
@@ -111,7 +111,7 @@ async function upstashCmd(args) {
 function toCloudKey(filePath) {
   const rel = path.relative(DATA_DIR, filePath).replace(/\\/g, '/');
   if (!rel || rel.startsWith('..')) return null;
-  return `auratradie:file:${rel}`;
+  return `snaptrades:file:${rel}`;
 }
 
 function syncFileToCloudAsync(filePath, jsonText) {
@@ -120,20 +120,20 @@ function syncFileToCloudAsync(filePath, jsonText) {
   if (!key) return;
   const rel = path.relative(DATA_DIR, filePath).replace(/\\/g, '/');
   upstashCmd(['SET', key, jsonText]).catch(() => {});
-  upstashCmd(['SADD', 'auratradie:manifest', rel]).catch(() => {});
+  upstashCmd(['SADD', 'snaptrades:manifest', rel]).catch(() => {});
 }
 
 async function hydrateDataFromCloud() {
   if (!CLOUD_KV_ENABLED) return;
   try {
-    const files = await upstashCmd(['SMEMBERS', 'auratradie:manifest']);
+    const files = await upstashCmd(['SMEMBERS', 'snaptrades:manifest']);
     if (!Array.isArray(files) || !files.length) return;
     let restored = 0;
     for (const rel of files) {
       if (typeof rel !== 'string' || rel.includes('..')) continue;
       const targetPath = path.resolve(DATA_DIR, rel);
       if (!targetPath.startsWith(DATA_DIR + path.sep)) continue;
-      const raw = await upstashCmd(['GET', `auratradie:file:${rel}`]);
+      const raw = await upstashCmd(['GET', `snaptrades:file:${rel}`]);
       if (typeof raw === 'string' && raw.length) {
         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
         fs.writeFileSync(targetPath, raw, 'utf8');
@@ -157,7 +157,7 @@ function userFromStripeCustomer(cust) {
   const subPlan = activeSub?.metadata?.planId || meta.plan || '';
   const hasAccessSub = Boolean(activeSub && ['active', 'trialing'].includes(activeSub.status));
   return {
-    id: meta.auratradie_id || `trd_${cust.id.replace(/^cus_/, '').toLowerCase()}`,
+    id: meta.snaptrades_id || `trd_${cust.id.replace(/^cus_/, '').toLowerCase()}`,
     email: String(cust.email).trim().toLowerCase(),
     passwordHash: meta.pw_hash || '',
     businessName: meta.biz || cust.name || '',
@@ -197,7 +197,7 @@ async function backupUserToStripe(user) {
     const params = new URLSearchParams({
       email: user.email,
       name: user.businessName || user.email.split('@')[0],
-      'metadata[auratradie_id]': user.id,
+      'metadata[snaptrades_id]': user.id,
       'metadata[pw_hash]': String(user.passwordHash || '').slice(0, 490),
       'metadata[biz]': String(user.businessName || '').slice(0, 120),
       'metadata[trade]': String(user.tradeType || '').slice(0, 80),
@@ -348,7 +348,7 @@ const COUNTRY_RULES = {
     supplierExamples: 'Bunnings Warehouse, Reece Plumbing, BP',
     tradieWord: 'tradie',
     officeTagline: 'Australian Trade Office AI',
-    csvTitle: 'AuraTradie — Australian BAS & Expense Ledger (AUD)',
+    csvTitle: 'SnapTrades — Australian BAS & Expense Ledger (AUD)',
     csvTaxSummaryLabel: 'Estimated GST Included (Confirm with Accountant)',
     csvTaxRateLabel: 'GST 10%',
     csvTaxFreeLabel: 'GST-Free',
@@ -387,7 +387,7 @@ const COUNTRY_RULES = {
     supplierExamples: "Home Depot, Lowe's, Ferguson",
     tradieWord: 'contractor',
     officeTagline: 'US Trade Contractor AI Office',
-    csvTitle: 'AuraTradie — US Contractor Expense & Sales Tax Ledger (USD)',
+    csvTitle: 'SnapTrades — US Contractor Expense & Sales Tax Ledger (USD)',
     csvTaxSummaryLabel: 'Estimated Sales Tax Paid (Confirm with CPA)',
     csvTaxRateLabel: 'Taxable',
     csvTaxFreeLabel: 'Tax-Exempt',
@@ -492,7 +492,7 @@ function getPublicBusinessConfig() {
     supportEmail: String(process.env.PUBLIC_SUPPORT_EMAIL || '').trim(),
     supportPhone: String(process.env.PUBLIC_SUPPORT_PHONE || '').trim(),
     businessAbn: String(process.env.PUBLIC_BUSINESS_ABN || '').trim(),
-    businessName: String(process.env.PUBLIC_BUSINESS_NAME || 'AuraTradie').trim(),
+    businessName: String(process.env.PUBLIC_BUSINESS_NAME || 'SnapTrades').trim(),
   };
 }
 
@@ -501,12 +501,12 @@ function renderLegalPageHtml(kind = 'privacy', countryCode = 'AU') {
   const rule = getCountryRule(countryCode);
   const isPrivacy = kind === 'privacy';
   const pageSlug = isPrivacy ? 'privacy' : 'terms';
-  const title = isPrivacy ? `Privacy Policy (${rule.name}) — AuraTradie` : `Terms of Service (${rule.name}) — AuraTradie`;
+  const title = isPrivacy ? `Privacy Policy (${rule.name}) — SnapTrades` : `Terms of Service (${rule.name}) — SnapTrades`;
   const contactLine = [
     cfg.businessAbn ? `ABN: ${escapeHtml(cfg.businessAbn)}` : '',
     cfg.supportEmail ? `Email: <a href="mailto:${escapeHtml(cfg.supportEmail)}" style="color:#fbbf24">${escapeHtml(cfg.supportEmail)}</a>` : '',
     cfg.supportPhone ? `SMS / Phone: ${escapeHtml(cfg.supportPhone)}` : '',
-  ].filter(Boolean).join(' · ') || 'Contact us via your AuraTradie account support link.';
+  ].filter(Boolean).join(' · ') || 'Contact us via your SnapTrades account support link.';
   const switcherHtml = ['AU', 'US']
     .map((c) => {
       const r = COUNTRY_RULES[c];
@@ -516,25 +516,25 @@ function renderLegalPageHtml(kind = 'privacy', countryCode = 'AU') {
     .join('');
   const bodyHtml = isPrivacy
     ? `
-      <p>AuraTradie is committed to protecting the privacy of ${escapeHtml(rule.name)} trade businesses and their customers in line with ${rule.privacyLaw}.</p>
+      <p>SnapTrades is committed to protecting the privacy of ${escapeHtml(rule.name)} trade businesses and their customers in line with ${rule.privacyLaw}.</p>
       <h2>1. Information We Collect</h2>
-      <p>We collect account details (country, business name, email, trade, ${escapeHtml(rule.bizIdLabel)} / payment details you enter), job photos, voice transcripts you initiate, quotes, invoices, and receipts you save inside AuraTradie.</p>
+      <p>We collect account details (country, business name, email, trade, ${escapeHtml(rule.bizIdLabel)} / payment details you enter), job photos, voice transcripts you initiate, quotes, invoices, and receipts you save inside SnapTrades.</p>
       <h2>2. ${rule.code === 'US' ? 'Gmail &amp; QuickBooks Online OAuth Access' : 'Gmail &amp; Xero OAuth Access'}</h2>
       <p>${
         rule.code === 'US'
-          ? 'When you connect <strong>QuickBooks Online</strong>, AuraTradie only sends unsent invoices and reads company/customer/item details you authorise. When you connect <strong>Gmail</strong>, AuraTradie only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail or QuickBooks data with third-party advertisers.'
-          : 'When you connect <strong>Xero</strong>, AuraTradie only sends draft invoices and reads organisation/contact details you authorise. When you connect <strong>Gmail</strong>, AuraTradie only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail or Xero data with third-party advertisers.'
+          ? 'When you connect <strong>QuickBooks Online</strong>, SnapTrades only sends unsent invoices and reads company/customer/item details you authorise. When you connect <strong>Gmail</strong>, SnapTrades only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail or QuickBooks data with third-party advertisers.'
+          : 'When you connect <strong>Xero</strong>, SnapTrades only sends draft invoices and reads organisation/contact details you authorise. When you connect <strong>Gmail</strong>, SnapTrades only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail or Xero data with third-party advertisers.'
       }</p>
       <h2>3. Payments (Stripe)</h2>
-      <p>Subscription payments are processed directly by <strong>Stripe</strong> in ${escapeHtml(rule.currency)}. AuraTradie never stores your full card number or CVV on our servers.</p>
+      <p>Subscription payments are processed directly by <strong>Stripe</strong> in ${escapeHtml(rule.currency)}. SnapTrades never stores your full card number or CVV on our servers.</p>
       <h2>4. Data Storage &amp; Deletion</h2>
       <p>Your Job Vault, quotes, invoices, and receipts are scoped privately to your account. You can delete items anytime via the Recycle Bin or contact us to request full account deletion.</p>
       <h2>5. Contact</h2>
       <p>${contactLine}</p>`
     : `
-      <p>By using AuraTradie (<strong>auratradie.com</strong>) in <strong>${escapeHtml(rule.name)}</strong>, you agree to these Terms of Service (read alongside ${rule.consumerLaw}).</p>
+      <p>By using SnapTrades (<strong>snaptrades.io</strong>) in <strong>${escapeHtml(rule.name)}</strong>, you agree to these Terms of Service (read alongside ${rule.consumerLaw}).</p>
       <h2>1. 7-Day Free Trial &amp; Subscription Billing</h2>
-      <p>New accounts receive a <strong>7-day free trial (${escapeHtml(rule.symbol)}0 due today, credit card required upfront)</strong>. After 7 days, your plan continues at <strong>${escapeHtml(rule.priceDisplay)}</strong> billed securely via Stripe on the web app. Cancel anytime with 1 click inside AuraTradie before day 7 to pay nothing — or anytime after to stop future charges.</p>
+      <p>New accounts receive a <strong>7-day free trial (${escapeHtml(rule.symbol)}0 due today, credit card required upfront)</strong>. After 7 days, your plan continues at <strong>${escapeHtml(rule.priceDisplay)}</strong> billed securely via Stripe on the web app. Cancel anytime with 1 click inside SnapTrades before day 7 to pay nothing — or anytime after to stop future charges.</p>
       <h2>2. Fair Use</h2>
       <p>AI invoice, quote, receipt scanning, and assistant features are included under generous monthly fair-use limits designed for solo ${escapeHtml(rule.name)} trade operators.</p>
       <h2>3. Draft Invoices &amp; Tax Summary Disclaimer (${escapeHtml(rule.code)})</h2>
@@ -563,7 +563,7 @@ function renderLegalPageHtml(kind = 'privacy', countryCode = 'AU') {
 </head>
 <body>
   <div class="wrap">
-    <a class="back" href="/">← Back to AuraTradie</a>
+    <a class="back" href="/">← Back to SnapTrades</a>
     <div class="sw" aria-label="Select country terms">${switcherHtml}</div>
     <h1>${escapeHtml(isPrivacy ? 'Privacy Policy' : 'Terms of Service')} — ${escapeHtml(rule.name)}</h1>
     <p style="color:#94a3b8;font-size:12.5px">Last updated: December 2026 · ${escapeHtml(cfg.businessName)} · Region: ${escapeHtml(rule.name)} (${escapeHtml(rule.currency)})</p>
@@ -648,7 +648,7 @@ function setSessionCookie(res, token, req = null) {
     (String(req?.headers?.['x-forwarded-proto'] || '').includes('https') ||
       Boolean(process.env.PUBLIC_BASE_URL && process.env.PUBLIC_BASE_URL.startsWith('https://')));
   const parts = [
-    `auratradie_session=${encodeURIComponent(token)}`,
+    `snaptrades_session=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
@@ -664,7 +664,7 @@ function clearSessionCookie(res, req = null) {
     !isLocal &&
     (String(req?.headers?.['x-forwarded-proto'] || '').includes('https') ||
       Boolean(process.env.PUBLIC_BASE_URL && process.env.PUBLIC_BASE_URL.startsWith('https://')));
-  const parts = ['auratradie_session=', 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  const parts = ['snaptrades_session=', 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
   if (isHttps) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
@@ -836,15 +836,15 @@ function buildViralFooterHtml(profile = {}, dark = false) {
   const border = dark ? '#253344' : '#e2e8f0';
   const linkColor = dark ? '#fbbf24' : '#d97706';
   return `<div style="margin:22px auto 6px; max-width:920px; padding-top:14px; border-top:1px solid ${border}; text-align:center; font-size:12px; color:${fg}; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-    ⚡ Powered by <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; font-weight:800; text-decoration:none">AuraTradie</a> — Send job photos, quotes &amp; invoices in 15 seconds · <a href="https://auratradie.com" target="_blank" rel="noopener" style="color:${linkColor}; text-decoration:underline">Start 7-day free trial</a>
+    ⚡ Powered by <a href="https://snaptrades.io" target="_blank" rel="noopener" style="color:${linkColor}; font-weight:800; text-decoration:none">SnapTrades</a> — Send job photos, quotes &amp; invoices in 15 seconds · <a href="https://snaptrades.io" target="_blank" rel="noopener" style="color:${linkColor}; text-decoration:underline">Start 7-day free trial</a>
   </div>`;
 }
 
 function isNativeAppRequest(req) {
   const ua = String(req?.headers?.['user-agent'] || '');
-  const hdr = String(req?.headers?.['x-auratradie-native'] || '');
+  const hdr = String(req?.headers?.['x-snaptrades-native'] || '');
   const ref = String(req?.headers?.referer || '');
-  return hdr === '1' || /AuraTradieNative/i.test(ua) || /[?&]native=1/.test(ref);
+  return hdr === '1' || /SnapTradesNative/i.test(ua) || /[?&]native=1/.test(ref);
 }
 
 function isLocalRequest(req) {
@@ -1798,8 +1798,8 @@ function buildInvoicePdfBuffer(inv = {}, profile = {}) {
     });
   }
 
-  // Powered by AuraTradie footer (always shown)
-  text('Powered by AuraTradie (auratradie.com) - Quotes, job photos & invoices in 15 seconds', M, 28, 7.8, false, [0.55, 0.6, 0.68]);
+  // Powered by SnapTrades footer (always shown)
+  text('Powered by SnapTrades (snaptrades.io) - Quotes, job photos & invoices in 15 seconds', M, 28, 7.8, false, [0.55, 0.6, 0.68]);
 
   if (ops.length) pages.push(ops.join('\n'));
   return assemblePdf14({ pages, W, H, logoJpeg, linkAnnots });
@@ -1989,7 +1989,7 @@ function buildCleanDocPdfBuffer(doc = {}, profile = {}) {
   }
 
   const docRule = getCountryRule(profile.country || getActiveCountry(profile));
-  text(`Cleaned & formatted with AuraTradie (auratradie.com) - ${docRule.officeTagline}`, M, 28, 7.8, false, [0.55, 0.6, 0.68]);
+  text(`Cleaned & formatted with SnapTrades (snaptrades.io) - ${docRule.officeTagline}`, M, 28, 7.8, false, [0.55, 0.6, 0.68]);
 
   if (ops.length) pages.push(ops.join('\n'));
   return assemblePdf14({ pages, W, H, logoJpeg });
@@ -2060,15 +2060,15 @@ async function callNanoBanana3({ apiKey, promptText, images = [] }) {
     }),
   });
   if (!res.ok) {
-    console.error(`[AuraTradie AI Image ${res.status}]`, (await res.text()).slice(0, 300));
-    throw new Error(`AuraTradie Design Studio is temporarily busy (${res.status}). Please try again in a moment.`);
+    console.error(`[SnapTrades AI Image ${res.status}]`, (await res.text()).slice(0, 300));
+    throw new Error(`SnapTrades Design Studio is temporarily busy (${res.status}). Please try again in a moment.`);
   }
   const data = await res.json();
   const resParts = data?.candidates?.[0]?.content?.parts || [];
   const imgPart = resParts.find((p) => p.inlineData?.data || p.inline_data?.data);
   if (!imgPart) {
     const fallbackText = resParts.map((p) => p.text).filter(Boolean).join(' ').slice(0, 200);
-    throw new Error(fallbackText || 'AuraTradie Design Studio did not return an image. Please try adjusting your description.');
+    throw new Error(fallbackText || 'SnapTrades Design Studio did not return an image. Please try adjusting your description.');
   }
   const inline = imgPart.inlineData || imgPart.inline_data;
   const mimeType = inline.mimeType || inline.mime_type || 'image/jpeg';
@@ -2105,13 +2105,13 @@ async function callVisionJson({ provider, model, apiKey, ollamaUrl, promptText, 
       }),
     });
     if (!res.ok) {
-      console.error(`[AuraTradie AI ${res.status}]`, (await res.text()).slice(0, 320));
-      throw new Error(`AuraTradie AI is temporarily unavailable (${res.status}). Please try again in a moment.`);
+      console.error(`[SnapTrades AI ${res.status}]`, (await res.text()).slice(0, 320));
+      throw new Error(`SnapTrades AI is temporarily unavailable (${res.status}). Please try again in a moment.`);
     }
     const data = await res.json();
     const resParts = data?.candidates?.[0]?.content?.parts || [];
     const text = resParts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim() || resParts[0]?.text;
-    if (!text) throw new Error('AuraTradie AI returned an empty response. Please try again.');
+    if (!text) throw new Error('SnapTrades AI returned an empty response. Please try again.');
     return extractJsonObject(text);
   }
 
@@ -2136,12 +2136,12 @@ async function callVisionJson({ provider, model, apiKey, ollamaUrl, promptText, 
       }),
     });
     if (!res.ok) {
-      console.error(`[AuraTradie AI ${res.status}]`, (await res.text()).slice(0, 320));
-      throw new Error(`AuraTradie AI is temporarily unavailable (${res.status}). Please try again in a moment.`);
+      console.error(`[SnapTrades AI ${res.status}]`, (await res.text()).slice(0, 320));
+      throw new Error(`SnapTrades AI is temporarily unavailable (${res.status}). Please try again in a moment.`);
     }
     const data = await res.json();
     const text = data?.choices?.[0]?.message?.content;
-    if (!text) throw new Error('AuraTradie AI returned an empty response. Please try again.');
+    if (!text) throw new Error('SnapTrades AI returned an empty response. Please try again.');
     return extractJsonObject(text);
   }
 
@@ -2171,12 +2171,12 @@ async function callVisionJson({ provider, model, apiKey, ollamaUrl, promptText, 
       }),
     });
     if (!res.ok) {
-      console.error(`[AuraTradie AI ${res.status}]`, (await res.text()).slice(0, 320));
-      throw new Error(`AuraTradie AI is temporarily unavailable (${res.status}). Please try again in a moment.`);
+      console.error(`[SnapTrades AI ${res.status}]`, (await res.text()).slice(0, 320));
+      throw new Error(`SnapTrades AI is temporarily unavailable (${res.status}). Please try again in a moment.`);
     }
     const data = await res.json();
     const text = data?.content?.find((c) => c.type === 'text')?.text;
-    if (!text) throw new Error('AuraTradie AI returned an empty response. Please try again.');
+    if (!text) throw new Error('SnapTrades AI returned an empty response. Please try again.');
     return extractJsonObject(text);
   }
 
@@ -2614,7 +2614,7 @@ function renderPublicPortalHtml(shareId, entry) {
 <body>
 <div class="wrap">
   <div class="top-actions">
-    <div><strong>Live Job Completion Portal</strong> • Verified by ${escapeHtml(profile?.businessName || 'AuraTradie')}</div>
+    <div><strong>Live Job Completion Portal</strong> • Verified by ${escapeHtml(profile?.businessName || 'SnapTrades')}</div>
     <div style="display:flex; gap:10px; align-items:center">
       <button class="btn btn-print" onclick="window.print()">🖨️ Download / Print PDF</button>
       <span id="approve-wrap">
@@ -3085,7 +3085,7 @@ function serveStatic(req, res) {
 const server = http.createServer(async (req, res) => {
   try {
     const cookies = parseCookies(req);
-    const sess = verifySessionPayload(cookies.auratradie_session || '');
+    const sess = verifySessionPayload(cookies.snaptrades_session || '');
     let user = sess?.uid ? loadUsers().find((u) => u.id === sess.uid) || null : null;
     // Auto-recover user from Stripe if container disk reset (e.g. Render Free tier redeploy)
     if (!user && sess && (sess.cid || sess.email)) {
@@ -3109,7 +3109,7 @@ async function handleRequest(req, res) {
   if (req.method === 'GET' && urlPath === '/api/health') {
     return sendJson(res, 200, {
       ok: true,
-      app: 'AuraTradie',
+      app: 'SnapTrades',
       version: '2.0-saas',
       ready: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY),
       stripeConfigured: Boolean((process.env.STRIPE_SECRET_KEY || '').trim()),
@@ -3180,7 +3180,7 @@ async function handleRequest(req, res) {
       const list = Array.isArray(all) ? all : [];
       list.unshift(entry);
       saveJsonFile(FEEDBACK_FILE, list.slice(0, 500));
-      console.log(`[AuraTradie Feedback] ${entry.rating}/5 from ${entry.name} (${entry.trade}): ${entry.quote}`);
+      console.log(`[SnapTrades Feedback] ${entry.rating}/5 from ${entry.name} (${entry.trade}): ${entry.quote}`);
       return sendJson(res, 200, { ok: true, feedbackId: entry.id });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
@@ -3383,7 +3383,7 @@ async function handleRequest(req, res) {
     return sendJson(res, 403, {
       ok: false,
       code: 'WEB_BILLING_ONLY',
-      error: 'Subscriptions and payments can only be managed on the AuraTradie web app.',
+      error: 'Subscriptions and payments can only be managed on the SnapTrades web app.',
     });
   }
 
@@ -3410,7 +3410,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 401, {
           ok: false,
           code: 'AUTH_REQUIRED',
-          error: 'Create your AuraTradie account (or sign in) first before starting your 7-day free trial.',
+          error: 'Create your SnapTrades account (or sign in) first before starting your 7-day free trial.',
         });
       }
       const countryRule = getCountryRule(active.country || active.profile?.country || 'AU');
@@ -3447,7 +3447,7 @@ async function handleRequest(req, res) {
         params.set('line_items[0][price_data][currency]', countryRule.stripeCurrency);
         params.set('line_items[0][price_data][unit_amount]', String(plan.unitAmountCents));
         params.set('line_items[0][price_data][recurring][interval]', 'month');
-        params.set('line_items[0][price_data][product_data][name]', `AuraTradie ${plan.name} (${countryRule.code})`);
+        params.set('line_items[0][price_data][product_data][name]', `SnapTrades ${plan.name} (${countryRule.code})`);
         params.set('line_items[0][price_data][product_data][description]', plan.tagline);
         params.set('line_items[0][quantity]', '1');
       }
@@ -3859,7 +3859,7 @@ async function handleRequest(req, res) {
       });
       return sendJson(res, 200, {
         ok: true,
-        reply: result.message || 'AuraTradie AI is online',
+        reply: result.message || 'SnapTrades AI is online',
       });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
@@ -4822,7 +4822,7 @@ Return ONLY valid JSON:
       const callout = Number(profile.calloutFee ?? 95);
       const invRule = getCountryRule(profile.country || getActiveCountry(profile));
       const invNo = invoiceNumber.trim() || `INV-${Date.now().toString().slice(-5)}`;
-      const promptText = `You are AuraTradie's Trade Invoice Assistant for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}, tech: ${profile.techName || 'Technician'}) operating in ${invRule.name} (${invRule.currency}, ${invRule.symbol}, ${invRule.taxName}, ${invRule.bizIdLabel}).
+      const promptText = `You are SnapTrades's Trade Invoice Assistant for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}, tech: ${profile.techName || 'Technician'}) operating in ${invRule.name} (${invRule.currency}, ${invRule.symbol}, ${invRule.taxName}, ${invRule.bizIdLabel}).
 Pricing defaults: Callout Fee ${invRule.symbol}${callout}, Hourly Labour ${invRule.symbol}${hourly}/hr, Parts Markup +${markup}%.
 Known inputs (use if provided, or extract from receipts/notes):
 - Invoice #: ${invNo} | Issue Date: ${issueDate} | Due in: ${dueDays} days | ${invRule.taxName} Rate: ${taxRate}%
@@ -5297,7 +5297,7 @@ Return ONLY valid JSON:
            <div style="text-align:center;font-size:11.5px;color:#64748b;margin-top:8px">Secured by Stripe · Instant receipt</div>
            <div class="err" id="pay-err"></div>`
     }
-    <div class="foot">Powered by AuraTradie (auratradie.com)</div>
+    <div class="foot">Powered by SnapTrades (snaptrades.io)</div>
   </div>
   ${
     isPaid
@@ -5431,7 +5431,7 @@ Return ONLY valid JSON:
   if (req.method === 'GET' && urlPath === '/api/oauth/gmail/start') {
     const { googleClientId, googleClientSecret } = getOAuthCredentials();
     if (!googleClientId || !googleClientSecret) {
-      return sendHtml(res, 400, '<h2>Gmail connection is temporarily unavailable.</h2><p>Please try again shortly or contact AuraTradie support.</p><p><a href="/">Return to AuraTradie</a></p>');
+      return sendHtml(res, 400, '<h2>Gmail connection is temporarily unavailable.</h2><p>Please try again shortly or contact SnapTrades support.</p><p><a href="/">Return to SnapTrades</a></p>');
     }
     const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/gmail/callback`;
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
@@ -5453,8 +5453,8 @@ Return ONLY valid JSON:
       const parsed = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
       const code = parsed.searchParams.get('code');
       const errParam = parsed.searchParams.get('error');
-      if (errParam) return sendHtml(res, 400, `<h2>Gmail connection cancelled: ${escapeHtml(errParam)}</h2><p><a href="/">Return to AuraTradie</a></p>`);
-      if (!code) return sendHtml(res, 400, '<h2>Missing authorization code.</h2><p><a href="/">Return to AuraTradie</a></p>');
+      if (errParam) return sendHtml(res, 400, `<h2>Gmail connection cancelled: ${escapeHtml(errParam)}</h2><p><a href="/">Return to SnapTrades</a></p>`);
+      if (!code) return sendHtml(res, 400, '<h2>Missing authorization code.</h2><p><a href="/">Return to SnapTrades</a></p>');
 
       const { googleClientId, googleClientSecret } = getOAuthCredentials();
       const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/gmail/callback`;
@@ -5471,7 +5471,7 @@ Return ONLY valid JSON:
       });
       const tok = await tokRes.json();
       if (!tokRes.ok || !tok.access_token) {
-        return sendHtml(res, 400, `<h2>Gmail token error</h2><pre>${escapeHtml(JSON.stringify(tok))}</pre><p><a href="/">Return to AuraTradie</a></p>`);
+        return sendHtml(res, 400, `<h2>Gmail token error</h2><pre>${escapeHtml(JSON.stringify(tok))}</pre><p><a href="/">Return to SnapTrades</a></p>`);
       }
 
       let email = '';
@@ -5496,7 +5496,7 @@ Return ONLY valid JSON:
       res.end();
       return;
     } catch (err) {
-      return sendHtml(res, 500, `<h2>Gmail connection error</h2><p>${escapeHtml(err.message)}</p><p><a href="/">Return to AuraTradie</a></p>`);
+      return sendHtml(res, 500, `<h2>Gmail connection error</h2><p>${escapeHtml(err.message)}</p><p><a href="/">Return to SnapTrades</a></p>`);
     }
   }
 
@@ -5556,7 +5556,7 @@ Return ONLY valid JSON:
   if (req.method === 'GET' && urlPath === '/api/oauth/xero/start') {
     const { xeroClientId, xeroClientSecret } = getOAuthCredentials();
     if (!xeroClientId || !xeroClientSecret) {
-      return sendHtml(res, 400, '<h2>Xero connection is temporarily unavailable.</h2><p>Please try again shortly or contact AuraTradie support.</p><p><a href="/">Return to AuraTradie</a></p>');
+      return sendHtml(res, 400, '<h2>Xero connection is temporarily unavailable.</h2><p>Please try again shortly or contact SnapTrades support.</p><p><a href="/">Return to SnapTrades</a></p>');
     }
     const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/xero/callback`;
     const authUrl = `https://login.xero.com/identity/connect/authorize?${new URLSearchParams({
@@ -5577,8 +5577,8 @@ Return ONLY valid JSON:
       const parsed = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
       const code = parsed.searchParams.get('code');
       const errParam = parsed.searchParams.get('error');
-      if (errParam) return sendHtml(res, 400, `<h2>Xero connection cancelled: ${escapeHtml(errParam)}</h2><p><a href="/">Return to AuraTradie</a></p>`);
-      if (!code) return sendHtml(res, 400, '<h2>Missing authorization code.</h2><p><a href="/">Return to AuraTradie</a></p>');
+      if (errParam) return sendHtml(res, 400, `<h2>Xero connection cancelled: ${escapeHtml(errParam)}</h2><p><a href="/">Return to SnapTrades</a></p>`);
+      if (!code) return sendHtml(res, 400, '<h2>Missing authorization code.</h2><p><a href="/">Return to SnapTrades</a></p>');
 
       const { xeroClientId, xeroClientSecret } = getOAuthCredentials();
       const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/xero/callback`;
@@ -5597,7 +5597,7 @@ Return ONLY valid JSON:
       });
       const tok = await tokRes.json();
       if (!tokRes.ok || !tok.access_token) {
-        return sendHtml(res, 400, `<h2>Xero token error</h2><pre>${escapeHtml(JSON.stringify(tok))}</pre><p><a href="/">Return to AuraTradie</a></p>`);
+        return sendHtml(res, 400, `<h2>Xero token error</h2><pre>${escapeHtml(JSON.stringify(tok))}</pre><p><a href="/">Return to SnapTrades</a></p>`);
       }
 
       // Fetch connected Xero Organisation / Tenant ID
@@ -5607,7 +5607,7 @@ Return ONLY valid JSON:
       const tenants = await tenantsRes.json().catch(() => []);
       const org = Array.isArray(tenants) && tenants.length ? tenants[0] : null;
       if (!org?.tenantId) {
-        return sendHtml(res, 400, '<h2>No Xero organisation was authorised.</h2><p><a href="/">Return to AuraTradie</a></p>');
+        return sendHtml(res, 400, '<h2>No Xero organisation was authorised.</h2><p><a href="/">Return to SnapTrades</a></p>');
       }
 
       const conn = loadConnections();
@@ -5624,7 +5624,7 @@ Return ONLY valid JSON:
       res.end();
       return;
     } catch (err) {
-      return sendHtml(res, 500, `<h2>Xero connection error</h2><p>${escapeHtml(err.message)}</p><p><a href="/">Return to AuraTradie</a></p>`);
+      return sendHtml(res, 500, `<h2>Xero connection error</h2><p>${escapeHtml(err.message)}</p><p><a href="/">Return to SnapTrades</a></p>`);
     }
   }
 
@@ -5704,7 +5704,7 @@ Return ONLY valid JSON:
   if (req.method === 'GET' && urlPath === '/api/oauth/qbo/start') {
     const { qboClientId, qboClientSecret } = getOAuthCredentials();
     if (!qboClientId || !qboClientSecret) {
-      return sendHtml(res, 400, '<h2>QuickBooks connection is temporarily unavailable.</h2><p>Please try again shortly or contact AuraTradie support.</p><p><a href="/">Return to AuraTradie</a></p>');
+      return sendHtml(res, 400, '<h2>QuickBooks connection is temporarily unavailable.</h2><p>Please try again shortly or contact SnapTrades support.</p><p><a href="/">Return to SnapTrades</a></p>');
     }
     const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/qbo/callback`;
     const authUrl = `https://appcenter.intuit.com/connect/oauth2?${new URLSearchParams({
@@ -5726,8 +5726,8 @@ Return ONLY valid JSON:
       const code = parsed.searchParams.get('code');
       const realmId = parsed.searchParams.get('realmId');
       const errParam = parsed.searchParams.get('error');
-      if (errParam) return sendHtml(res, 400, `<h2>QuickBooks connection cancelled: ${escapeHtml(errParam)}</h2><p><a href="/">Return to AuraTradie</a></p>`);
-      if (!code || !realmId) return sendHtml(res, 400, '<h2>Missing authorization code or company ID (realmId).</h2><p><a href="/">Return to AuraTradie</a></p>');
+      if (errParam) return sendHtml(res, 400, `<h2>QuickBooks connection cancelled: ${escapeHtml(errParam)}</h2><p><a href="/">Return to SnapTrades</a></p>`);
+      if (!code || !realmId) return sendHtml(res, 400, '<h2>Missing authorization code or company ID (realmId).</h2><p><a href="/">Return to SnapTrades</a></p>');
 
       const { qboClientId, qboClientSecret } = getOAuthCredentials();
       const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/qbo/callback`;
@@ -5747,7 +5747,7 @@ Return ONLY valid JSON:
       });
       const tok = await tokRes.json().catch(() => ({}));
       if (!tokRes.ok || !tok.access_token) {
-        return sendHtml(res, 400, `<h2>QuickBooks token error</h2><pre>${escapeHtml(JSON.stringify(tok))}</pre><p><a href="/">Return to AuraTradie</a></p>`);
+        return sendHtml(res, 400, `<h2>QuickBooks token error</h2><pre>${escapeHtml(JSON.stringify(tok))}</pre><p><a href="/">Return to SnapTrades</a></p>`);
       }
 
       let companyName = 'QuickBooks Company';
@@ -5776,7 +5776,7 @@ Return ONLY valid JSON:
       res.end();
       return;
     } catch (err) {
-      return sendHtml(res, 500, `<h2>QuickBooks connection error</h2><p>${escapeHtml(err.message)}</p><p><a href="/">Return to AuraTradie</a></p>`);
+      return sendHtml(res, 500, `<h2>QuickBooks connection error</h2><p>${escapeHtml(err.message)}</p><p><a href="/">Return to SnapTrades</a></p>`);
     }
   }
 
@@ -6122,7 +6122,7 @@ Return ONLY valid JSON:
           const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=${geoRule.geoCode}&limit=1&q=${encodeURIComponent(qStr)}`;
           const r = await fetch(url, {
             headers: {
-              'User-Agent': 'AuraTradie/2.0 (https://www.auratradie.com)',
+              'User-Agent': 'SnapTrades/2.0 (https://snaptrades.io)',
               Accept: 'application/json',
             },
           });
@@ -6197,7 +6197,7 @@ Return ONLY valid JSON:
       }
       const existing = loadCalendarEvents();
       const dayName = new Date(referenceDate + 'T00:00:00').toLocaleDateString('en-AU', { weekday: 'long' });
-      const promptText = `You are AuraTradie's Smart Australian Trade Dispatch Scheduler for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}).
+      const promptText = `You are SnapTrades's Smart Australian Trade Dispatch Scheduler for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}).
 Today's date is ${referenceDate} (${dayName}).
 Existing upcoming bookings (check for clashes on the same crew/van!):
 ${JSON.stringify(existing.slice(-30).map((e) => ({ date: e.date, startTime: e.startTime, durationMins: e.durationMins, crew: e.crew, suburb: e.suburb, title: e.title })))}
@@ -6370,7 +6370,7 @@ Return ONLY valid JSON:
       if (!dayJobs.length) {
         return sendJson(res, 400, { ok: false, error: `No jobs booked on ${date} to optimize.` });
       }
-      const promptText = `You are AuraTradie's Australian Trade Route & Day Optimizer for "${profile.businessName || 'Trade Services'}".
+      const promptText = `You are SnapTrades's Australian Trade Route & Day Optimizer for "${profile.businessName || 'Trade Services'}".
 Optimize the stop order & schedule for ${date} to minimise driving between suburbs, group nearby jobs, highlight any open time gaps where an extra urgent callout can fit, and generate a crisp Morning Crew SMS Brief + combined van parts checklist.
 
 BOOKED JOBS ON ${date}:
@@ -6526,9 +6526,9 @@ Return ONLY valid JSON: {"text":""}`;
       const callout = Number(profile.calloutFee ?? 95);
       const today = new Date().toISOString().slice(0, 10);
 
-      const plannerPrompt = `You are AuraTradie's Super-Advanced Autonomous Trade Operations Agent for an Australian trade business ("${profile.businessName || 'My Trade Business'}", Trade: ${profile.tradeType || 'Trade'}, Rates: Callout $${callout}, Labour $${hourly}/hr, Parts Markup +${markup}%, Today: ${today}).
+      const plannerPrompt = `You are SnapTrades's Super-Advanced Autonomous Trade Operations Agent for an Australian trade business ("${profile.businessName || 'My Trade Business'}", Trade: ${profile.tradeType || 'Trade'}, Rates: Callout $${callout}, Labour $${hourly}/hr, Parts Markup +${markup}%, Today: ${today}).
 
-You can ACTUALLY EXECUTE real actions across EVERY SINGLE feature in AuraTradie in sequence. Whatever the tradie asks you to do, plan and return the exact ordered list of actions to carry it out completely in one pass!
+You can ACTUALLY EXECUTE real actions across EVERY SINGLE feature in SnapTrades in sequence. Whatever the tradie asks you to do, plan and return the exact ordered list of actions to carry it out completely in one pass!
 
 STRICT SAFETY RULE: You NEVER permanently delete anything. When the tradie asks to delete something, use "move_to_bin" so it moves safely to the Recycle Bin where they can restore it anytime (or permanently delete it manually inside the Recycle Bin).
 
@@ -8342,7 +8342,7 @@ Return ONLY valid JSON:
     ].map(csvCell).join(','));
 
     const csv = `\uFEFF${lines.join('\r\n')}`;
-    const fname = `AuraTradie-${expCountry}-Expenses-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
+    const fname = `SnapTrades-${expCountry}-Expenses-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
     res.writeHead(200, {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${fname}"`,
@@ -8732,6 +8732,6 @@ Return ONLY valid JSON:
 
 hydrateDataFromCloud().finally(() => {
   server.listen(PORT, HOST, () => {
-    console.log(`AuraTradie (auratradie.com) running at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
+    console.log(`SnapTrades (snaptrades.io) running at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
   });
 });

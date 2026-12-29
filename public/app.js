@@ -38,7 +38,7 @@ function replaceProfileForAccount(userId, serverProfile = null) {
   if (!activeProfileUserId) {
     let lpSaved = 'AU';
     try {
-      lpSaved = normalizeCountry(localStorage.getItem('auratradie_lp_country') || detectBrowserCountry());
+      lpSaved = normalizeCountry(localStorage.getItem('snaptrades_lp_country') || detectBrowserCountry());
     } catch { lpSaved = 'AU'; }
     state.profile = { ...DEFAULT_PROFILE, country: lpSaved };
     state.logoSourceForAi = '';
@@ -260,7 +260,7 @@ function switchTab(tabName) {
   document.querySelectorAll('.nav-btn[data-tab], .mnav-btn[data-tab]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === activeNavTab);
   });
-  $('topbar-title').textContent = TAB_TITLES[tabName] || 'AuraTradie';
+  $('topbar-title').textContent = TAB_TITLES[tabName] || 'SnapTrades';
   if (tabName === 'home') window.__tradieSnapSaas?.refreshHomeDashboard?.();
   if (tabName === 'vault') fetchVault();
   if (tabName === 'recycle') fetchRecycleBin();
@@ -1517,7 +1517,7 @@ function downloadStandaloneReport() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `AuraTradie-Report-${ref}.html`;
+  a.download = `SnapTrades-Report-${ref}.html`;
   a.click();
   URL.revokeObjectURL(url);
   showToast('Downloaded standalone branded HTML report!');
@@ -2270,8 +2270,8 @@ function applyCountryUi(code) {
   const rule = getCountryRule(code);
   const isUS = rule.code === 'US';
   document.title = isUS
-    ? 'AuraTradie — AI Trade Office for US Contractors'
-    : 'AuraTradie — AI Trade Office for Australian Tradies';
+    ? 'SnapTrades — AI Trade Office for US Contractors'
+    : 'SnapTrades — AI Trade Office for Australian Tradies';
   const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   const setPh = (id, v) => { const el = $(id); if (el) el.placeholder = v; };
   if ($('set-country')) $('set-country').value = rule.code;
@@ -2328,15 +2328,15 @@ function applyCountryUi(code) {
   setPh('ob-abn-payid', rule.bizIdPlaceholder);
   setTxt('ob-lbl-hourly', `3. Hourly Rate (${rule.symbol} ${rule.currency})`);
   setTxt('ob-footer-note', isUS ? 'You can add Zelle/Venmo, logo, QuickBooks & Gmail anytime later in Settings.' : 'You can add BSB, logo, Xero & Gmail anytime later in Settings.');
-  setTxt('pw-brand-sub', isUS ? 'auratradie.com · US Contractor AI Office' : 'auratradie.com · Australian Trade AI Office');
+  setTxt('pw-brand-sub', isUS ? 'snaptrades.io · US Contractor AI Office' : 'snaptrades.io · Australian Trade AI Office');
   setPh('pw-email', isUS ? 'you@yourtrade.com' : 'you@yourtrade.com.au');
   setTxt('fb-lbl-suburb', isUS ? 'City / State (Optional)' : 'Suburb / State (Optional)');
   setPh('fb-suburb', isUS ? 'e.g. Austin, TX' : 'e.g. Norwood SA');
   setTxt(
     'fb-allow-public-lbl',
     isUS
-      ? 'Okay to show my first name, trade & city on AuraTradie.com'
-      : 'Okay to show my first name, trade & suburb on AuraTradie.com',
+      ? 'Okay to show my first name, trade & city on SnapTrades.io'
+      : 'Okay to show my first name, trade & suburb on SnapTrades.io',
   );
   setPh(
     'home-ai-input',
@@ -2608,7 +2608,7 @@ async function init() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `AuraTradie-Billing-${ref}.csv`;
+    a.download = `SnapTrades-Billing-${ref}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Downloaded billing CSV!');
@@ -2713,7 +2713,7 @@ async function init() {
     if (!src) return;
     const a = document.createElement('a');
     a.href = src;
-    a.download = `${(state.profile.businessName || 'AuraTradie').replace(/[^a-zA-Z0-9-_]/g, '_')}-Logo.png`;
+    a.download = `${(state.profile.businessName || 'SnapTrades').replace(/[^a-zA-Z0-9-_]/g, '_')}-Logo.png`;
     a.click();
     showToast('⬇️ Downloaded business logo!');
   });
@@ -2722,7 +2722,7 @@ async function init() {
     if (!src) return;
     const a = document.createElement('a');
     a.href = src;
-    a.download = `${(state.profile.businessName || 'AuraTradie').replace(/[^a-zA-Z0-9-_]/g, '_')}-Logo.png`;
+    a.download = `${(state.profile.businessName || 'SnapTrades').replace(/[^a-zA-Z0-9-_]/g, '_')}-Logo.png`;
     a.click();
     showToast('⬇️ Downloaded business logo!');
   });

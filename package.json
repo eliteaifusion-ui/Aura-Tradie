@@ -1,7 +1,7 @@
 {
-  "name": "auratradie",
+  "name": "snaptrades",
   "version": "2.0.0",
-  "description": "AuraTradie (auratradie.com) — Australian Trade Office & Autonomous AI Admin SaaS.",
+  "description": "SnapTrades (snaptrades.io) — Trade Office & Autonomous AI Admin SaaS.",
   "type": "module",
   "scripts": {
     "start": "node server.mjs",

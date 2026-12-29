@@ -138,13 +138,13 @@ function pinColor(status) {
   return '#0284c7';
 }
 
-function buildIcsContent(events, bizName = 'AuraTradie') {
+function buildIcsContent(events, bizName = 'SnapTrades') {
   const fmtIcsDt = (dateStr, hhmm) => `${String(dateStr).replace(/-/g, '')}T${String(hhmm || '08:30').replace(/:/g, '')}00`;
   const escIcs = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    `PRODID:-//${escIcs(bizName)}//AuraTradie//EN`,
+    `PRODID:-//${escIcs(bizName)}//SnapTrades//EN`,
     'CALSCALE:GREGORIAN',
   ];
   events.forEach((ev) => {
@@ -161,7 +161,7 @@ function buildIcsContent(events, bizName = 'AuraTradie') {
     ].filter(Boolean).join('\n');
     lines.push(
       'BEGIN:VEVENT',
-      `UID:${ev.id}@auratradie.com`,
+      `UID:${ev.id}@snaptrades.io`,
       `DTSTART:${fmtIcsDt(ev.date, ev.startTime)}`,
       `DTEND:${fmtIcsDt(ev.date, endTime)}`,
       `SUMMARY:${escIcs(`${ev.title}${ev.clientName ? ` — ${ev.clientName}` : ''}`)}`,
@@ -219,12 +219,12 @@ export function initSmartCalendar({
     });
   }, 1000);
 
-  function downloadIcs(list, filename = 'AuraTradie-Schedule.ics') {
+  function downloadIcs(list, filename = 'SnapTrades-Schedule.ics') {
     if (!list.length) {
       showToast('No bookings to export.');
       return;
     }
-    const content = buildIcsContent(list, getProfile().businessName || 'AuraTradie');
+    const content = buildIcsContent(list, getProfile().businessName || 'SnapTrades');
     const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1421,7 +1421,7 @@ export function initSmartCalendar({
         body: JSON.stringify({
           to: to.trim(),
           subject: `Booking Confirmed: ${ev.title} — ${dStr} at ${fmt12h(ev.startTime)}`,
-          text: `Hi ${ev.clientName || 'there'},\n\nThis is a quick confirmation from ${p.businessName || 'our team'} for your upcoming job:\n\nJob: ${ev.title}\nDate: ${dStr}\nArrival Time: ${fmt12h(ev.startTime)}\nAddress: ${[ev.address, ev.suburb].filter(Boolean).join(', ') || 'As discussed'}\n${ev.estValue ? `Estimated Cost: ${ev.estValue}\n` : ''}\nIf you need to reschedule or add any access notes, simply reply to this email or call ${p.phone || 'us'}.\n\nThanks,\n${p.businessName || 'AuraTradie'}`,
+          text: `Hi ${ev.clientName || 'there'},\n\nThis is a quick confirmation from ${p.businessName || 'our team'} for your upcoming job:\n\nJob: ${ev.title}\nDate: ${dStr}\nArrival Time: ${fmt12h(ev.startTime)}\nAddress: ${[ev.address, ev.suburb].filter(Boolean).join(', ') || 'As discussed'}\n${ev.estValue ? `Estimated Cost: ${ev.estValue}\n` : ''}\nIf you need to reschedule or add any access notes, simply reply to this email or call ${p.phone || 'us'}.\n\nThanks,\n${p.businessName || 'SnapTrades'}`,
         }),
       });
       const data = await res.json();

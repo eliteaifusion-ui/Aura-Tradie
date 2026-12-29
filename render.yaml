@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: snaptrades
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: "echo 'Zero-dependency SnapTrades server ready'"
+    startCommand: "node server.mjs"
+    healthCheckPath: /api/health
+    disk:
+      name: snaptrades-data
+      mountPath: /opt/render/project/src/data
+      sizeGB: 10
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PUBLIC_BASE_URL
+        value: https://snaptrades.io
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: XERO_CLIENT_ID
+        sync: false
+      - key: XERO_CLIENT_SECRET
+        sync: false

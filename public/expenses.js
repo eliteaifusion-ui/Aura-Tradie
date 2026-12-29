@@ -654,7 +654,7 @@ export function initExpensesTracker({ getCountry, compressImageFile, showToast, 
     if (!src) return;
     const a = document.createElement('a');
     a.href = src;
-    a.download = 'AuraTradie-Receipt.jpg';
+    a.download = 'SnapTrades-Receipt.jpg';
     a.click();
   });
 

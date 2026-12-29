@@ -1,4 +1,4 @@
-// AuraTradie SaaS Engine: Command Home, Multi-Tradie Auth, 60-Sec Onboarding,
+// SnapTrades SaaS Engine: Command Home, Multi-Tradie Auth, 60-Sec Onboarding,
 // Web-Only Stripe Billing (with Native Companion Guard), Mobile Drawer & PWA Install.
 import { getCountryRule, normalizeCountry, detectBrowserCountry } from './regions.js';
 
@@ -19,14 +19,17 @@ export function initSaasPlatform(ctx) {
 
   const detectedNative = Boolean(
     window.Capacitor?.isNativePlatform?.() ||
-      /[?&]native=1/.test(location.search) ||
-      /AuraTradieNative/i.test(navigator.userAgent || '')
+    /[?&]native=1/.test(location.search) ||
+    /SnapTradesNative|AuraTradieNative/i.test(navigator.userAgent || '')
+    / SnapTradesNative / i.test(navigator.userAgent || '')
   );
   if (detectedNative) {
     try { sessionStorage.setItem('auratradie_native', '1'); } catch { /* ignore */ }
+    try { sessionStorage.setItem('snaptrades_native', '1'); } catch { /* ignore */ }
   }
   const isNativeApp = detectedNative || (() => {
     try { return sessionStorage.getItem('auratradie_native') === '1'; } catch { return false; }
+    try { return sessionStorage.getItem('snaptrades_native') === '1'; } catch { return false; }
   })();
 
   if (isNativeApp) {
@@ -46,23 +49,23 @@ export function initSaasPlatform(ctx) {
     return {
       voice: isUS
         ? {
-            input: '<strong>"Invoice Sarah at 412 Oak Ridge Rd Austin for 2 hours labor plus a $110 kitchen faucet, then push it to QuickBooks."</strong>',
-            steps: [
-              ['Drafted Invoice PDF ($360.00 USD · Card, Apple Pay &amp; Zelle)', 'Ready'],
-              ['Pushed Unsent Invoice Straight to QuickBooks Online', 'For review'],
-              ['Review-First Gmail Preview With PDF Attached', 'You approve'],
-              ['Saved Inside Client Folder in Your Vault', 'Filed'],
-            ],
-          }
+          input: '<strong>"Invoice Sarah at 412 Oak Ridge Rd Austin for 2 hours labor plus a $110 kitchen faucet, then push it to QuickBooks."</strong>',
+          steps: [
+            ['Drafted Invoice PDF ($360.00 USD · Card, Apple Pay &amp; Zelle)', 'Ready'],
+            ['Pushed Unsent Invoice Straight to QuickBooks Online', 'For review'],
+            ['Review-First Gmail Preview With PDF Attached', 'You approve'],
+            ['Saved Inside Client Folder in Your Vault', 'Filed'],
+          ],
+        }
         : {
-            input: '<strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour plus a $110 kitchen mixer tap, then draft it in Xero."</strong>',
-            steps: [
-              ['Drafted Tax Invoice PDF ($396.00 inc GST · Card, Apple Pay &amp; PayID)', 'Ready'],
-              ['Pushed Draft Invoice Straight to Xero', 'Draft'],
-              ['Review-First Gmail Preview With PDF Attached', 'You approve'],
-              ['Saved Inside Client Folder in Your Vault', 'Filed'],
-            ],
-          },
+          input: '<strong>"Invoice Sarah at 14 King St Norwood for 2 hours labour plus a $110 kitchen mixer tap, then draft it in Xero."</strong>',
+          steps: [
+            ['Drafted Tax Invoice PDF ($396.00 inc GST · Card, Apple Pay &amp; PayID)', 'Ready'],
+            ['Pushed Draft Invoice Straight to Xero', 'Draft'],
+            ['Review-First Gmail Preview With PDF Attached', 'You approve'],
+            ['Saved Inside Client Folder in Your Vault', 'Filed'],
+          ],
+        },
       smsquote: {
         input: '<strong>Box 1: "Replace gas line" &nbsp;·&nbsp; Box 2: "Installing 2 toilets" &nbsp;·&nbsp; Target: $1,450 ex ' + (isUS ? 'tax' : 'GST') + '</strong>',
         steps: [
@@ -85,8 +88,8 @@ export function initSaasPlatform(ctx) {
       },
       link: {
         input: isUS
-          ? '<strong>1-Tap Missed-Call Text-Back from your real cell:</strong> <code>auratradie.com/yourbiz/request/callback-x9k2a1</code>'
-          : '<strong>1-Tap Missed-Call Text-Back from your real mobile:</strong> <code>auratradie.com/yourbiz/request/callback-x9k2a1</code>',
+          ? '<strong>1-Tap Missed-Call Text-Back from your real cell:</strong> <code>snaptrades.io/yourbiz/request/callback-x9k2a1</code>'
+          : '<strong>1-Tap Missed-Call Text-Back from your real mobile:</strong> <code>snaptrades.io/yourbiz/request/callback-x9k2a1</code>',
         steps: [
           [isUS ? 'Customer Uploaded 4 Photos + ZIP / Address Details' : 'Customer Uploaded 4 Photos + Suburb Details', 'No 45-min drive'],
           ['Private AI Review &amp; Ballpark Range for Your Eyes First', 'You approve'],
@@ -120,6 +123,7 @@ export function initSaasPlatform(ctx) {
   let lpCountry = (() => {
     try {
       const saved = localStorage.getItem('auratradie_lp_country');
+      const saved = localStorage.getItem('snaptrades_lp_country');
       if (saved) return normalizeCountry(saved);
     } catch { /* ignore */ }
     return detectBrowserCountry();
@@ -129,6 +133,7 @@ export function initSaasPlatform(ctx) {
     lpCountry = normalizeCountry(code);
     const rule = getCountryRule(lpCountry);
     try { localStorage.setItem('auratradie_lp_country', lpCountry); } catch { /* ignore */ }
+    try { localStorage.setItem('snaptrades_lp_country', lpCountry); } catch { /* ignore */ }
     document.querySelectorAll('#lp-country-switcher button[data-lpc]').forEach((b) => {
       b.classList.toggle('active', b.dataset.lpc === lpCountry);
     });
@@ -138,8 +143,8 @@ export function initSaasPlatform(ctx) {
     if (h1) h1.innerHTML = `Speak a Job From Your ${rule.vehicleWord.charAt(0).toUpperCase() + rule.vehicleWord.slice(1)}. Send the <span>Invoice in 15 Seconds</span>.`;
     const isUS = rule.code === 'US';
     document.title = isUS
-      ? 'AuraTradie — AI Trade Office for US Contractors'
-      : 'AuraTradie — AI Trade Office for Australian Tradies';
+      ? 'SnapTrades — AI Trade Office for US Contractors'
+      : 'SnapTrades — AI Trade Office for Australian Tradies';
     const sub = $('lp-hero-sub');
     if (sub) {
       sub.textContent = isUS
@@ -198,8 +203,8 @@ export function initSaasPlatform(ctx) {
     setTxt(
       'lp-ph-foot',
       isUS
-        ? 'Powered by AuraTradie · Your details go straight to your contractor'
-        : 'Powered by AuraTradie · Your details go straight to your tradie',
+        ? 'Powered by SnapTrades · Your details go straight to your contractor'
+        : 'Powered by SnapTrades · Your details go straight to your tradie',
     );
     setTxt(
       'lp-feat-sub',
@@ -210,8 +215,8 @@ export function initSaasPlatform(ctx) {
     setTxt('lp-feat1-title', isUS ? 'Voice-to-Invoice + QuickBooks Online' : 'Voice-to-Invoice + Xero Drafts');
     if ($('lp-feat1-desc')) {
       $('lp-feat1-desc').innerHTML = isUS
-        ? 'Speak the job once from your truck. AuraTradie drafts the itemized PDF invoice with USD Sales Tax, Zelle/Venmo &amp; Check/Card, pushes an <strong>unsent</strong> invoice straight to QuickBooks Online, and opens a review-first Gmail preview before anything sends.'
-        : 'Speak the job once from your ute. AuraTradie drafts the itemized A4 PDF invoice with 10% AU GST, BSB &amp; PayID, pushes a <strong>Draft</strong> straight to Xero, and opens a review-first Gmail preview before anything sends.';
+        ? 'Speak the job once from your truck. SnapTrades drafts the itemized PDF invoice with USD Sales Tax, Zelle/Venmo &amp; Check/Card, pushes an <strong>unsent</strong> invoice straight to QuickBooks Online, and opens a review-first Gmail preview before anything sends.'
+        : 'Speak the job once from your ute. SnapTrades drafts the itemized A4 PDF invoice with 10% AU GST, BSB &amp; PayID, pushes a <strong>Draft</strong> straight to Xero, and opens a review-first Gmail preview before anything sends.';
     }
     setTxt(
       'lp-feat2-desc',
@@ -235,8 +240,8 @@ export function initSaasPlatform(ctx) {
     setTxt(
       'lp-cmp-h2',
       isUS
-        ? 'Paper, QuickBooks-Only & Legacy Apps vs. AuraTradie'
-        : 'Paper, Xero-Only & Legacy Apps vs. AuraTradie',
+        ? 'Paper, QuickBooks-Only & Legacy Apps vs. SnapTrades'
+        : 'Paper, Xero-Only & Legacy Apps vs. SnapTrades',
     );
     setTxt('lp-cmp-col2', isUS ? 'Paper / QuickBooks-Only' : 'Paper / Xero-Only');
     setTxt('lp-cmp-col3', isUS ? 'Legacy Field Service Apps' : 'Legacy Tradie Apps');
@@ -275,8 +280,8 @@ export function initSaasPlatform(ctx) {
     setTxt(
       'lp-faq-acct-q',
       isUS
-        ? 'Will AuraTradie accidentally email clients or change my QuickBooks books?'
-        : 'Will AuraTradie accidentally email clients or change my Xero books?',
+        ? 'Will SnapTrades accidentally email clients or change my QuickBooks books?'
+        : 'Will SnapTrades accidentally email clients or change my Xero books?',
     );
     if ($('lp-faq-acct-a')) {
       $('lp-faq-acct-a').innerHTML = isUS
@@ -296,7 +301,7 @@ export function initSaasPlatform(ctx) {
         ? 'Speak One Real Job Before You Leave the Driveway.'
         : 'Speak One Real Job Before You Finish Your Smoko.',
     );
-    setTxt('pw-brand-sub', isUS ? 'auratradie.com · US Contractor AI Office' : 'auratradie.com · Australian Trade AI Office');
+    setTxt('pw-brand-sub', isUS ? 'snaptrades.io · US Contractor AI Office' : 'snaptrades.io · Australian Trade AI Office');
     if ($('pw-email')) $('pw-email').placeholder = isUS ? 'you@yourtrade.com' : 'you@yourtrade.com.au';
     if ($('lp-footer-bizmeta')) $('lp-footer-bizmeta').style.display = isUS ? 'none' : 'inline';
     setTxt(
@@ -360,7 +365,7 @@ export function initSaasPlatform(ctx) {
     if ($('lp-roi-rate-val')) $('lp-roi-rate-val').textContent = `${rule.symbol}${rate}/hr`;
     if ($('lp-roi-monthly')) $('lp-roi-monthly').textContent = `${rule.symbol}${monthlyVal.toLocaleString(rule.locale)}/mo`;
     if ($('lp-roi-sub')) {
-      $('lp-roi-sub').innerHTML = `That's <strong>${monthlyHrs} hours/month</strong> off the tools — vs <strong>${escapeHtml(rule.priceDisplay)}</strong> all-in for AuraTradie.`;
+      $('lp-roi-sub').innerHTML = `That's <strong>${monthlyHrs} hours/month</strong> off the tools — vs <strong>${escapeHtml(rule.priceDisplay)}</strong> all-in for SnapTrades.`;
     }
   }
   $('lp-roi-hrs')?.addEventListener('input', updateRoiCalc);
@@ -400,7 +405,7 @@ export function initSaasPlatform(ctx) {
           supEl.style.display = 'inline';
         }
         if (crewMailEl) {
-          crewMailEl.href = `mailto:${cfg.supportEmail}?subject=${encodeURIComponent('AuraTradie Crew Pricing (3+ Vans)')}`;
+          crewMailEl.href = `mailto:${cfg.supportEmail}?subject=${encodeURIComponent('SnapTrades Crew Pricing (3+ Vans)')}`;
         }
       } else if (crewMailEl) {
         crewMailEl.addEventListener('click', (e) => {
@@ -416,7 +421,7 @@ export function initSaasPlatform(ctx) {
         phEl.style.display = 'inline';
       }
     })
-    .catch(() => {});
+    .catch(() => { });
 
   // Load real owner-approved tradie feedback onto landing page (shows Founding Tradies invite when 0)
   fetch('/api/feedback/public')
@@ -437,7 +442,7 @@ export function initSaasPlatform(ctx) {
         })
         .join('');
     })
-    .catch(() => {});
+    .catch(() => { });
 
   // Submit real Early Access Feedback from inside the app (#tab-home)
   $('btn-fb-submit')?.addEventListener('click', async (e) => {
@@ -469,7 +474,7 @@ export function initSaasPlatform(ctx) {
       if (!r.ok || !d.ok) throw new Error(d.error || 'Could not send feedback.');
       if ($('fb-quote')) $('fb-quote').value = '';
       if (msg) {
-        msg.textContent = 'Thanks! Your feedback was saved — really appreciate you helping shape AuraTradie.';
+        msg.textContent = 'Thanks! Your feedback was saved — really appreciate you helping shape SnapTrades.';
         msg.style.display = 'block';
       }
       showToast('Feedback sent — thank you!');
@@ -500,7 +505,7 @@ export function initSaasPlatform(ctx) {
   // 1. PWA SERVICE WORKER + INSTALL PROMPT
   // =========================================================================
   if ('serviceWorker' in navigator && !isNativeApp) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').catch(() => { });
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -519,6 +524,7 @@ export function initSaasPlatform(ctx) {
     const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
     let dismissed = false;
     try { dismissed = localStorage.getItem('auratradie_a2hs_dismissed') === '1'; } catch { /* ignore */ }
+    try { dismissed = localStorage.getItem('snaptrades_a2hs_dismissed') === '1'; } catch { /* ignore */ }
     if (isStandalone || dismissed) {
       banner.style.display = 'none';
       return;
@@ -529,7 +535,7 @@ export function initSaasPlatform(ctx) {
       stepsEl.innerHTML = isIos
         ? '1. Tap the <strong>Share</strong> icon in Safari → 2. Tap <strong>Add to Home Screen</strong> so it sits next to Messages &amp; Maps.'
         : deferredInstallPrompt
-          ? 'Tap <strong>Add to Home Screen</strong> to pin AuraTradie next to Messages &amp; Maps like a native app.'
+          ? 'Tap <strong>Add to Home Screen</strong> to pin SnapTrades next to Messages &amp; Maps like a native app.'
           : '1. Tap the browser menu (⋮) → 2. Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.';
     }
     banner.style.display = 'flex';
@@ -538,6 +544,7 @@ export function initSaasPlatform(ctx) {
 
   $('a2hs-dismiss-btn')?.addEventListener('click', () => {
     try { localStorage.setItem('auratradie_a2hs_dismissed', '1'); } catch { /* ignore */ }
+    try { localStorage.setItem('snaptrades_a2hs_dismissed', '1'); } catch { /* ignore */ }
     if ($('a2hs-banner')) $('a2hs-banner').style.display = 'none';
   });
   $('a2hs-install-btn')?.addEventListener('click', () => $('btn-install-pwa')?.click());
@@ -552,7 +559,7 @@ export function initSaasPlatform(ctx) {
       const choice = await deferredInstallPrompt.userChoice;
       deferredInstallPrompt = null;
       if (choice?.outcome === 'accepted') {
-        showToast('📲 AuraTradie installed on your device!');
+        showToast('📲 SnapTrades installed on your device!');
         const btn = $('btn-install-pwa');
         if (btn) btn.style.display = 'none';
       }
@@ -602,7 +609,7 @@ export function initSaasPlatform(ctx) {
         acctBtn.title = `Signed in as ${currentUser.email}`;
       } else {
         acctBtn.textContent = '👤 Sign Up / Login';
-        acctBtn.title = 'Create your AuraTradie account or sign in';
+        acctBtn.title = 'Create your SnapTrades account or sign in';
       }
     }
     if (signoutIconBtn) {
@@ -662,7 +669,7 @@ export function initSaasPlatform(ctx) {
       subBtn.textContent =
         mode === 'signup'
           ? 'Continue to Step 2 — Start 7-Day Trial ($0 Today)'
-          : 'Sign In to AuraTradie';
+          : 'Sign In to SnapTrades';
     }
     const err = $('pw-auth-error');
     if (err) err.style.display = 'none';
@@ -753,7 +760,7 @@ export function initSaasPlatform(ctx) {
 
   async function startStripeCheckout(planId, btnEl) {
     if (isNativeApp) {
-      showToast('Payments are web-only — open AuraTradie in your web browser.');
+      showToast('Payments are web-only — open SnapTrades in your web browser.');
       return;
     }
     if (!currentUser) {
@@ -816,8 +823,8 @@ export function initSaasPlatform(ctx) {
       if (isNativeApp) {
         setPaywallAuthMode('login');
         if ($('pw-step1-kicker')) $('pw-step1-kicker').textContent = 'MOBILE COMPANION APP';
-        if ($('pw-step1-title')) $('pw-step1-title').textContent = 'Sign In to AuraTradie';
-        if ($('pw-step1-sub')) $('pw-step1-sub').textContent = 'Use your existing AuraTradie web account to access your jobs, calendar, invoices, and vault.';
+        if ($('pw-step1-title')) $('pw-step1-title').textContent = 'Sign In to SnapTrades';
+        if ($('pw-step1-sub')) $('pw-step1-sub').textContent = 'Use your existing SnapTrades web account to access your jobs, calendar, invoices, and vault.';
       }
       return;
     }
@@ -839,8 +846,8 @@ export function initSaasPlatform(ctx) {
       }
       if ($('pw-native-msg')) {
         $('pw-native-msg').textContent = isPaymentFailed
-          ? 'Your recent subscription payment did not go through. Payments cannot be processed inside the mobile app — please sign in on the AuraTradie web app in your browser to update your card, then tap Refresh below.'
-          : 'Subscriptions and renewals are managed on the AuraTradie web app only and cannot be purchased inside the mobile app. Sign in on the AuraTradie web app in your browser to continue your plan, then tap Refresh below.';
+          ? 'Your recent subscription payment did not go through. Payments cannot be processed inside the mobile app — please sign in on the SnapTrades web app in your browser to update your card, then tap Refresh below.'
+          : 'Subscriptions and renewals are managed on the SnapTrades web app only and cannot be purchased inside the mobile app. Sign in on the SnapTrades web app in your browser to continue your plan, then tap Refresh below.';
       }
       return;
     }
@@ -860,7 +867,7 @@ export function initSaasPlatform(ctx) {
     }
     if ($('pw-step2-title')) {
       $('pw-step2-title').textContent = isPaymentFailed
-        ? 'Update Your Card to Continue Using AuraTradie'
+        ? 'Update Your Card to Continue Using SnapTrades'
         : isReturning
           ? 'Reactivate Your Solo Tradie Plan'
           : 'Add Your Card to Unlock Your 7-Day Free Trial';
@@ -922,7 +929,7 @@ export function initSaasPlatform(ctx) {
 
   async function refreshHomeDashboard() {
     const profile = getProfile();
-    const biz = profile.businessName || currentUser?.businessName || 'AuraTradie Office';
+    const biz = profile.businessName || currentUser?.businessName || 'SnapTrades Office';
     const greetEl = $('home-greeting');
     if (greetEl) {
       greetEl.textContent = `${getGreeting()}, ${biz}`;
@@ -984,7 +991,7 @@ export function initSaasPlatform(ctx) {
                 <small>${hasPay ? 'Ready for instant PDFs' : 'Get paid faster →'}</small>
               </div>
               <div class="setup-check ${currentUser ? 'done' : ''}" data-setup-act="auth">
-                <span>${currentUser ? '✅' : '3️⃣'} Create Your Free AuraTradie Cloud Account</span>
+                <span>${currentUser ? '✅' : '3️⃣'} Create Your Free SnapTrades Cloud Account</span>
                 <small>${currentUser ? escapeHtml(currentUser.email) : '7-day trial ($0 today) →'}</small>
               </div>
               <div class="setup-check ${hasIntegrations ? 'done' : ''}" data-setup-act="settings">
@@ -1111,7 +1118,7 @@ export function initSaasPlatform(ctx) {
     const extra = $('auth-signup-fields');
     if (extra) extra.style.display = mode === 'signup' ? 'grid' : 'none';
     const submit = $('auth-submit-btn');
-    if (submit) submit.textContent = mode === 'signup' ? 'Continue to 7-Day Free Trial' : 'Sign In to AuraTradie';
+    if (submit) submit.textContent = mode === 'signup' ? 'Continue to 7-Day Free Trial' : 'Sign In to SnapTrades';
     const err = $('auth-error');
     if (err) err.style.display = 'none';
   }
@@ -1349,7 +1356,7 @@ export function initSaasPlatform(ctx) {
 
   async function handleCancelSubscription(triggerBtn) {
     const ok = confirm(
-      'Cancel your AuraTradie subscription?\n\n• You will NOT be charged again.\n• You keep access until the end of your current trial or paid period.\n• You can re-subscribe anytime.'
+      'Cancel your SnapTrades subscription?\n\n• You will NOT be charged again.\n• You keep access until the end of your current trial or paid period.\n• You can re-subscribe anytime.'
     );
     if (!ok) return;
     const orig = triggerBtn?.textContent || '❌ Cancel Plan';
@@ -1473,12 +1480,13 @@ export function initSaasPlatform(ctx) {
           refreshVault?.();
           refreshCalendar?.();
           refreshHomeDashboard();
-          showToast('7-Day Free Trial unlocked! Welcome to AuraTradie.');
+          showToast('7-Day Free Trial unlocked! Welcome to SnapTrades.');
           if (currentUser && !currentUser.onboardingDone) openOnboardingModal();
         }
       })
-      .catch(() => {});  } else if (billingState === 'success') {
-    showToast('Subscription activated! Welcome to AuraTradie.');
+      .catch(() => { });
+  } else if (billingState === 'success') {
+    showToast('Subscription activated! Welcome to SnapTrades.');
     history.replaceState({}, '', '/');
   } else if (billingState === 'cancelled') {
     showToast('Checkout cancelled — add your card whenever you are ready to start your 7-day free trial.');
@@ -1537,7 +1545,7 @@ export function initSaasPlatform(ctx) {
       }
       webcamStream = stream;
       video.srcObject = stream;
-      await video.play().catch(() => {});
+      await video.play().catch(() => { });
       if (snapBtn) snapBtn.disabled = false;
     } catch (err) {
       video.style.display = 'none';

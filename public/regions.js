@@ -1,4 +1,4 @@
-// Shared Country / Region Rules for AuraTradie (AU preserved + US, CA, UK)
+// Shared Country / Region Rules for SnapTrades (AU preserved + US, CA, UK)
 
 export const COUNTRY_LIST = ['AU', 'US'];
 
