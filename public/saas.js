@@ -20,15 +20,12 @@ export function initSaasPlatform(ctx) {
   const detectedNative = Boolean(
     window.Capacitor?.isNativePlatform?.() ||
     /[?&]native=1/.test(location.search) ||
-    /SnapTradesNative|AuraTradieNative/i.test(navigator.userAgent || '')
-    / SnapTradesNative / i.test(navigator.userAgent || '')
+    /SnapTradesNative/i.test(navigator.userAgent || '')
   );
   if (detectedNative) {
-    try { sessionStorage.setItem('auratradie_native', '1'); } catch { /* ignore */ }
     try { sessionStorage.setItem('snaptrades_native', '1'); } catch { /* ignore */ }
   }
   const isNativeApp = detectedNative || (() => {
-    try { return sessionStorage.getItem('auratradie_native') === '1'; } catch { return false; }
     try { return sessionStorage.getItem('snaptrades_native') === '1'; } catch { return false; }
   })();
 
@@ -122,7 +119,6 @@ export function initSaasPlatform(ctx) {
 
   let lpCountry = (() => {
     try {
-      const saved = localStorage.getItem('auratradie_lp_country');
       const saved = localStorage.getItem('snaptrades_lp_country');
       if (saved) return normalizeCountry(saved);
     } catch { /* ignore */ }
@@ -132,7 +128,6 @@ export function initSaasPlatform(ctx) {
   function applyLandingCountry(code) {
     lpCountry = normalizeCountry(code);
     const rule = getCountryRule(lpCountry);
-    try { localStorage.setItem('auratradie_lp_country', lpCountry); } catch { /* ignore */ }
     try { localStorage.setItem('snaptrades_lp_country', lpCountry); } catch { /* ignore */ }
     document.querySelectorAll('#lp-country-switcher button[data-lpc]').forEach((b) => {
       b.classList.toggle('active', b.dataset.lpc === lpCountry);
@@ -523,7 +518,6 @@ export function initSaasPlatform(ctx) {
     if (!banner || isNativeApp) return;
     const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
     let dismissed = false;
-    try { dismissed = localStorage.getItem('auratradie_a2hs_dismissed') === '1'; } catch { /* ignore */ }
     try { dismissed = localStorage.getItem('snaptrades_a2hs_dismissed') === '1'; } catch { /* ignore */ }
     if (isStandalone || dismissed) {
       banner.style.display = 'none';
@@ -543,7 +537,6 @@ export function initSaasPlatform(ctx) {
   renderA2hsBanner();
 
   $('a2hs-dismiss-btn')?.addEventListener('click', () => {
-    try { localStorage.setItem('auratradie_a2hs_dismissed', '1'); } catch { /* ignore */ }
     try { localStorage.setItem('snaptrades_a2hs_dismissed', '1'); } catch { /* ignore */ }
     if ($('a2hs-banner')) $('a2hs-banner').style.display = 'none';
   });
