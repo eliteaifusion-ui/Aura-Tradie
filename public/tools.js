@@ -1,6 +1,7 @@
 import { buildSupplierUrl, getSuppliersForTrade, renderSupplierBuyChipsHtml } from './suppliers.js';
 import { attachLiveVoiceButton } from './voice.js';
 import { getCountryRule, formatCountryMoney, normalizeCountry } from './regions.js';
+import { attachAddressAutocomplete } from './address-autocomplete.js';
 
 // Modular Desktop Controller for Trade Power Tools:
 // 1. Single "Can't Resist" Quotes (Job List + Live Editor)
@@ -2335,6 +2336,9 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     $('inv-ed-client').addEventListener('input', (e) => { activeInvoice.clientName = e.target.value; });
     $('inv-ed-email').addEventListener('input', (e) => { activeInvoice.clientEmail = e.target.value; });
     $('inv-ed-address').addEventListener('input', (e) => { activeInvoice.propertyAddress = e.target.value; });
+    attachAddressAutocomplete($('inv-ed-address'), {
+      getCountry: () => normalizeCountry(getProfile().country || 'AU'),
+    });
     $('inv-ed-issue').addEventListener('change', (e) => { activeInvoice.issueDate = e.target.value; });
     $('inv-ed-due').addEventListener('change', (e) => { activeInvoice.dueDate = e.target.value; });
     $('inv-ed-paymethod').addEventListener('change', (e) => {

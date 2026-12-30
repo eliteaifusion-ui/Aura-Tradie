@@ -7,6 +7,7 @@ import { initSmartCalendar } from './calendar.js';
 import { initSaasPlatform } from './saas.js';
 import { initExpensesTracker } from './expenses.js';
 import { getCountryRule, normalizeCountry, detectBrowserCountry } from './regions.js';
+import { attachAddressAutocomplete } from './address-autocomplete.js';
 
 const STORAGE_KEYS = {
   PROFILE: 'sitesnap_profile_v2',
@@ -3026,6 +3027,14 @@ async function init() {
 
   hydrateSettingsForm();
   applyCountryUi(state.profile.country);
+  // Live multi-address autocomplete strictly on tradie Address inputs
+  const getAddrCountry = () => normalizeCountry(state.profile?.country || 'AU');
+  attachAddressAutocomplete($('inv-address'), { getCountry: getAddrCountry });
+  attachAddressAutocomplete($('var-address'), { getCountry: getAddrCountry });
+  attachAddressAutocomplete($('cal-f-address'), {
+    getCountry: getAddrCountry,
+    splitSuburbEl: $('cal-f-suburb'),
+  });
   await refreshConnectionStatus();
   const urlParams = new URLSearchParams(location.search);
   const justConnected = urlParams.get('connected');

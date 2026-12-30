@@ -119,8 +119,8 @@ function syncFileToCloudAsync(filePath, jsonText) {
   const key = toCloudKey(filePath);
   if (!key) return;
   const rel = path.relative(DATA_DIR, filePath).replace(/\\/g, '/');
-  upstashCmd(['SET', key, jsonText]).catch(() => {});
-  upstashCmd(['SADD', 'snaptrades:manifest', rel]).catch(() => {});
+  upstashCmd(['SET', key, jsonText]).catch(() => { });
+  upstashCmd(['SADD', 'snaptrades:manifest', rel]).catch(() => { });
 }
 
 async function hydrateDataFromCloud() {
@@ -520,11 +520,10 @@ function renderLegalPageHtml(kind = 'privacy', countryCode = 'AU') {
       <h2>1. Information We Collect</h2>
       <p>We collect account details (country, business name, email, trade, ${escapeHtml(rule.bizIdLabel)} / payment details you enter), job photos, voice transcripts you initiate, quotes, invoices, and receipts you save inside SnapTrades.</p>
       <h2>2. ${rule.code === 'US' ? 'Gmail &amp; QuickBooks Online OAuth Access' : 'Gmail &amp; Xero OAuth Access'}</h2>
-      <p>${
-        rule.code === 'US'
-          ? 'When you connect <strong>QuickBooks Online</strong>, SnapTrades only sends unsent invoices and reads company/customer/item details you authorise. When you connect <strong>Gmail</strong>, SnapTrades only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail or QuickBooks data with third-party advertisers.'
-          : 'When you connect <strong>Xero</strong>, SnapTrades only sends draft invoices and reads organisation/contact details you authorise. When you connect <strong>Gmail</strong>, SnapTrades only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail or Xero data with third-party advertisers.'
-      }</p>
+      <p>${rule.code === 'US'
+      ? 'When you connect <strong>QuickBooks Online</strong>, SnapTrades only sends unsent invoices and reads company/customer/item details you authorise. When you connect <strong>Gmail</strong>, SnapTrades only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail or QuickBooks data with third-party advertisers.'
+      : 'When you connect <strong>Xero</strong>, SnapTrades only sends draft invoices and reads organisation/contact details you authorise. When you connect <strong>Gmail</strong>, SnapTrades only sends review-first invoice emails when you tap Send. We do not read your personal inbox, sell your data, or share Gmail or Xero data with third-party advertisers.'
+    }</p>
       <h2>3. Payments (Stripe)</h2>
       <p>Subscription payments are processed directly by <strong>Stripe</strong> in ${escapeHtml(rule.currency)}. SnapTrades never stores your full card number or CVV on our servers.</p>
       <h2>4. Data Storage &amp; Deletion</h2>
@@ -538,11 +537,10 @@ function renderLegalPageHtml(kind = 'privacy', countryCode = 'AU') {
       <h2>2. Fair Use</h2>
       <p>AI invoice, quote, receipt scanning, and assistant features are included under generous monthly fair-use limits designed for solo ${escapeHtml(rule.name)} trade operators.</p>
       <h2>3. Draft Invoices &amp; Tax Summary Disclaimer (${escapeHtml(rule.code)})</h2>
-      <p>${
-        rule.code === 'US'
-          ? 'QuickBooks Online invoices are created unsent (<code>EmailStatus: NotSet</code>) for your review, and Gmail emails require your review before sending.'
-          : 'Xero pushes are always created as <strong>Draft Invoices</strong>, and Gmail emails require your review before sending.'
-      } ${rule.taxDisclaimer}</p>
+      <p>${rule.code === 'US'
+      ? 'QuickBooks Online invoices are created unsent (<code>EmailStatus: NotSet</code>) for your review, and Gmail emails require your review before sending.'
+      : 'Xero pushes are always created as <strong>Draft Invoices</strong>, and Gmail emails require your review before sending.'
+    } ${rule.taxDisclaimer}</p>
       <h2>4. Contact</h2>
       <p>${contactLine}</p>`;
   return `<!DOCTYPE html>
@@ -2254,8 +2252,8 @@ function enrichFinancialAudit(report, profile = {}) {
   const unbilledAlerts = (report.profitAudit?.unbilledAlerts || []).length
     ? report.profitAudit.unbilledAlerts
     : materials
-        .filter((m) => m.unbilledRisk)
-        .map((m) => `Unbilled part risk: ${m.item} (${m.cost}) — ${m.flagReason || 'Verify included on final invoice.'}`);
+      .filter((m) => m.unbilledRisk)
+      .map((m) => `Unbilled part risk: ${m.item} (${m.cost}) — ${m.flagReason || 'Verify included on final invoice.'}`);
 
   const csvRows = [
     ['ItemCode', 'Description', 'Quantity', 'UnitAmount', 'AccountCode'],
@@ -2618,11 +2616,10 @@ function renderPublicPortalHtml(shareId, entry) {
     <div style="display:flex; gap:10px; align-items:center">
       <button class="btn btn-print" onclick="window.print()">🖨️ Download / Print PDF</button>
       <span id="approve-wrap">
-        ${
-          approvedAt
-            ? `<span class="approved-pill">✅ Approved for Invoicing (${escapeHtml(approvedBy || 'Client')})</span>`
-            : `<button class="btn btn-approve" id="approve-btn">✅ Approve Report for Invoicing</button>`
-        }
+        ${approvedAt
+      ? `<span class="approved-pill">✅ Approved for Invoicing (${escapeHtml(approvedBy || 'Client')})</span>`
+      : `<button class="btn btn-approve" id="approve-btn">✅ Approve Report for Invoicing</button>`
+    }
       </span>
     </div>
   </div>
@@ -2645,9 +2642,8 @@ function renderPublicPortalHtml(shareId, entry) {
         <div><small>Date Completed</small><strong>${escapeHtml(report.dateCompleted)}</strong></div>
         <div><small>Technician</small><strong>${escapeHtml(profile?.techName || 'Technician')}</strong></div>
       </div>
-      ${
-        hasSlider
-          ? `<div class="sec"><h2>Interactive Before &amp; After Comparison (Drag Slider)</h2>
+      ${hasSlider
+      ? `<div class="sec"><h2>Interactive Before &amp; After Comparison (Drag Slider)</h2>
              <div class="slider-box">
                <img src="${beforePhoto.dataUrl || beforePhoto.url || ''}" alt="Before" />
                <img src="${afterPhoto.dataUrl || afterPhoto.url || ''}" alt="After" class="slider-after" id="sa" />
@@ -2656,23 +2652,21 @@ function renderPublicPortalHtml(shareId, entry) {
                <span class="slider-tag a">AFTER</span>
                <input type="range" min="0" max="100" value="50" class="slider-range" id="sr" />
              </div></div>`
-          : ''
-      }
+      : ''
+    }
       <div class="sec"><h2>Executive Summary</h2><p>${escapeHtml(report.executiveSummary)}</p></div>
       <div class="sec"><h2>Root Cause / Issue Found</h2><p>${escapeHtml(report.issueFound)}</p></div>
       <div class="sec"><h2>Work Completed</h2><ul>${(report.workCompleted || []).map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></div>
       ${materialsRows ? `<div class="sec"><h2>Materials &amp; Parts</h2><table><thead><tr><th>Description</th><th>Qty</th><th>Source</th><th>Line Total</th></tr></thead><tbody>${materialsRows}</tbody></table></div>` : ''}
       <div class="sec"><h2>Testing &amp; Handover</h2><ul>${(report.testingAndHandover || []).map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul></div>
-      ${
-        (report.careAndOperationGuide || []).length
-          ? `<div class="sec"><h2>Customer Care &amp; Operation Guide</h2><ul>${report.careAndOperationGuide.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul></div>`
-          : ''
-      }
-      ${
-        report.upsellOpportunity?.detected
-          ? `<div class="sec"><div class="upsell"><strong>💡 Optional Recommended Extra Work: ${escapeHtml(report.upsellOpportunity.title)}</strong><p style="margin:6px 0">${escapeHtml(report.upsellOpportunity.reason)}</p><p style="margin:0"><strong>Ballpark:</strong> ${escapeHtml(report.upsellOpportunity.ballparkPrice)} — <em>${escapeHtml(report.upsellOpportunity.quickApproveReply)}</em></p></div></div>`
-          : ''
-      }
+      ${(report.careAndOperationGuide || []).length
+      ? `<div class="sec"><h2>Customer Care &amp; Operation Guide</h2><ul>${report.careAndOperationGuide.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul></div>`
+      : ''
+    }
+      ${report.upsellOpportunity?.detected
+      ? `<div class="sec"><div class="upsell"><strong>💡 Optional Recommended Extra Work: ${escapeHtml(report.upsellOpportunity.title)}</strong><p style="margin:6px 0">${escapeHtml(report.upsellOpportunity.reason)}</p><p style="margin:0"><strong>Ballpark:</strong> ${escapeHtml(report.upsellOpportunity.ballparkPrice)} — <em>${escapeHtml(report.upsellOpportunity.quickApproveReply)}</em></p></div></div>`
+      : ''
+    }
       ${photosCards ? `<div class="sec"><h2>Labeled Site Photos</h2><div class="pgrid">${photosCards}</div></div>` : ''}
     </div>
   </div>
@@ -2762,16 +2756,15 @@ function renderVariationPortalHtml(varId, entry) {
         <div class="price">${escapeHtml(variation.extraPrice || '$0.00')}</div>
       </div>
       <div id="status-area">
-        ${
-          approvedAt
-            ? `<div class="pill ok">✅ Approved by ${escapeHtml(approvedBy || 'Client')} on ${escapeHtml(new Date(approvedAt).toLocaleString())}</div>`
-            : declinedAt
-              ? `<div class="pill no">❌ Declined — original scope only will be completed.</div>`
-              : `<div class="actions">
+        ${approvedAt
+      ? `<div class="pill ok">✅ Approved by ${escapeHtml(approvedBy || 'Client')} on ${escapeHtml(new Date(approvedAt).toLocaleString())}</div>`
+      : declinedAt
+        ? `<div class="pill no">❌ Declined — original scope only will be completed.</div>`
+        : `<div class="actions">
                    <button class="btn btn-yes" id="btn-approve">✅ Approve Extra Work (${escapeHtml(variation.extraPrice || '')})</button>
                    <button class="btn btn-no" id="btn-decline">Decline Extra</button>
                  </div>`
-        }
+    }
       </div>
     </div>
   </div>
@@ -2825,8 +2818,8 @@ function renderPublicIntakePortalHtml(slug, cfg, customerNameHint = '', linkObj 
           <button type="button" class="photo-btn" id="btn-toggle-add" style="margin:0; padding:7px 12px; font-size:12.5px">➕ Add More Photos / Details</button>
         </div>
         ${submissions
-          .map(
-            (sub, idx) => `
+      .map(
+        (sub, idx) => `
           <div class="saved-card">
             <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px">
               <strong style="font-size:15px">${escapeHtml(sub.name || customerNameHint || 'Customer')}</strong>
@@ -2838,24 +2831,22 @@ function renderPublicIntakePortalHtml(slug, cfg, customerNameHint = '', linkObj 
               ${sub.preferredSlot ? `<span>🗓️ ${escapeHtml(sub.preferredSlot)}</span>` : ''}
               ${sub.budget ? `<span>💰 ${escapeHtml(sub.budget)}</span>` : ''}
             </div>
-            ${
-              sub.description
-                ? `<div class="saved-desc"><div style="font-size:11px; text-transform:uppercase; color:#98a8bc; font-weight:800; margin-bottom:4px">What the Customer Needs</div>${escapeHtml(sub.description)}</div>`
-                : ''
-            }
-            ${
-              (sub.photos || []).length
-                ? `<div class="saved-gallery">${sub.photos
-                    .map(
-                      (p) =>
-                        `<div class="saved-photo"><a href="${escapeHtml(p.url)}" target="_blank" title="Open full photo"><img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.name || 'Customer photo')}" /></a><a class="dl-link" href="${escapeHtml(p.url)}" download="${escapeHtml(p.name || 'photo.jpg')}">⬇️ Download</a></div>`
-                    )
-                    .join('')}</div>`
-                : ''
-            }
+            ${sub.description
+            ? `<div class="saved-desc"><div style="font-size:11px; text-transform:uppercase; color:#98a8bc; font-weight:800; margin-bottom:4px">What the Customer Needs</div>${escapeHtml(sub.description)}</div>`
+            : ''
+          }
+            ${(sub.photos || []).length
+            ? `<div class="saved-gallery">${sub.photos
+              .map(
+                (p) =>
+                  `<div class="saved-photo"><a href="${escapeHtml(p.url)}" target="_blank" title="Open full photo"><img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.name || 'Customer photo')}" /></a><a class="dl-link" href="${escapeHtml(p.url)}" download="${escapeHtml(p.name || 'photo.jpg')}">⬇️ Download</a></div>`
+              )
+              .join('')}</div>`
+            : ''
+          }
           </div>`
-          )
-          .join('')}
+      )
+      .join('')}
       </div>`
     : '';
 
@@ -3361,7 +3352,7 @@ async function handleRequest(req, res) {
       }
       target.updatedAt = new Date().toISOString();
       saveUsers(users);
-      backupUserToStripe(target).catch(() => {});
+      backupUserToStripe(target).catch(() => { });
       return sendJson(res, 200, {
         ok: true,
         user: sanitizeUser(target),
@@ -3541,7 +3532,7 @@ async function handleRequest(req, res) {
           target.currentPeriodEnd = new Date(Number(subObj.current_period_end) * 1000).toISOString();
         }
         saveUsers(users);
-        backupUserToStripe(target).catch(() => {});
+        backupUserToStripe(target).catch(() => { });
         setSessionCookie(res, createSessionToken(target), req);
         return sendJson(res, 200, { ok: true, user: sanitizeUser(target), billing: computeBillingSummary(target, isLocalRequest(req)) });
       }
@@ -3621,7 +3612,7 @@ async function handleRequest(req, res) {
           if (accessUntil) target.currentPeriodEnd = accessUntil;
         }
         saveUsers(users);
-        backupUserToStripe(target).catch(() => {});
+        backupUserToStripe(target).catch(() => { });
         return sendJson(res, 200, {
           ok: true,
           canceledCount,
@@ -3761,7 +3752,7 @@ async function handleRequest(req, res) {
       }
       if (changed) {
         saveUsers(users);
-        if (updatedUser) backupUserToStripe(updatedUser).catch(() => {});
+        if (updatedUser) backupUserToStripe(updatedUser).catch(() => { });
       }
       return sendJson(res, 200, { ok: true, received: true });
     } catch (err) {
@@ -3867,107 +3858,107 @@ async function handleRequest(req, res) {
   }
 
   const COMPOSIO_API_V3 = 'https://backend.composio.dev/api/v3';
-const COMPOSIO_API_V31 = 'https://backend.composio.dev/api/v3.1';
-const DEFAULT_COMPOSIO_MCP_URL = process.env.COMPOSIO_MCP_URL || 'https://connect.composio.dev/mcp';
+  const COMPOSIO_API_V31 = 'https://backend.composio.dev/api/v3.1';
+  const DEFAULT_COMPOSIO_MCP_URL = process.env.COMPOSIO_MCP_URL || 'https://connect.composio.dev/mcp';
 
-async function composioMcpCall({ mcpUrl, consumerKey, method, params = {}, sessionId = null }) {
-  const headers = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json, text/event-stream',
-    'x-consumer-api-key': consumerKey,
-    ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
-  };
-  const res = await fetch(mcpUrl || DEFAULT_COMPOSIO_MCP_URL, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`Composio MCP (${res.status}): ${text.slice(0, 260)}`);
-  const sid = res.headers.get('mcp-session-id') || sessionId;
-  // Handle both plain JSON and SSE-framed "data: {...}" responses
-  let parsed = {};
-  const sseLines = text.split(/\r?\n/).filter((l) => l.startsWith('data:'));
-  if (sseLines.length) {
-    parsed = JSON.parse(sseLines[sseLines.length - 1].replace(/^data:\s*/, ''));
-  } else if (text.trim()) {
-    parsed = JSON.parse(text);
-  }
-  if (parsed.error) throw new Error(`Composio MCP error: ${parsed.error.message || JSON.stringify(parsed.error)}`);
-  return { result: parsed.result, sessionId: sid };
-}
-
-async function composioFetch(baseUrl, endpoint, apiKey, options = {}) {
-  const res = await fetch(`${baseUrl}${endpoint}`, {
-    ...options,
-    headers: {
+  async function composioMcpCall({ mcpUrl, consumerKey, method, params = {}, sessionId = null }) {
+    const headers = {
       'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      ...(options.headers || {}),
-    },
-  });
-  const text = await res.text();
-  let data = {};
-  try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
-  if (!res.ok) {
-    const msg = data?.error?.message || data?.message || data?.detail || text.slice(0, 260) || `HTTP ${res.status}`;
-    throw new Error(`Composio (${res.status}): ${msg}`);
-  }
-  return data;
-}
-
-async function composioEnsureAuthConfig(apiKey, toolkitSlug) {
-  const list = await composioFetch(
-    COMPOSIO_API_V3,
-    `/auth_configs?toolkit_slug=${encodeURIComponent(toolkitSlug)}`,
-    apiKey
-  );
-  const items = Array.isArray(list.items) ? list.items : Array.isArray(list) ? list : [];
-  const existing = items.find((c) => {
-    const slug = (c.toolkit?.slug || c.toolkit_slug || '').toLowerCase();
-    return slug === toolkitSlug.toLowerCase() && (c.status || 'ENABLED').toUpperCase() !== 'DISABLED';
-  });
-  if (existing?.id) return existing.id;
-
-  const created = await composioFetch(COMPOSIO_API_V3, '/auth_configs', apiKey, {
-    method: 'POST',
-    body: JSON.stringify({
-      toolkit: { slug: toolkitSlug },
-      auth_config: {
-        name: `SiteSnap ${toolkitSlug}`,
-        type: 'use_composio_managed_auth',
-      },
-    }),
-  });
-  const id = created?.auth_config?.id || created?.id;
-  if (!id) throw new Error(`Could not create Composio auth config for ${toolkitSlug}.`);
-  return id;
-}
-
-async function composioListConnections(apiKey, userId) {
-  const data = await composioFetch(
-    COMPOSIO_API_V3,
-    `/connected_accounts?user_ids=${encodeURIComponent(userId)}`,
-    apiKey
-  );
-  const items = Array.isArray(data.items) ? data.items : Array.isArray(data) ? data : [];
-  const byToolkit = {};
-  for (const acc of items) {
-    const slug = (acc.toolkit?.slug || acc.toolkit_slug || acc.appName || '').toLowerCase();
-    if (!slug) continue;
-    const status = String(acc.status || '').toUpperCase();
-    if (!byToolkit[slug] || status === 'ACTIVE') {
-      byToolkit[slug] = {
-        id: acc.id,
-        status: status || 'UNKNOWN',
-        connected: status === 'ACTIVE',
-      };
+      Accept: 'application/json, text/event-stream',
+      'x-consumer-api-key': consumerKey,
+      ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
+    };
+    const res = await fetch(mcpUrl || DEFAULT_COMPOSIO_MCP_URL, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`Composio MCP (${res.status}): ${text.slice(0, 260)}`);
+    const sid = res.headers.get('mcp-session-id') || sessionId;
+    // Handle both plain JSON and SSE-framed "data: {...}" responses
+    let parsed = {};
+    const sseLines = text.split(/\r?\n/).filter((l) => l.startsWith('data:'));
+    if (sseLines.length) {
+      parsed = JSON.parse(sseLines[sseLines.length - 1].replace(/^data:\s*/, ''));
+    } else if (text.trim()) {
+      parsed = JSON.parse(text);
     }
+    if (parsed.error) throw new Error(`Composio MCP error: ${parsed.error.message || JSON.stringify(parsed.error)}`);
+    return { result: parsed.result, sessionId: sid };
   }
-  return byToolkit;
-}
 
-// Live 2-Stage 4-Agent Vision Analyzer
+  async function composioFetch(baseUrl, endpoint, apiKey, options = {}) {
+    const res = await fetch(`${baseUrl}${endpoint}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        ...(options.headers || {}),
+      },
+    });
+    const text = await res.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+    if (!res.ok) {
+      const msg = data?.error?.message || data?.message || data?.detail || text.slice(0, 260) || `HTTP ${res.status}`;
+      throw new Error(`Composio (${res.status}): ${msg}`);
+    }
+    return data;
+  }
+
+  async function composioEnsureAuthConfig(apiKey, toolkitSlug) {
+    const list = await composioFetch(
+      COMPOSIO_API_V3,
+      `/auth_configs?toolkit_slug=${encodeURIComponent(toolkitSlug)}`,
+      apiKey
+    );
+    const items = Array.isArray(list.items) ? list.items : Array.isArray(list) ? list : [];
+    const existing = items.find((c) => {
+      const slug = (c.toolkit?.slug || c.toolkit_slug || '').toLowerCase();
+      return slug === toolkitSlug.toLowerCase() && (c.status || 'ENABLED').toUpperCase() !== 'DISABLED';
+    });
+    if (existing?.id) return existing.id;
+
+    const created = await composioFetch(COMPOSIO_API_V3, '/auth_configs', apiKey, {
+      method: 'POST',
+      body: JSON.stringify({
+        toolkit: { slug: toolkitSlug },
+        auth_config: {
+          name: `SiteSnap ${toolkitSlug}`,
+          type: 'use_composio_managed_auth',
+        },
+      }),
+    });
+    const id = created?.auth_config?.id || created?.id;
+    if (!id) throw new Error(`Could not create Composio auth config for ${toolkitSlug}.`);
+    return id;
+  }
+
+  async function composioListConnections(apiKey, userId) {
+    const data = await composioFetch(
+      COMPOSIO_API_V3,
+      `/connected_accounts?user_ids=${encodeURIComponent(userId)}`,
+      apiKey
+    );
+    const items = Array.isArray(data.items) ? data.items : Array.isArray(data) ? data : [];
+    const byToolkit = {};
+    for (const acc of items) {
+      const slug = (acc.toolkit?.slug || acc.toolkit_slug || acc.appName || '').toLowerCase();
+      if (!slug) continue;
+      const status = String(acc.status || '').toUpperCase();
+      if (!byToolkit[slug] || status === 'ACTIVE') {
+        byToolkit[slug] = {
+          id: acc.id,
+          status: status || 'UNKNOWN',
+          connected: status === 'ACTIVE',
+        };
+      }
+    }
+    return byToolkit;
+  }
+
+  // Live 2-Stage 4-Agent Vision Analyzer
   if (req.method === 'POST' && urlPath === '/api/analyze') {
     try {
       const body = await readJsonBody(req);
@@ -4166,11 +4157,11 @@ Return ONLY the complete updated JSON object matching the exact same schema.`;
 
       const cleanScopeItems = Array.isArray(scopeItems)
         ? scopeItems
-            .map((it) => ({
-              task: String(it?.task || '').trim(),
-              price: it?.price !== '' && it?.price !== null && it?.price !== undefined ? Number(String(it.price).replace(/[^0-9.]/g, '')) || 0 : 0,
-            }))
-            .filter((it) => it.task)
+          .map((it) => ({
+            task: String(it?.task || '').trim(),
+            price: it?.price !== '' && it?.price !== null && it?.price !== undefined ? Number(String(it.price).replace(/[^0-9.]/g, '')) || 0 : 0,
+          }))
+          .filter((it) => it.task)
         : [];
       const scopeSum = cleanScopeItems.reduce((s, it) => s + (it.price > 0 ? it.price : 0), 0);
 
@@ -4956,7 +4947,7 @@ Return ONLY valid JSON:
       if (target) {
         Object.assign(target, patch);
         saveUsers(users);
-        backupUserToStripe(target).catch(() => {});
+        backupUserToStripe(target).catch(() => { });
       }
       return;
     }
@@ -5290,19 +5281,17 @@ Return ONLY valid JSON:
       <div class="grand"><span>Total Due (${escapeHtml(rule.currency)})</span><span>${money(rec.total)}</span></div>
     </div>
     ${cancelled && !isPaid ? '<div class="warn-box">Payment was cancelled — you can try again anytime below.</div>' : ''}
-    ${
-      isPaid
+    ${isPaid
         ? `<div class="paid-box">✅ PAID — Thank you for your payment!${rec.paidAt ? `<div style="font-size:12px;font-weight:600;margin-top:4px">${escapeHtml(new Date(rec.paidAt).toLocaleString(rule.locale))}</div>` : ''}</div>`
         : `<button class="pay-btn" id="btn-pay-now" type="button">💳 Pay Now ${money(rec.total)} (Card / Apple Pay / Google Pay)</button>
            <div style="text-align:center;font-size:11.5px;color:#64748b;margin-top:8px">Secured by Stripe · Instant receipt</div>
            <div class="err" id="pay-err"></div>`
-    }
+      }
     <div class="foot">Powered by SnapTrades (snaptrades.io)</div>
   </div>
-  ${
-    isPaid
-      ? ''
-      : `<script>
+  ${isPaid
+        ? ''
+        : `<script>
     const btn = document.getElementById('btn-pay-now');
     const err = document.getElementById('pay-err');
     btn?.addEventListener('click', async () => {
@@ -5322,7 +5311,7 @@ Return ONLY valid JSON:
       }
     });
   </script>`
-  }
+      }
 </body>
 </html>`,
     );
@@ -6103,6 +6092,168 @@ Return ONLY valid JSON:
     }
   }
 
+  // Free live Address Autocomplete proxy (Photon primary + Nominatim fallback, zero paid API keys)
+  if (req.method === 'GET' && urlPath === '/api/address/suggest') {
+    try {
+      const parsedUrl = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+      const q = String(parsedUrl.searchParams.get('q') || '').trim().slice(0, 120);
+      const country = normalizeCountry(parsedUrl.searchParams.get('country') || getActiveCountry());
+      const geoRule = getCountryRule(country);
+      if (q.length < 3) {
+        return sendJson(res, 200, { ok: true, suggestions: [] });
+      }
+
+      if (!globalThis.__addrSuggestCache) globalThis.__addrSuggestCache = new Map();
+      const cache = globalThis.__addrSuggestCache;
+      const cacheKey = `${country}:${q.toLowerCase()}`;
+      const cached = cache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < 10 * 60 * 1000) {
+        return sendJson(res, 200, { ok: true, suggestions: cached.suggestions });
+      }
+
+      const AU_STATES = {
+        'new south wales': 'NSW',
+        'victoria': 'VIC',
+        'queensland': 'QLD',
+        'south australia': 'SA',
+        'western australia': 'WA',
+        'tasmania': 'TAS',
+        'northern territory': 'NT',
+        'australian capital territory': 'ACT',
+      };
+      const US_STATES = {
+        'alabama': 'AL', 'alaska': 'AK', 'arizona': 'AZ', 'arkansas': 'AR', 'california': 'CA',
+        'colorado': 'CO', 'connecticut': 'CT', 'delaware': 'DE', 'district of columbia': 'DC',
+        'florida': 'FL', 'georgia': 'GA', 'hawaii': 'HI', 'idaho': 'ID', 'illinois': 'IL',
+        'indiana': 'IN', 'iowa': 'IA', 'kansas': 'KS', 'kentucky': 'KY', 'louisiana': 'LA',
+        'maine': 'ME', 'maryland': 'MD', 'massachusetts': 'MA', 'michigan': 'MI', 'minnesota': 'MN',
+        'mississippi': 'MS', 'missouri': 'MO', 'montana': 'MT', 'nebraska': 'NE', 'nevada': 'NV',
+        'new hampshire': 'NH', 'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY',
+        'north carolina': 'NC', 'north dakota': 'ND', 'ohio': 'OH', 'oklahoma': 'OK', 'oregon': 'OR',
+        'pennsylvania': 'PA', 'rhode island': 'RI', 'south carolina': 'SC', 'south dakota': 'SD',
+        'tennessee': 'TN', 'texas': 'TX', 'utah': 'UT', 'vermont': 'VT', 'virginia': 'VA',
+        'washington': 'WA', 'west virginia': 'WV', 'wisconsin': 'WI', 'wyoming': 'WY',
+      };
+      const abbrState = (st) => {
+        const s = String(st || '').trim();
+        if (!s) return '';
+        if (s.length <= 3) return s.toUpperCase();
+        const low = s.toLowerCase();
+        return (country === 'US' ? US_STATES[low] : AU_STATES[low]) || s;
+      };
+      const formatAddress = ({ houseNumber, road, name, city, state, postcode, lat, lng }) => {
+        const streetRaw = [houseNumber, road || (name && name.toLowerCase() !== String(city || '').toLowerCase() ? name : '')]
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+        const cityPart = String(city || '').trim();
+        const stateAbbr = abbrState(state);
+        const pc = String(postcode || '').trim();
+        const suburb = country === 'US'
+          ? [cityPart, [stateAbbr, pc].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+          : [cityPart, stateAbbr, pc].filter(Boolean).join(' ');
+        const street = streetRaw && cityPart && streetRaw.toLowerCase() === cityPart.toLowerCase() ? '' : streetRaw;
+        const full = [street, suburb].filter(Boolean).join(', ');
+        if (!full) return null;
+        return {
+          full,
+          street: street || cityPart,
+          suburb,
+          lat: Number.isFinite(Number(lat)) ? Number(lat) : null,
+          lng: Number.isFinite(Number(lng)) ? Number(lng) : null,
+        };
+      };
+
+      const seen = new Set();
+      const suggestions = [];
+      const pushUnique = (item) => {
+        if (!item || !item.full) return;
+        const k = item.full.toLowerCase();
+        if (seen.has(k) || suggestions.length >= 6) return;
+        seen.add(k);
+        suggestions.push(item);
+      };
+
+      // 1. Primary: Photon fast fuzzy autocomplete
+      try {
+        const bbox = country === 'US' ? '-125.0,24.4,-66.9,49.4' : '112.9,-43.7,153.7,-10.0';
+        const pUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=en&bbox=${bbox}`;
+        const pr = await fetch(pUrl, {
+          headers: {
+            'User-Agent': 'SnapTrades/2.0 (https://snaptrades.io)',
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(3500),
+        });
+        if (pr.ok) {
+          const pj = await pr.json();
+          const wantCC = country === 'US' ? 'US' : 'AU';
+          for (const feat of Array.isArray(pj?.features) ? pj.features : []) {
+            const p = feat?.properties || {};
+            const cc = String(p.countrycode || '').toUpperCase();
+            if (cc && cc !== wantCC) continue;
+            const coords = Array.isArray(feat?.geometry?.coordinates) ? feat.geometry.coordinates : [];
+            const city = country === 'AU'
+              ? (p.district || p.suburb || p.locality || p.city || p.town || p.village || '')
+              : (p.city || p.town || p.village || p.locality || p.district || p.county || '');
+            pushUnique(formatAddress({
+              houseNumber: p.housenumber || '',
+              road: p.street || '',
+              name: p.name || '',
+              city,
+              state: p.state || '',
+              postcode: p.postcode || '',
+              lat: coords[1],
+              lng: coords[0],
+            }));
+          }
+        }
+      } catch { /* fallback below */ }
+
+      // 2. Fallback: Nominatim for exact street/house numbers
+      if (suggestions.length < 2) {
+        try {
+          const nUrl = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=${geoRule.geoCode}&limit=6&q=${encodeURIComponent(q)}`;
+          const nr = await fetch(nUrl, {
+            headers: {
+              'User-Agent': 'SnapTrades/2.0 (https://snaptrades.io)',
+              Accept: 'application/json',
+            },
+            signal: AbortSignal.timeout(3500),
+          });
+          if (nr.ok) {
+            const arr = await nr.json();
+            for (const hit of Array.isArray(arr) ? arr : []) {
+              const a = hit?.address || {};
+              const city = country === 'AU'
+                ? (a.suburb || a.locality || a.town || a.city || a.village || a.hamlet || '')
+                : (a.city || a.town || a.village || a.suburb || a.hamlet || a.county || '');
+              pushUnique(formatAddress({
+                houseNumber: a.house_number || '',
+                road: a.road || '',
+                name: hit.name || '',
+                city,
+                state: a.state || '',
+                postcode: a.postcode || '',
+                lat: hit.lat,
+                lng: hit.lon,
+              }));
+            }
+          }
+        } catch { /* fail gracefully with empty list */ }
+      }
+
+      if (cache.size >= 400) {
+        const oldestKey = cache.keys().next().value;
+        if (oldestKey) cache.delete(oldestKey);
+      }
+      cache.set(cacheKey, { ts: Date.now(), suggestions });
+      return sendJson(res, 200, { ok: true, suggestions });
+    } catch {
+      return sendJson(res, 200, { ok: true, suggestions: [] });
+    }
+  }
+
   // Australian GPS Geocoder with Permanent Disk Cache (zero paid map API bills!)
   if (req.method === 'POST' && urlPath === '/api/tools/calendar/geocode') {
     try {
@@ -6644,19 +6795,19 @@ Return ONLY valid JSON:
           const rawMethod = args.paymentMethod || profile.paymentMethod || (isUS ? 'payid' : 'both');
           const payObj = isUS
             ? {
-                method: rawMethod === 'cash' ? 'cash' : 'payid',
-                accountName: '',
-                bsb: '',
-                accountNumber: '',
-                payId: profile.payId || '',
-              }
+              method: rawMethod === 'cash' ? 'cash' : 'payid',
+              accountName: '',
+              bsb: '',
+              accountNumber: '',
+              payId: profile.payId || '',
+            }
             : {
-                method: rawMethod,
-                accountName: profile.bankAccountName || profile.businessName || '',
-                bsb: profile.bankBsb || '',
-                accountNumber: profile.bankAccountNumber || '',
-                payId: profile.payId || '',
-              };
+              method: rawMethod,
+              accountName: profile.bankAccountName || profile.businessName || '',
+              bsb: profile.bankBsb || '',
+              accountNumber: profile.bankAccountNumber || '',
+              payId: profile.payId || '',
+            };
           const invoice = {
             country: invCountry,
             invoiceNumber: invNo,
