@@ -6092,7 +6092,7 @@ Return ONLY valid JSON:
     }
   }
 
-  // Free live Address Autocomplete proxy (Photon primary + Nominatim fallback, zero paid API keys)
+  // Google-Maps-grade live Address Autocomplete proxy (Recent Jobs + Esri ArcGIS rooftop + Photon + Nominatim fallback, $0 API keys)
   if (req.method === 'GET' && urlPath === '/api/address/suggest') {
     try {
       const parsedUrl = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
@@ -6101,14 +6101,6 @@ Return ONLY valid JSON:
       const geoRule = getCountryRule(country);
       if (q.length < 3) {
         return sendJson(res, 200, { ok: true, suggestions: [] });
-      }
-
-      if (!globalThis.__addrSuggestCache) globalThis.__addrSuggestCache = new Map();
-      const cache = globalThis.__addrSuggestCache;
-      const cacheKey = `${country}:${q.toLowerCase()}`;
-      const cached = cache.get(cacheKey);
-      if (cached && Date.now() - cached.ts < 10 * 60 * 1000) {
-        return sendJson(res, 200, { ok: true, suggestions: cached.suggestions });
       }
 
       const AU_STATES = {
@@ -6141,7 +6133,139 @@ Return ONLY valid JSON:
         const low = s.toLowerCase();
         return (country === 'US' ? US_STATES[low] : AU_STATES[low]) || s;
       };
-      const formatAddress = ({ houseNumber, road, name, city, state, postcode, lat, lng }) => {
+
+      const parseLeadingAddressNumber = (rawQ) => {
+        const s = String(rawQ || '').trim();
+        // Match: "Unit 2, 14 King St", "Apt 4B 412 Oak Rd", "2/14 King St", "14A King St", "14-16 King St"
+        const unitHouseRe = /^((?:unit|apt|suite|ste|flat|lot|shop)\s*[a-z0-9-]+[\s,/]+|[a-z0-9]+\s*\/\s*)(\d+[a-z]?(?:-\d+[a-z]?)?)\s+(.+)$/i;
+        const mUH = s.match(unitHouseRe);
+        if (mUH) {
+          const unitPrefix = mUH[1].replace(/\s*\/\s*$/, '/').trim();
+          const sep = unitPrefix.endsWith('/') ? '' : (unitPrefix.endsWith(',') ? ' ' : ', ');
+          return {
+            unitPrefix,
+            houseNumber: mUH[2].trim(),
+            fullPrefix: `${unitPrefix}${sep}${mUH[2].trim()}`,
+            streetQuery: mUH[3].trim(),
+          };
+        }
+        const houseOnlyRe = /^(\d+[a-z]?(?:-\d+[a-z]?)?)\s+(.+)$/i;
+        const mH = s.match(houseOnlyRe);
+        if (mH) {
+          return {
+            unitPrefix: '',
+            houseNumber: mH[1].trim(),
+            fullPrefix: mH[1].trim(),
+            streetQuery: mH[2].trim(),
+          };
+        }
+        return { unitPrefix: '', houseNumber: '', fullPrefix: '', streetQuery: s };
+      };
+
+      const applyTypedNumber = (street, typed) => {
+        const st = String(street || '').trim();
+        if (!st || !typed?.fullPrefix) return st;
+        const stLow = st.toLowerCase();
+        const hasUnit = /^(?:unit|apt|suite|ste|flat|lot|shop)\s*[a-z0-9-]+|^[a-z0-9]+\//i.test(st);
+        const leadingNumMatch = st.match(/^(\d+[a-z]?(?:-\d+[a-z]?)?)\b/i);
+        if (typed.unitPrefix) {
+          if (hasUnit) return st;
+          const sep = typed.unitPrefix.endsWith('/') ? '' : (typed.unitPrefix.endsWith(',') ? ' ' : ', ');
+          if (leadingNumMatch && leadingNumMatch[1].toLowerCase() === typed.houseNumber.toLowerCase()) {
+            return `${typed.unitPrefix}${sep}${st}`;
+          }
+          if (!leadingNumMatch) {
+            return `${typed.fullPrefix} ${st}`;
+          }
+          return st;
+        }
+        if (!leadingNumMatch && !hasUnit) {
+          return `${typed.fullPrefix} ${st}`;
+        }
+        return st;
+      };
+
+      const typed = parseLeadingAddressNumber(q);
+      const qTokens = q.toLowerCase().split(/[\s,]+/).filter(Boolean);
+
+      // Layer 1: Instant active-user recent saved addresses (0ms, NEVER stored in shared cache!)
+      const recentMatches = [];
+      const recentSeen = new Set();
+      const addRecent = (rawFull, rawStreet = '', rawSuburb = '') => {
+        const fullClean = String(rawFull || '').trim().replace(/\s+/g, ' ');
+        if (!fullClean || fullClean.length < 5) return;
+        const low = fullClean.toLowerCase();
+        if (recentSeen.has(low)) return;
+        if (!qTokens.every((t) => low.includes(t))) return;
+        recentSeen.add(low);
+        const commaIdx = fullClean.indexOf(',');
+        const street = String(rawStreet || (commaIdx > 0 ? fullClean.slice(0, commaIdx) : fullClean)).trim();
+        const suburb = String(rawSuburb || (commaIdx > 0 ? fullClean.slice(commaIdx + 1) : '')).trim();
+        recentMatches.push({ full: fullClean, street, suburb, lat: null, lng: null, isRecent: true });
+      };
+      try {
+        const calEvents = loadCalendarEvents();
+        for (let i = calEvents.length - 1; i >= 0 && recentMatches.length < 2; i--) {
+          const ev = calEvents[i];
+          const full = [ev?.address, ev?.suburb].filter(Boolean).join(', ');
+          if (full) addRecent(full, ev?.address || '', ev?.suburb || '');
+        }
+        if (recentMatches.length < 2) {
+          const vaultItems = loadVaultIndex();
+          for (let i = vaultItems.length - 1; i >= 0 && recentMatches.length < 2; i--) {
+            const v = vaultItems[i];
+            if (v?.address) addRecent(v.address);
+          }
+        }
+      } catch { /* ignore recent lookup issues */ }
+
+      const parseArcGisText = (rawText) => {
+        let cleaned = String(rawText || '').trim();
+        if (!cleaned) return null;
+        cleaned = cleaned.replace(/,\s*(?:AUS|Australia|USA|United States(?: of America)?)\s*$/i, '').trim();
+        const parts = cleaned.split(/\s*,\s*/).filter(Boolean);
+        if (!parts.length) return null;
+
+        let street = '';
+        let suburb = '';
+        const isPostcode = (val) => /^\d{4,5}(?:-\d{4})?$/.test(String(val || '').trim());
+
+        if (parts.length >= 4) {
+          street = applyTypedNumber(parts[0], typed);
+          const city = parts[1];
+          const state = abbrState(parts[2]);
+          const pc = parts[3];
+          suburb = country === 'US'
+            ? [city, [state, pc].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+            : [city, state, pc].filter(Boolean).join(' ');
+        } else if (parts.length === 3) {
+          if (isPostcode(parts[2]) && abbrState(parts[1]).length <= 3) {
+            const city = parts[0];
+            const state = abbrState(parts[1]);
+            const pc = parts[2];
+            suburb = country === 'US'
+              ? [city, [state, pc].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+              : [city, state, pc].filter(Boolean).join(' ');
+          } else {
+            street = applyTypedNumber(parts[0], typed);
+            const city = parts[1];
+            const third = abbrState(parts[2]);
+            suburb = country === 'US'
+              ? [city, third].filter(Boolean).join(', ')
+              : [city, third].filter(Boolean).join(' ');
+          }
+        } else if (parts.length === 2) {
+          street = applyTypedNumber(parts[0], typed);
+          suburb = abbrState(parts[1]);
+        } else {
+          street = applyTypedNumber(parts[0], typed);
+        }
+        const full = [street, suburb].filter(Boolean).join(', ');
+        if (!full) return null;
+        return { full, street: street || suburb, suburb: street ? suburb : '', lat: null, lng: null };
+      };
+
+      const formatStructuredAddress = ({ houseNumber, road, name, city, state, postcode, lat, lng }) => {
         const streetRaw = [houseNumber, road || (name && name.toLowerCase() !== String(city || '').toLowerCase() ? name : '')]
           .filter(Boolean)
           .join(' ')
@@ -6152,83 +6276,127 @@ Return ONLY valid JSON:
         const suburb = country === 'US'
           ? [cityPart, [stateAbbr, pc].filter(Boolean).join(' ')].filter(Boolean).join(', ')
           : [cityPart, stateAbbr, pc].filter(Boolean).join(' ');
-        const street = streetRaw && cityPart && streetRaw.toLowerCase() === cityPart.toLowerCase() ? '' : streetRaw;
+        const baseStreet = streetRaw && cityPart && streetRaw.toLowerCase() === cityPart.toLowerCase() ? '' : streetRaw;
+        const street = baseStreet ? applyTypedNumber(baseStreet, typed) : '';
         const full = [street, suburb].filter(Boolean).join(', ');
         if (!full) return null;
         return {
           full,
           street: street || cityPart,
-          suburb,
+          suburb: street ? suburb : '',
           lat: Number.isFinite(Number(lat)) ? Number(lat) : null,
           lng: Number.isFinite(Number(lng)) ? Number(lng) : null,
         };
       };
 
-      const seen = new Set();
-      const suggestions = [];
-      const pushUnique = (item) => {
-        if (!item || !item.full) return;
-        const k = item.full.toLowerCase();
-        if (seen.has(k) || suggestions.length >= 6) return;
-        seen.add(k);
-        suggestions.push(item);
-      };
+      // Cache ONLY remote suggestions (non-user-specific) so accounts never leak into each other
+      if (!globalThis.__addrSuggestCache) globalThis.__addrSuggestCache = new Map();
+      const cache = globalThis.__addrSuggestCache;
+      const cacheKey = `${country}:${q.toLowerCase()}`;
+      const cached = cache.get(cacheKey);
+      let remoteSuggestions = null;
 
-      // 1. Primary: Photon fast fuzzy autocomplete
-      try {
-        const bbox = country === 'US' ? '-125.0,24.4,-66.9,49.4' : '112.9,-43.7,153.7,-10.0';
-        const pUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=en&bbox=${bbox}`;
-        const pr = await fetch(pUrl, {
-          headers: {
-            'User-Agent': 'SnapTrades/2.0 (https://snaptrades.io)',
-            Accept: 'application/json',
-          },
-          signal: AbortSignal.timeout(3500),
-        });
-        if (pr.ok) {
-          const pj = await pr.json();
-          const wantCC = country === 'US' ? 'US' : 'AU';
-          for (const feat of Array.isArray(pj?.features) ? pj.features : []) {
-            const p = feat?.properties || {};
-            const cc = String(p.countrycode || '').toUpperCase();
-            if (cc && cc !== wantCC) continue;
-            const coords = Array.isArray(feat?.geometry?.coordinates) ? feat.geometry.coordinates : [];
-            const city = country === 'AU'
-              ? (p.district || p.suburb || p.locality || p.city || p.town || p.village || '')
-              : (p.city || p.town || p.village || p.locality || p.district || p.county || '');
-            pushUnique(formatAddress({
-              houseNumber: p.housenumber || '',
-              road: p.street || '',
-              name: p.name || '',
-              city,
-              state: p.state || '',
-              postcode: p.postcode || '',
-              lat: coords[1],
-              lng: coords[0],
-            }));
-          }
-        }
-      } catch { /* fallback below */ }
+      if (cached && Date.now() - cached.ts < 10 * 60 * 1000) {
+        remoteSuggestions = cached.suggestions;
+      } else {
+        const seen = new Set();
+        remoteSuggestions = [];
+        const pushUnique = (item) => {
+          if (!item || !item.full) return;
+          const k = item.full.toLowerCase();
+          if (seen.has(k) || remoteSuggestions.length >= 6) return;
+          seen.add(k);
+          remoteSuggestions.push(item);
+        };
 
-      // 2. Fallback: Nominatim for exact street/house numbers
-      if (suggestions.length < 2) {
+        // Layer 2: Primary commercial-grade rooftop autocomplete — Esri ArcGIS World Geocoder (free, no key)
         try {
-          const nUrl = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=${geoRule.geoCode}&limit=6&q=${encodeURIComponent(q)}`;
-          const nr = await fetch(nUrl, {
+          const arcCC = country === 'US' ? 'USA' : 'AUS';
+          const arcUrl = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/suggest?text=${encodeURIComponent(q)}&countryCode=${arcCC}&category=Address,Subaddress,Street%20Address,Postal,Populated%20Place&maxSuggestions=7&f=json`;
+          const ar = await fetch(arcUrl, {
             headers: {
               'User-Agent': 'SnapTrades/2.0 (https://snaptrades.io)',
               Accept: 'application/json',
             },
-            signal: AbortSignal.timeout(3500),
+            signal: AbortSignal.timeout(3000),
           });
-          if (nr.ok) {
+          if (ar.ok) {
+            const aj = await ar.json();
+            for (const s of Array.isArray(aj?.suggestions) ? aj.suggestions : []) {
+              if (s?.isCollection) continue;
+              pushUnique(parseArcGisText(s?.text));
+            }
+          }
+        } catch { /* fallback below */ }
+
+        // Layer 3A: Fallback — Photon fast fuzzy search (+ street-only retry to preserve house numbers)
+        if (remoteSuggestions.length < 4) {
+          const fetchPhoton = async (queryText) => {
+            const bbox = country === 'US' ? '-125.0,24.4,-66.9,49.4' : '112.9,-43.7,153.7,-10.0';
+            const pUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(queryText)}&limit=8&lang=en&bbox=${bbox}`;
+            const pr = await fetch(pUrl, {
+              headers: {
+                'User-Agent': 'SnapTrades/2.0 (https://snaptrades.io)',
+                Accept: 'application/json',
+              },
+              signal: AbortSignal.timeout(3000),
+            });
+            if (!pr.ok) return 0;
+            const pj = await pr.json();
+            const wantCC = country === 'US' ? 'US' : 'AU';
+            let added = 0;
+            for (const feat of Array.isArray(pj?.features) ? pj.features : []) {
+              const p = feat?.properties || {};
+              const cc = String(p.countrycode || '').toUpperCase();
+              if (cc && cc !== wantCC) continue;
+              const coords = Array.isArray(feat?.geometry?.coordinates) ? feat.geometry.coordinates : [];
+              const city = country === 'AU'
+                ? (p.district || p.suburb || p.locality || p.city || p.town || p.village || '')
+                : (p.city || p.town || p.village || p.locality || p.district || p.county || '');
+              const before = remoteSuggestions.length;
+              pushUnique(formatStructuredAddress({
+                houseNumber: p.housenumber || '',
+                road: p.street || '',
+                name: p.name || '',
+                city,
+                state: p.state || '',
+                postcode: p.postcode || '',
+                lat: coords[1],
+                lng: coords[0],
+              }));
+              if (remoteSuggestions.length > before) added++;
+            }
+            return added;
+          };
+          try {
+            const added = await fetchPhoton(q);
+            if (added === 0 && typed.fullPrefix && typed.streetQuery.length >= 3) {
+              await fetchPhoton(typed.streetQuery);
+            }
+          } catch { /* fallback below */ }
+        }
+
+        // Layer 3B: Fallback — Nominatim (with street-only retry if house number isn't indexed)
+        if (remoteSuggestions.length < 3) {
+          const fetchNominatim = async (queryText) => {
+            const nUrl = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=${geoRule.geoCode}&limit=6&q=${encodeURIComponent(queryText)}`;
+            const nr = await fetch(nUrl, {
+              headers: {
+                'User-Agent': 'SnapTrades/2.0 (https://snaptrades.io)',
+                Accept: 'application/json',
+              },
+              signal: AbortSignal.timeout(3000),
+            });
+            if (!nr.ok) return 0;
             const arr = await nr.json();
+            let added = 0;
             for (const hit of Array.isArray(arr) ? arr : []) {
               const a = hit?.address || {};
               const city = country === 'AU'
                 ? (a.suburb || a.locality || a.town || a.city || a.village || a.hamlet || '')
                 : (a.city || a.town || a.village || a.suburb || a.hamlet || a.county || '');
-              pushUnique(formatAddress({
+              const before = remoteSuggestions.length;
+              pushUnique(formatStructuredAddress({
                 houseNumber: a.house_number || '',
                 road: a.road || '',
                 name: hit.name || '',
@@ -6238,17 +6406,37 @@ Return ONLY valid JSON:
                 lat: hit.lat,
                 lng: hit.lon,
               }));
+              if (remoteSuggestions.length > before) added++;
             }
-          }
-        } catch { /* fail gracefully with empty list */ }
+            return added;
+          };
+          try {
+            const added = await fetchNominatim(q);
+            if (added === 0 && typed.fullPrefix && typed.streetQuery.length >= 3) {
+              await fetchNominatim(typed.streetQuery);
+            }
+          } catch { /* fail gracefully with empty list */ }
+        }
+
+        if (cache.size >= 500) {
+          const oldestKey = cache.keys().next().value;
+          if (oldestKey) cache.delete(oldestKey);
+        }
+        cache.set(cacheKey, { ts: Date.now(), suggestions: remoteSuggestions });
       }
 
-      if (cache.size >= 400) {
-        const oldestKey = cache.keys().next().value;
-        if (oldestKey) cache.delete(oldestKey);
+      // Merge recent saved addresses first, deduplicated against live suggestions, max 7 total
+      const merged = [];
+      const mergedSeen = new Set();
+      for (const item of [...recentMatches, ...(remoteSuggestions || [])]) {
+        const k = String(item?.full || '').toLowerCase();
+        if (!k || mergedSeen.has(k)) continue;
+        mergedSeen.add(k);
+        merged.push(item);
+        if (merged.length >= 7) break;
       }
-      cache.set(cacheKey, { ts: Date.now(), suggestions });
-      return sendJson(res, 200, { ok: true, suggestions });
+
+      return sendJson(res, 200, { ok: true, suggestions: merged });
     } catch {
       return sendJson(res, 200, { ok: true, suggestions: [] });
     }

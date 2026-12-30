@@ -1,8 +1,45 @@
-// Reusable live multi-address autocomplete strictly for tradie Address inputs.
-// Queries /api/address/suggest (free Photon + Nominatim proxy scoped to AU / US).
+// Google-Maps-grade live multi-address autocomplete strictly for tradie Address inputs.
+// Queries /api/address/suggest (Recent Jobs + Esri ArcGIS rooftop + Photon + Nominatim fallback, $0 API keys).
 
 const MIN_QUERY_LEN = 3;
-const DEBOUNCE_MS = 260;
+const DEBOUNCE_MS = 160;
+const LOADING_DELAY_MS = 180;
+
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function appendHighlightedText(parentEl, text, query) {
+  const src = String(text || '');
+  const tokens = Array.from(
+    new Set(
+      String(query || '')
+        .trim()
+        .split(/[\s,]+/)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 1),
+    ),
+  ).sort((a, b) => b.length - a.length);
+
+  if (!tokens.length || !src) {
+    parentEl.textContent = src;
+    return;
+  }
+  const re = new RegExp(`(${tokens.map(escapeRegex).join('|')})`, 'gi');
+  const parts = src.split(re);
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (!part) continue;
+    if (i % 2 === 1) {
+      const hl = document.createElement('span');
+      hl.className = 'addr-ac-hl';
+      hl.textContent = part;
+      parentEl.appendChild(hl);
+    } else {
+      parentEl.appendChild(document.createTextNode(part));
+    }
+  }
+}
 
 export function attachAddressAutocomplete(inputEl, options = {}) {
   if (!inputEl || inputEl.dataset.addrAcAttached === '1') return;
@@ -15,13 +52,23 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
 
   let menuEl = null;
   let debounceTimer = null;
+  let loadingTimer = null;
   let abortCtrl = null;
   let blurTimer = null;
   let items = [];
   let activeIdx = -1;
   let lastQuery = '';
+  let justSelected = false;
+
+  function clearLoadingTimer() {
+    if (loadingTimer) {
+      clearTimeout(loadingTimer);
+      loadingTimer = null;
+    }
+  }
 
   function closeMenu() {
+    clearLoadingTimer();
     activeIdx = -1;
     items = [];
     if (menuEl && menuEl.parentNode) {
@@ -30,6 +77,18 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
     menuEl = null;
     window.removeEventListener('scroll', handleReposition, true);
     window.removeEventListener('resize', handleReposition);
+  }
+
+  function ensureMenu() {
+    if (!menuEl) {
+      menuEl = document.createElement('div');
+      menuEl.className = 'addr-ac-menu';
+      menuEl.setAttribute('role', 'listbox');
+      document.body.appendChild(menuEl);
+      window.addEventListener('scroll', handleReposition, true);
+      window.addEventListener('resize', handleReposition);
+    }
+    return menuEl;
   }
 
   function handleReposition() {
@@ -43,22 +102,22 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
   function positionMenu() {
     if (!menuEl) return;
     const rect = inputEl.getBoundingClientRect();
-    const width = Math.max(260, Math.min(rect.width, window.innerWidth - 16));
+    const width = Math.max(280, Math.min(Math.max(rect.width, 320), window.innerWidth - 16));
     let left = rect.left;
     if (left + width > window.innerWidth - 8) {
       left = Math.max(8, window.innerWidth - width - 8);
     }
     const spaceBelow = window.innerHeight - rect.bottom - 10;
-    const estimatedHeight = Math.min(280, Math.max(52, items.length * 50 + 8));
+    const estimatedHeight = Math.min(340, Math.max(54, items.length * 52 + 10));
 
     menuEl.style.width = `${Math.round(width)}px`;
     menuEl.style.left = `${Math.round(left)}px`;
     if (spaceBelow < estimatedHeight && rect.top > spaceBelow) {
       menuEl.style.top = 'auto';
-      menuEl.style.bottom = `${Math.round(window.innerHeight - rect.top + 4)}px`;
+      menuEl.style.bottom = `${Math.round(window.innerHeight - rect.top + 5)}px`;
     } else {
       menuEl.style.bottom = 'auto';
-      menuEl.style.top = `${Math.round(rect.bottom + 4)}px`;
+      menuEl.style.top = `${Math.round(rect.bottom + 5)}px`;
     }
   }
 
@@ -71,12 +130,30 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
     });
   }
 
+  function showLoading() {
+    if (!document.body.contains(inputEl) || document.activeElement !== inputEl) return;
+    const el = ensureMenu();
+    el.innerHTML = '';
+    const row = document.createElement('div');
+    row.className = 'addr-ac-loading';
+    const dot = document.createElement('span');
+    dot.className = 'addr-ac-dot';
+    const txt = document.createElement('span');
+    txt.textContent = 'Searching addresses...';
+    row.appendChild(dot);
+    row.appendChild(txt);
+    el.appendChild(row);
+    positionMenu();
+  }
+
   function selectItem(item) {
     if (!item) return;
+    clearLoadingTimer();
     if (blurTimer) {
       clearTimeout(blurTimer);
       blurTimer = null;
     }
+    justSelected = true;
     if (splitSuburbEl) {
       inputEl.value = item.street || item.full || '';
       if (item.suburb) {
@@ -94,22 +171,16 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
     if (onSelect) onSelect(item);
   }
 
-  function renderSuggestions(list) {
+  function renderSuggestions(list, query) {
+    clearLoadingTimer();
     items = Array.isArray(list) ? list : [];
     activeIdx = -1;
     if (!items.length || !document.body.contains(inputEl)) {
       closeMenu();
       return;
     }
-    if (!menuEl) {
-      menuEl = document.createElement('div');
-      menuEl.className = 'addr-ac-menu';
-      menuEl.setAttribute('role', 'listbox');
-      document.body.appendChild(menuEl);
-      window.addEventListener('scroll', handleReposition, true);
-      window.addEventListener('resize', handleReposition);
-    }
-    menuEl.innerHTML = '';
+    const el = ensureMenu();
+    el.innerHTML = '';
 
     items.forEach((item, idx) => {
       const btn = document.createElement('button');
@@ -119,25 +190,42 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
 
       const pin = document.createElement('span');
       pin.className = 'addr-ac-pin';
-      pin.textContent = '📍';
+      pin.textContent = item.isRecent ? '🕒' : '📍';
 
       const textWrap = document.createElement('span');
       textWrap.className = 'addr-ac-text';
 
+      const mainRow = document.createElement('span');
+      mainRow.className = 'addr-ac-main-row';
+
       const main = document.createElement('span');
       main.className = 'addr-ac-main';
-      main.textContent = item.street || item.full || '';
-      textWrap.appendChild(main);
+      appendHighlightedText(main, item.street || item.full || '', query);
+      mainRow.appendChild(main);
+
+      if (item.isRecent) {
+        const badge = document.createElement('span');
+        badge.className = 'addr-ac-badge';
+        badge.textContent = 'Recent';
+        mainRow.appendChild(badge);
+      }
+
+      textWrap.appendChild(mainRow);
 
       if (item.street && item.suburb) {
         const sub = document.createElement('span');
         sub.className = 'addr-ac-sub';
-        sub.textContent = item.suburb;
+        appendHighlightedText(sub, item.suburb, query);
         textWrap.appendChild(sub);
       }
 
+      const cue = document.createElement('span');
+      cue.className = 'addr-ac-enter';
+      cue.textContent = '↳';
+
       btn.appendChild(pin);
       btn.appendChild(textWrap);
+      btn.appendChild(cue);
 
       const pick = (e) => {
         e.preventDefault();
@@ -151,7 +239,7 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
         highlightActive();
       });
 
-      menuEl.appendChild(btn);
+      el.appendChild(btn);
     });
 
     positionMenu();
@@ -162,6 +250,7 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
       abortCtrl.abort();
       abortCtrl = null;
     }
+    clearLoadingTimer();
     const q = String(query || '').trim();
     if (q.length < MIN_QUERY_LEN) {
       closeMenu();
@@ -170,6 +259,9 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
     const country = String(getCountry() || 'AU').toUpperCase() === 'US' ? 'US' : 'AU';
     abortCtrl = new AbortController();
     const myCtrl = abortCtrl;
+    loadingTimer = setTimeout(() => {
+      if (abortCtrl === myCtrl && !items.length) showLoading();
+    }, LOADING_DELAY_MS);
     try {
       const res = await fetch(
         `/api/address/suggest?q=${encodeURIComponent(q)}&country=${encodeURIComponent(country)}`,
@@ -185,8 +277,9 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
         closeMenu();
         return;
       }
-      renderSuggestions(data?.suggestions || []);
+      renderSuggestions(data?.suggestions || [], q);
     } catch (err) {
+      clearLoadingTimer();
       if (err?.name !== 'AbortError') closeMenu();
     } finally {
       if (abortCtrl === myCtrl) abortCtrl = null;
@@ -196,6 +289,7 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
   inputEl.addEventListener('input', () => {
     const q = inputEl.value.trim();
     if (q === lastQuery) return;
+    justSelected = false;
     lastQuery = q;
     if (debounceTimer) clearTimeout(debounceTimer);
     if (q.length < MIN_QUERY_LEN) {
@@ -206,6 +300,13 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
     debounceTimer = setTimeout(() => {
       fetchSuggestions(q);
     }, DEBOUNCE_MS);
+  });
+
+  inputEl.addEventListener('focus', () => {
+    const q = inputEl.value.trim();
+    if (!justSelected && q.length >= MIN_QUERY_LEN && !menuEl) {
+      fetchSuggestions(q);
+    }
   });
 
   inputEl.addEventListener('keydown', (e) => {
@@ -229,6 +330,6 @@ export function attachAddressAutocomplete(inputEl, options = {}) {
 
   inputEl.addEventListener('blur', () => {
     if (blurTimer) clearTimeout(blurTimer);
-    blurTimer = setTimeout(() => closeMenu(), 120);
+    blurTimer = setTimeout(() => closeMenu(), 140);
   });
 }
