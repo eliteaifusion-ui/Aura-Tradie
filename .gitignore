@@ -2,3 +2,8 @@
 data/
 archive/
 node_modules/
+mobile/node_modules/
+mobile/android/app/build/
+mobile/android/.gradle/
+mobile/ios/App/Pods/
+mobile/ios/App/build/

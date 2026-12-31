@@ -31,6 +31,12 @@ export function initSaasPlatform(ctx) {
 
   if (isNativeApp) {
     document.body.classList.add('native-app-mode');
+    try {
+      const capPlugins = window.Capacitor?.Plugins;
+      capPlugins?.StatusBar?.setStyle?.({ style: 'DARK' }).catch?.(() => {});
+      capPlugins?.StatusBar?.setBackgroundColor?.({ color: '#0b0f14' }).catch?.(() => {});
+      capPlugins?.SplashScreen?.hide?.().catch?.(() => {});
+    } catch { /* no-op on web browsers */ }
   }
 
   let currentUser = null;
