@@ -1460,7 +1460,7 @@
                     <label style="margin:0">What Did You Do? (Rough Description → AI Makes It Professional)</label>
                     <button class="btn btn-purple btn-sm" type="button" id="btn-inv-polish-notes" style="padding:4px 9px; font-size:11.5px">✨ Polish with AI</button>
                   </div>
-                  <textarea id="inv-notes" class="field-textarea" style="min-height:92px" placeholder="Type rough notes e.g. swapped leaky hot water valve under sink, put new braided hose on, tested all good, 2 hrs + $88 valve..."></textarea>
+                  <textarea id="inv-notes" class="field-textarea" style="min-height:92px" placeholder="Describe what you did, hours, and materials used — AI formats it professionally..."></textarea>
                 </div>
 
                 <div class="form-grid" style="margin-top:12px">
@@ -1483,7 +1483,7 @@
                   </div>
 
                   <div id="inv-bank-fields" class="form-grid" style="margin-bottom:8px">
-                    <div class="form-group"><label>Account Name</label><input id="inv-acc-name" class="field-input" placeholder="e.g. Dave's Plumbing Pty Ltd" /></div>
+                    <div class="form-group"><label>Account Name</label><input id="inv-acc-name" class="field-input" placeholder="e.g. Your Business Name Pty Ltd" /></div>
                     <div class="form-group"><label id="lbl-inv-bsb">BSB</label><input id="inv-bsb" class="field-input" placeholder="e.g. 062-000" /></div>
                     <div class="form-group"><label id="lbl-inv-acc">Account Number</label><input id="inv-acc-num" class="field-input" placeholder="e.g. 1234 5678" /></div>
                   </div>
@@ -2248,6 +2248,9 @@
           </div>
           <div class="form-group"><label>Email</label><input id="auth-email" type="email" class="field-input" placeholder="you@yourtrade.com.au" /></div>
           <div class="form-group"><label>Password</label><input id="auth-password" type="password" class="field-input" placeholder="Min 6 characters" /></div>
+          <div style="text-align:right; margin-top:-6px">
+            <button type="button" id="auth-forgot-btn" style="display:none; background:none; border:none; color:#fbbf24; font-size:12.5px; font-weight:700; cursor:pointer; padding:2px 0; text-decoration:underline">Forgot password?</button>
+          </div>
           <div id="auth-error" style="display:none; color:#fca5a5; background:var(--danger-bg); padding:8px 10px; border-radius:8px; font-size:12.5px"></div>
           <button class="btn btn-primary btn-lg" type="button" id="auth-submit-btn">Continue to 7-Day Free Trial</button>
           <div id="auth-price-note" style="font-size:11.5px; color:var(--text-muted); text-align:center">$0 due today · Card required on next step · $49 AUD/mo after 7 days · Cancel anytime</div>
@@ -2380,6 +2383,9 @@
           </div>
           <div class="form-group"><label>Email</label><input id="pw-email" type="email" class="field-input" placeholder="you@yourtrade.com.au" /></div>
           <div class="form-group"><label>Password</label><input id="pw-password" type="password" class="field-input" placeholder="Min 6 characters" /></div>
+          <div style="text-align:right; margin-top:-6px">
+            <button type="button" id="pw-forgot-btn" style="display:none; background:none; border:none; color:#fbbf24; font-size:12.5px; font-weight:700; cursor:pointer; padding:2px 0; text-decoration:underline">Forgot password?</button>
+          </div>
           <div id="pw-auth-error" style="display:none; color:#fca5a5; background:var(--danger-bg); padding:8px 10px; border-radius:8px; font-size:12.5px"></div>
           <button class="btn btn-primary btn-lg" type="button" id="pw-auth-submit">Continue to Step 2 — Start 7-Day Trial ($0 Today)</button>
           <div class="web-only-billing" style="font-size:11.5px; color:var(--text-muted); text-align:center">Secured by Stripe · Card required · $0 charged for 7 days · Cancel in 1 click</div>
@@ -2409,6 +2415,54 @@
           <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap">
             <button class="btn btn-primary btn-sm" type="button" id="pw-native-refresh">🔄 I've Updated on Web — Refresh</button>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FORGOT PASSWORD / RESET CODE MODAL (Web & Mobile) -->
+  <div class="modal-backdrop" id="forgot-pw-modal" style="z-index:12000" role="dialog" aria-modal="true" aria-label="Reset Your Password">
+    <div class="modal-dialog" style="width:min(440px, 95vw)">
+      <div class="modal-header">
+        <div>
+          <strong style="font-size:16px">🔐 Reset Your Password</strong>
+          <div style="font-size:12px; color:var(--text-muted)">We'll email you a 6-digit code to set a new password.</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" id="fp-close">✕</button>
+      </div>
+      <div style="padding:18px; display:grid; gap:12px">
+        <div id="fp-msg" style="display:none; padding:9px 11px; border-radius:8px; font-size:12.5px; font-weight:700"></div>
+
+        <div id="fp-step1" style="display:grid; gap:12px">
+          <div class="form-group">
+            <label for="fp-email">Account Email</label>
+            <input id="fp-email" type="email" class="field-input" autocomplete="email" placeholder="you@yourbusiness.com" />
+          </div>
+          <button class="btn btn-primary btn-lg" type="button" id="fp-send-btn">📧 Send 6-Digit Reset Code</button>
+        </div>
+
+        <div id="fp-step2" style="display:none; gap:12px">
+          <div style="font-size:12.5px; color:var(--text-muted)">
+            Enter the 6-digit code sent to <strong id="fp-sent-email" style="color:var(--text)"></strong>
+          </div>
+          <div class="form-group">
+            <label for="fp-code">6-Digit Reset Code</label>
+            <input id="fp-code" type="text" inputmode="numeric" maxlength="6" class="field-input" autocomplete="one-time-code" placeholder="123456" style="letter-spacing:4px; font-weight:800; font-size:18px; text-align:center" />
+          </div>
+          <div class="form-group">
+            <label for="fp-new-pw">New Password</label>
+            <input id="fp-new-pw" type="password" class="field-input" autocomplete="new-password" placeholder="At least 6 characters" />
+          </div>
+          <div class="form-group">
+            <label for="fp-confirm-pw">Confirm New Password</label>
+            <input id="fp-confirm-pw" type="password" class="field-input" autocomplete="new-password" placeholder="Re-enter new password" />
+          </div>
+          <label style="display:inline-flex; align-items:center; gap:7px; font-size:12.5px; color:var(--text-muted); cursor:pointer; user-select:none">
+            <input type="checkbox" id="fp-show-pw" style="width:16px; height:16px; accent-color:#f59e0b" />
+            Show passwords
+          </label>
+          <button class="btn btn-primary btn-lg" type="button" id="fp-reset-btn">🔐 Reset Password &amp; Sign In</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="fp-back-btn">← Send a New Code / Change Email</button>
         </div>
       </div>
     </div>

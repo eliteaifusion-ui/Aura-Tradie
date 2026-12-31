@@ -58,6 +58,41 @@ export const AU_SUPPLIERS = [
   { id: 'rsea', name: 'RSEA Safety', category: 'Workwear & PPE', urlTemplate: 'https://www.rsea.com.au/catalogsearch/result/?q={query}', trades: ['ALL'] },
 ];
 
+export const US_SUPPLIERS = [
+  // Plumbing & Gas
+  { id: 'ferguson', name: 'Ferguson', category: 'Plumbing & HVAC', urlTemplate: 'https://www.ferguson.com/search/{query}', trades: ['Plumbing & Gas', 'HVAC & Refrigeration', 'General Property Maintenance'] },
+  { id: 'supplyhouse', name: 'SupplyHouse', category: 'Plumbing & HVAC', urlTemplate: 'https://www.supplyhouse.com/search?q={query}', trades: ['Plumbing & Gas', 'HVAC & Refrigeration'] },
+  // Electrical & Solar
+  { id: 'graybar', name: 'Graybar', category: 'Electrical', urlTemplate: 'https://www.graybar.com/search?text={query}', trades: ['Electrical & Solar', 'Electrical'] },
+  { id: 'ced', name: 'CED Greentech', category: 'Electrical & Solar', urlTemplate: 'https://www.cedgreentech.com/search?q={query}', trades: ['Electrical & Solar', 'Electrical'] },
+  // Carpentry, Building & Roofing
+  { id: '84lumber', name: '84 Lumber', category: 'Lumber & Building', urlTemplate: 'https://www.84lumber.com/search?q={query}', trades: ['Carpentry & Building', 'Roofing & Steel', 'Roofing'] },
+  { id: 'abcsupply', name: 'ABC Supply', category: 'Roofing & Siding', urlTemplate: 'https://www.abcsupply.com/search/?q={query}', trades: ['Roofing & Steel', 'Roofing', 'Carpentry & Building'] },
+  // HVAC & Refrigeration
+  { id: 'johnstone', name: 'Johnstone Supply', category: 'HVAC & Refrig', urlTemplate: 'https://www.johnstonesupply.com/search?q={query}', trades: ['HVAC & Refrigeration'] },
+  // Painting & Plastering
+  { id: 'sherwin', name: 'Sherwin-Williams', category: 'Painting', urlTemplate: 'https://www.sherwin-williams.com/search?query={query}', trades: ['Painting & Plastering', 'General Property Maintenance'] },
+  { id: 'benjaminmoore', name: 'Benjamin Moore', category: 'Painting', urlTemplate: 'https://www.benjaminmoore.com/en-us/search?query={query}', trades: ['Painting & Plastering'] },
+  { id: 'ppgpaints', name: 'PPG Paints', category: 'Painting', urlTemplate: 'https://www.ppgpaints.com/search?q={query}', trades: ['Painting & Plastering'] },
+  // Tiling & Flooring
+  { id: 'flooranddecor', name: 'Floor & Decor', category: 'Tile & Flooring', urlTemplate: 'https://www.flooranddecor.com/search?q={query}', trades: ['Tiling & Flooring', 'General Property Maintenance'] },
+  // Landscaping & Fencing
+  { id: 'siteone', name: 'SiteOne Landscape', category: 'Landscaping', urlTemplate: 'https://www.siteone.com/en/search?q={query}', trades: ['Landscaping & Fencing'] },
+  // Concreting & Civil
+  { id: 'whitecap', name: 'White Cap', category: 'Concrete & Civil', urlTemplate: 'https://www.whitecap.com/search?q={query}', trades: ['Concreting & Civil', 'Carpentry & Building'] },
+  // Welding & Industrial
+  { id: 'airgas', name: 'Airgas', category: 'Welding & Gas', urlTemplate: 'https://www.airgas.com/search/?text={query}', trades: ['Welding & Fabrication', 'HVAC & Refrigeration', 'Mechanical & Automotive'] },
+  { id: 'grainger', name: 'Grainger', category: 'Industrial & Fasteners', urlTemplate: 'https://www.grainger.com/search?searchQuery={query}', trades: ['Welding & Fabrication', 'Concreting & Civil', 'Mechanical & Automotive', 'Electrical & Solar', 'Plumbing & Gas', 'Roofing & Steel'] },
+  // Mechanical & Automotive
+  { id: 'autozone', name: 'AutoZone', category: 'Automotive', urlTemplate: 'https://www.autozone.com/searchresult?searchText={query}', trades: ['Mechanical & Automotive'] },
+  { id: 'oreilly', name: "O'Reilly Auto Parts", category: 'Automotive', urlTemplate: 'https://www.oreillyauto.com/search?q={query}', trades: ['Mechanical & Automotive'] },
+  // All-Trade Hardware, Tools & Safety
+  { id: 'homedepot', name: 'The Home Depot', category: 'All Trades', urlTemplate: 'https://www.homedepot.com/s/{query}', trades: ['ALL'] },
+  { id: 'lowes', name: "Lowe's", category: 'All Trades', urlTemplate: 'https://www.lowes.com/search?searchTerm={query}', trades: ['ALL'] },
+  { id: 'harborfreight', name: 'Harbor Freight', category: 'Tools', urlTemplate: 'https://www.harborfreight.com/search?q={query}', trades: ['ALL'] },
+  { id: 'acehardware', name: 'Ace Hardware', category: 'Hardware', urlTemplate: 'https://www.acehardware.com/search?query={query}', trades: ['ALL'] },
+];
+
 export function cleanSearchTerm(raw) {
   return String(raw || '')
     .replace(/\([^)]*\)/g, ' ')
@@ -82,10 +117,11 @@ export function buildSupplierUrl(supplier, query) {
   return tpl + (tpl.includes('?') ? '&q=' : '?q=') + q;
 }
 
-export function getSuppliersForTrade(tradeType = 'All Trades', customSuppliers = []) {
+export function getSuppliersForTrade(tradeType = 'All Trades', customSuppliers = [], country = 'AU') {
+  const directory = String(country || 'AU').toUpperCase() === 'US' ? US_SUPPLIERS : AU_SUPPLIERS;
   const custom = (customSuppliers || []).map((c) => ({ ...c, category: 'Custom', isCustom: true }));
   if (!tradeType || tradeType === 'All Trades') {
-    const mergedAll = [...custom, ...AU_SUPPLIERS];
+    const mergedAll = [...custom, ...directory];
     const seen = new Set();
     return mergedAll.filter((s) => {
       const k = s.name.toLowerCase();
@@ -98,7 +134,7 @@ export function getSuppliersForTrade(tradeType = 'All Trades', customSuppliers =
   const exact = [];
   const general = [];
   const norm = tradeType.toLowerCase();
-  AU_SUPPLIERS.forEach((s) => {
+  directory.forEach((s) => {
     const matches = s.trades.some((t) => {
       if (t === 'ALL') return false;
       const tl = t.toLowerCase();
@@ -126,18 +162,16 @@ function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
-export function renderSupplierBuyChipsHtml(query, { tradeType = 'All Trades', customSuppliers = [], bestSupplier = '', max = 4 } = {}) {
-  const list = getSuppliersForTrade(tradeType, customSuppliers);
+export function renderSupplierBuyChipsHtml(query, { tradeType = 'All Trades', customSuppliers = [], bestSupplier = '', max = 4, country = 'AU' } = {}) {
+  const list = getSuppliersForTrade(tradeType, customSuppliers, country);
   const ordered = [...list];
   if (bestSupplier) {
     const idx = ordered.findIndex((s) => s.name.toLowerCase().includes(bestSupplier.toLowerCase()));
     if (idx > 0) {
       const [hit] = ordered.splice(idx, 1);
       ordered.unshift(hit);
-    } else if (idx === -1) {
-      const crossHit = AU_SUPPLIERS.find((s) => s.name.toLowerCase().includes(bestSupplier.toLowerCase()));
-      if (crossHit) ordered.unshift(crossHit);
     }
+    // Strict trade isolation: if bestSupplier is NOT in this trade's directory, ignore it!
   }
   return ordered
     .slice(0, max)

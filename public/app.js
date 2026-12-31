@@ -1411,6 +1411,7 @@ function renderReportView(job) {
   mats.forEach((m) => {
     const buyBtns = renderSupplierBuyChipsHtml(m.item, {
       tradeType: state.profile.tradeType,
+      country: state.profile.country || 'AU',
       max: 2,
     });
     pBody.innerHTML += `<tr>
@@ -2435,6 +2436,160 @@ function applyCountryUi(code) {
   window.__sitesnapTools?.refreshMissedCallTemplate?.();
   window.__expensesTracker?.refreshCountryUi?.();
   window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
+  applyTradeUi(state.profile.tradeType, state.profile.country);
+  window.__sitesnapTools?.refreshSupplierChips?.();
+}
+
+function getTradeExample(tradeType = '', isUS = false) {
+  const t = String(tradeType || '').toLowerCase();
+  const addr = isUS ? '412 Oak Ridge Rd Austin' : '14 King St Norwood';
+  const folder = isUS ? 'Sarah Austin' : 'Sarah Norwood';
+  const labor = isUS ? 'labor' : 'labour';
+  const taxEx = isUS ? 'before tax' : 'ex GST';
+  if (t.includes('paint') || t.includes('plaster')) {
+    return {
+      short: `2 hrs ${labor} + $110 interior paint`,
+      invNote: isUS
+        ? 'Prepped, patched, primed & painted living room walls (2 coats), 3 hrs labor + $145 paint & supplies...'
+        : 'Prepped, patched, primed & painted living room walls (2 coats), 3 hrs labour + $145 paint & supplies...',
+      agentPrompt: `Create an invoice for Sarah at ${addr} for repainting the living room walls (3 hrs ${labor} + $145 paint), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: `Make a can't-resist quote for Dave to repaint 2 bedrooms and the hallway for $1,850 ${taxEx}, with full masking & clean-up included`,
+      welcome: `Create an invoice for Sarah at ${addr} for 3 hours painting work + $145 paint & supplies, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  if (t.includes('electr') || t.includes('solar')) {
+    return {
+      short: `2 hrs ${labor} + $140 breaker & switch parts`,
+      invNote: isUS
+        ? 'Replaced circuit breaker & 2 outlets, tested safety ground, 2 hrs labor + $140 parts...'
+        : 'Replaced RCBO breaker & 2 power points, tested circuit safety, 2 hrs labour + $140 parts...',
+      agentPrompt: `Create an invoice for Sarah at ${addr} for installing 2 outlets and a breaker (2 hrs ${labor} + $140 parts), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: `Make a can't-resist quote for Dave to upgrade his electrical panel for $1,450 ${taxEx}, with full safety test included`,
+      welcome: `Create an invoice for Sarah at ${addr} for 2 hours electrical work + $140 breaker & switch parts, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  if (t.includes('carpent') || t.includes('build')) {
+    return {
+      short: `3 hrs ${labor} + $180 timber & hardware`,
+      invNote: isUS
+        ? 'Built custom pantry shelving & hung interior door, 3 hrs labor + $180 lumber & hardware...'
+        : 'Hung internal door & fitted timber framing, 3 hrs labour + $180 timber & fixings...',
+      agentPrompt: `Create an invoice for Sarah at ${addr} for carpentry repairs (3 hrs ${labor} + $180 materials), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: `Make a can't-resist quote for Dave to repair the deck boards and railings for $1,650 ${taxEx}, with site clean-up included`,
+      welcome: `Create an invoice for Sarah at ${addr} for 3 hours carpentry work + $180 materials, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  if (t.includes('roof') || t.includes('steel')) {
+    return {
+      short: `3 hrs ${labor} + $220 flashing & sealants`,
+      invNote: `Replaced damaged roof flashing & resealed ridge caps, 3 hrs ${labor} + $220 materials...`,
+      agentPrompt: `Create an invoice for Sarah at ${addr} for roof flashing repair (3 hrs ${labor} + $220 materials), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: `Make a can't-resist quote for Dave for roof leak repair & resealing for $1,250 ${taxEx}, with full water-tight inspection included`,
+      welcome: `Create an invoice for Sarah at ${addr} for 3 hours roofing repair + $220 materials, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  if (t.includes('hvac') || t.includes('refrig')) {
+    return {
+      short: `2 hrs ${labor} + $160 capacitor & service parts`,
+      invNote: `Serviced AC unit, cleared drain line & replaced capacitor, 2 hrs ${labor} + $160 parts...`,
+      agentPrompt: `Create an invoice for Sarah at ${addr} for AC service & capacitor replacement (2 hrs ${labor} + $160 parts), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: `Make a can't-resist quote for Dave for a full AC tune-up & ductwork seal for $890 ${taxEx}, with performance test included`,
+      welcome: `Create an invoice for Sarah at ${addr} for 2 hours HVAC service + $160 parts, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  if (t.includes('til') || t.includes('floor')) {
+    return {
+      short: `4 hrs ${labor} + $210 tile adhesive & grout`,
+      invNote: `Laid replacement floor tiles, grouted & sealed joints, 4 hrs ${labor} + $210 adhesive & grout...`,
+      agentPrompt: `Create an invoice for Sarah at ${addr} for regrouting & tile replacement (4 hrs ${labor} + $210 materials), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: `Make a can't-resist quote for Dave to retile the shower base for $1,550 ${taxEx}, with waterproofing check included`,
+      welcome: `Create an invoice for Sarah at ${addr} for 4 hours tiling work + $210 adhesive & grout, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  if (t.includes('landscap') || t.includes('fenc')) {
+    return {
+      short: `4 hrs ${labor} + $260 fencing panels & posts`,
+      invNote: `Replaced damaged fence posts & levelled garden edging, 4 hrs ${labor} + $260 materials...`,
+      agentPrompt: `Create an invoice for Sarah at ${addr} for fence repair & yard tidy (4 hrs ${labor} + $260 materials), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: `Make a can't-resist quote for Dave to replace 12m of side fencing for $2,100 ${taxEx}, with old fence removal included`,
+      welcome: `Create an invoice for Sarah at ${addr} for 4 hours fencing & landscaping + $260 materials, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  if (t.includes('concret') || t.includes('civil')) {
+    return {
+      short: `4 hrs ${labor} + $320 concrete & mesh`,
+      invNote: `Formed, poured & trowelled pathway slab repair, 4 hrs ${labor} + $320 concrete & mesh...`,
+      agentPrompt: `Create an invoice for Sarah at ${addr} for concrete path repair (4 hrs ${labor} + $320 materials), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: `Make a can't-resist quote for Dave to pour a new concrete pad for $2,400 ${taxEx}, with full clean-up included`,
+      welcome: `Create an invoice for Sarah at ${addr} for 4 hours concreting + $320 materials, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  if (t.includes('weld') || t.includes('fabric')) {
+    return {
+      short: `3 hrs ${labor} + $150 steel & consumables`,
+      invNote: `Cut, welded & painted gate hinge bracket, 3 hrs ${labor} + $150 steel & consumables...`,
+      agentPrompt: `Create an invoice for Sarah at ${addr} for steel gate welding repair (3 hrs ${labor} + $150 steel), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: `Make a can't-resist quote for Dave to fabricate & weld a steel handrail for $1,350 ${taxEx}, primed and ready`,
+      welcome: `Create an invoice for Sarah at ${addr} for 3 hours welding work + $150 steel & consumables, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  if (t.includes('mech') || t.includes('auto')) {
+    return {
+      short: `2 hrs ${labor} + $165 brake pads & oil`,
+      invNote: `Completed oil service & replaced front brake pads, road tested, 2 hrs ${labor} + $165 parts...`,
+      agentPrompt: `Create an invoice for Sarah at ${addr} for vehicle service & brake pads (2 hrs ${labor} + $165 parts), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: `Make a can't-resist quote for Dave for a full major service & brake check for $680 ${taxEx}, with safety report included`,
+      welcome: `Create an invoice for Sarah at ${addr} for 2 hours mechanical service + $165 parts, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  if (t.includes('plumb') || t.includes('gas')) {
+    return {
+      short: isUS ? `2 hrs ${labor} + $110 kitchen faucet` : `2 hrs ${labor} + $110 mixer tap`,
+      invNote: isUS
+        ? 'Replaced leaking kitchen faucet & braided supply line, tested pressure, 2 hrs labor + $110 faucet...'
+        : 'Swapped leaky hot water valve under sink, fitted new braided hose & tested, 2 hrs labour + $88 valve...',
+      agentPrompt: isUS
+        ? `Create an invoice for Sarah at ${addr} for replacing a leaking kitchen faucet (2 hrs ${labor} + $110 faucet), create a folder called ${folder}, and save the invoice into that folder`
+        : `Create an invoice for Sarah at ${addr} for replacing a leaking kitchen mixer tap (2 hrs ${labor} + $110 tap), create a folder called ${folder}, and save the invoice into that folder`,
+      quotePrompt: isUS
+        ? `Make a can't-resist quote for Dave to replace his water heater for $1,450 ${taxEx}, with free safety check & clean-up included`
+        : `Make a can't-resist quote for Dave to replace his hot water system for $1,450 ${taxEx}, with free safety check & clean-up included`,
+      welcome: isUS
+        ? `Create an invoice for Sarah at ${addr} for 2 hours plumbing work + $110 kitchen faucet, make a folder called ${folder}, and save the invoice inside it.`
+        : `Create an invoice for Sarah at ${addr} for 2 hours plumbing work + $110 mixer tap, make a folder called ${folder}, and save the invoice inside it.`,
+    };
+  }
+  return {
+    short: `2 hrs ${labor} + $120 materials`,
+    invNote: `Describe what you did, hours, and materials used — AI formats it professionally...`,
+    agentPrompt: `Create an invoice for Sarah at ${addr} for completed job work (2 hrs ${labor} + $120 materials), create a folder called ${folder}, and save the invoice into that folder`,
+    quotePrompt: `Make a can't-resist quote for Dave for property maintenance repairs for $950 ${taxEx}, with full clean-up included`,
+    welcome: `Create an invoice for Sarah at ${addr} for 2 hours work + $120 materials, make a folder called ${folder}, and save the invoice inside it.`,
+  };
+}
+
+function applyTradeUi(tradeType = state.profile.tradeType, country = state.profile.country) {
+  const isUS = normalizeCountry(country || 'AU') === 'US';
+  const ex = getTradeExample(tradeType, isUS);
+  const setPh = (id, v) => { const el = $(id); if (el) el.placeholder = v; };
+  setPh('inv-notes', ex.invNote);
+  setPh('home-ai-input', `Tell AI to do anything... e.g. "Create an invoice for Sarah for ${ex.short} and save to Sarah folder"`);
+  if ($('first-win-desc')) {
+    $('first-win-desc').innerHTML = isUS
+      ? `Tap <strong>Speak</strong> below and say a quick job (e.g. <em>"Invoice Sarah, ${escapeHtml(ex.short)}"</em>) to see your PDF invoice &amp; QuickBooks push in 15 seconds.`
+      : `Tap <strong>Speak</strong> below and say a quick job (e.g. <em>"Invoice Sarah, ${escapeHtml(ex.short)}"</em>) to see your PDF invoice &amp; Xero draft in 15 seconds.`;
+  }
+  if ($('agent-welcome-body')) {
+    $('agent-welcome-body').innerHTML = `Tell me whatever you need done — for example: <em>"${escapeHtml(ex.welcome)}"</em><br/><br/>I'll build it, create the folder, file everything automatically, and hand you 1-click buttons to open or download it.`;
+  }
+  if ($('agent-chip-inv')) {
+    $('agent-chip-inv').textContent = '🧾 Invoice + Folder';
+    $('agent-chip-inv').dataset.agentPrompt = ex.agentPrompt;
+  }
+  if ($('agent-chip-quote')) {
+    $('agent-chip-quote').textContent = "🔥 Can't-Resist Quote";
+    $('agent-chip-quote').dataset.agentPrompt = ex.quotePrompt;
+  }
 }
 
 window.__applyLandingCountryToApp = (code) => {
@@ -2822,6 +2977,15 @@ async function init() {
     applyCountryUi(c);
   });
 
+  $('set-trade')?.addEventListener('change', (e) => {
+    const nextTrade = e.target.value;
+    state.profile.tradeType = nextTrade;
+    saveCurrentProfile(true);
+    applyTradeUi(nextTrade, state.profile.country);
+    window.__sitesnapTools?.refreshSupplierChips?.();
+    showToast(`Trade updated to ${nextTrade}!`);
+  });
+
   $('btn-save-settings').addEventListener('click', () => {
     const chosenCountry = normalizeCountry($('set-country')?.value || state.profile.country || 'AU');
     const isUS = chosenCountry === 'US';
@@ -2855,6 +3019,7 @@ async function init() {
     }).catch(() => {});
     if ($('in-business-name')) $('in-business-name').value = state.profile.businessName;
     if ($('mc-business-name')) $('mc-business-name').value = state.profile.businessName;
+    applyTradeUi(state.profile.tradeType, state.profile.country);
     window.__sitesnapTools?.refreshMissedCallTemplate?.();
     window.__sitesnapTools?.syncInvoicePaymentFromProfile?.();
     window.__sitesnapTools?.refreshSupplierChips?.();

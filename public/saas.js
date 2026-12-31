@@ -672,6 +672,8 @@ export function initSaasPlatform(ctx) {
     }
     const err = $('pw-auth-error');
     if (err) err.style.display = 'none';
+    const fpBtn = $('pw-forgot-btn');
+    if (fpBtn) fpBtn.style.display = mode === 'login' ? 'inline-block' : 'none';
   }
 
   $('pw-tab-signup')?.addEventListener('click', () => setPaywallAuthMode('signup'));
@@ -1120,6 +1122,8 @@ export function initSaasPlatform(ctx) {
     if (submit) submit.textContent = mode === 'signup' ? 'Continue to 7-Day Free Trial' : 'Sign In to SnapTrades';
     const err = $('auth-error');
     if (err) err.style.display = 'none';
+    const fpBtn = $('auth-forgot-btn');
+    if (fpBtn) fpBtn.style.display = mode === 'login' ? 'inline-block' : 'none';
   }
 
   function openAuthModal(mode = 'signup') {
@@ -1700,6 +1704,158 @@ export function initSaasPlatform(ctx) {
       e.preventDefault();
       submitChangePassword();
     }
+  });
+
+  // Forgot Password Modal (Web & Mobile — 6-digit email reset code + auto sign-in)
+  let fpEmailActive = '';
+  const showFpMsg = (text, ok = false) => {
+    const el = $('fp-msg');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = ok ? '#6ee7b7' : '#fca5a5';
+    el.style.background = ok ? 'rgba(16,185,129,0.14)' : 'var(--danger-bg)';
+    el.style.display = text ? 'block' : 'none';
+  };
+  const setFpPwType = (type) => {
+    ['fp-new-pw', 'fp-confirm-pw'].forEach((id) => {
+      const el = $(id);
+      if (el) el.type = type;
+    });
+  };
+  const closeForgotPasswordModal = () => {
+    $('forgot-pw-modal')?.classList.remove('open');
+  };
+  const openForgotPasswordModal = (prefillEmail = '') => {
+    fpEmailActive = String(prefillEmail || '').trim();
+    if ($('fp-email')) $('fp-email').value = fpEmailActive;
+    if ($('fp-code')) $('fp-code').value = '';
+    if ($('fp-new-pw')) $('fp-new-pw').value = '';
+    if ($('fp-confirm-pw')) $('fp-confirm-pw').value = '';
+    if ($('fp-show-pw')) $('fp-show-pw').checked = false;
+    setFpPwType('password');
+    showFpMsg('', false);
+    if ($('fp-step1')) $('fp-step1').style.display = 'grid';
+    if ($('fp-step2')) $('fp-step2').style.display = 'none';
+    $('forgot-pw-modal')?.classList.add('open');
+    setTimeout(() => $('fp-email')?.focus(), 60);
+  };
+
+  $('auth-forgot-btn')?.addEventListener('click', () => openForgotPasswordModal($('auth-email')?.value.trim()));
+  $('pw-forgot-btn')?.addEventListener('click', () => openForgotPasswordModal($('pw-email')?.value.trim()));
+  $('fp-close')?.addEventListener('click', closeForgotPasswordModal);
+  $('forgot-pw-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('forgot-pw-modal')) closeForgotPasswordModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('forgot-pw-modal')?.classList.contains('open')) closeForgotPasswordModal();
+  });
+  $('fp-back-btn')?.addEventListener('click', () => {
+    if ($('fp-step1')) $('fp-step1').style.display = 'grid';
+    if ($('fp-step2')) $('fp-step2').style.display = 'none';
+    showFpMsg('', false);
+    $('fp-email')?.focus();
+  });
+  $('fp-show-pw')?.addEventListener('change', (e) => {
+    setFpPwType(e.currentTarget.checked ? 'text' : 'password');
+  });
+
+  const submitForgotSendCode = async () => {
+    const email = ($('fp-email')?.value || '').trim().toLowerCase();
+    const btn = $('fp-send-btn');
+    if (!email || !email.includes('@') || !email.includes('.')) {
+      showFpMsg('Enter a valid email address.', false);
+      $('fp-email')?.focus();
+      return;
+    }
+    const orig = btn?.textContent || '📧 Send 6-Digit Reset Code';
+    if (btn) { btn.disabled = true; btn.textContent = 'Sending code...'; }
+    showFpMsg('', false);
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not send reset code.');
+      fpEmailActive = email;
+      if ($('fp-sent-email')) $('fp-sent-email').textContent = email;
+      if ($('fp-step1')) $('fp-step1').style.display = 'none';
+      if ($('fp-step2')) $('fp-step2').style.display = 'grid';
+      showFpMsg(data.message || 'Check your inbox for your 6-digit reset code.', true);
+      setTimeout(() => $('fp-code')?.focus(), 60);
+    } catch (err) {
+      showFpMsg(err.message, false);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = orig; }
+    }
+  };
+  $('fp-send-btn')?.addEventListener('click', submitForgotSendCode);
+  $('fp-email')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitForgotSendCode(); }
+  });
+
+  const submitForgotReset = async () => {
+    const email = (fpEmailActive || $('fp-email')?.value || '').trim().toLowerCase();
+    const code = ($('fp-code')?.value || '').replace(/\s+/g, '');
+    const newPassword = $('fp-new-pw')?.value || '';
+    const confirmPassword = $('fp-confirm-pw')?.value || '';
+    const btn = $('fp-reset-btn');
+    if (!/^\d{6}$/.test(code)) {
+      showFpMsg('Enter the 6-digit code sent to your email.', false);
+      $('fp-code')?.focus();
+      return;
+    }
+    if (newPassword.length < 6) {
+      showFpMsg('New password must be at least 6 characters.', false);
+      $('fp-new-pw')?.focus();
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showFpMsg('New passwords do not match.', false);
+      $('fp-confirm-pw')?.focus();
+      return;
+    }
+    const orig = btn?.textContent || '🔐 Reset Password & Sign In';
+    if (btn) { btn.disabled = true; btn.textContent = 'Resetting...'; }
+    showFpMsg('', false);
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code, newPassword, confirmPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not reset password.');
+      currentUser = data.user;
+      currentBilling = data.billing;
+      closeForgotPasswordModal();
+      $('auth-modal')?.classList.remove('open');
+      replaceProfileForAccount?.(currentUser?.id || '', {
+        ...(currentUser?.profile || {}),
+        country: normalizeCountry(currentUser?.country || currentUser?.profile?.country || 'AU'),
+        email: currentUser?.email || '',
+      });
+      renderAccountAndPlanBadges();
+      if (currentBilling?.hasAccess) {
+        await Promise.all([
+          refreshVault?.(),
+          refreshCalendar?.(),
+          refreshConnectionStatus?.(),
+          window.__expensesTracker?.refreshExpenses?.(),
+          refreshHomeDashboard(),
+        ]);
+      }
+      showToast('✅ Password reset & signed in!');
+    } catch (err) {
+      showFpMsg(err.message, false);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = orig; }
+    }
+  };
+  $('fp-reset-btn')?.addEventListener('click', submitForgotReset);
+  $('fp-confirm-pw')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitForgotReset(); }
   });
 
   // Initial load

@@ -414,6 +414,45 @@ function getActiveCountry(fallbackProfile = null) {
   return normalizeCountry(fallbackProfile?.country || u?.country || u?.profile?.country || 'AU');
 }
 
+function getTradeSuppliersForPrompt(tradeType = '', country = 'AU') {
+  const t = String(tradeType || '').trim().toLowerCase();
+  const isUS = normalizeCountry(country) === 'US';
+  if (isUS) {
+    if (t.includes('paint') || t.includes('plaster')) return "Sherwin-Williams, Benjamin Moore, PPG Paints, The Home Depot, Lowe's";
+    if (t.includes('plumb') || t.includes('gas')) return "Ferguson, SupplyHouse, The Home Depot, Lowe's";
+    if (t.includes('electr') || t.includes('solar')) return "Graybar, CED Greentech, The Home Depot, Lowe's";
+    if (t.includes('carpent') || t.includes('build')) return "84 Lumber, ABC Supply, The Home Depot, Lowe's, Harbor Freight";
+    if (t.includes('roof') || t.includes('steel')) return "ABC Supply, 84 Lumber, The Home Depot, Lowe's";
+    if (t.includes('hvac') || t.includes('refrig')) return "Johnstone Supply, Ferguson, SupplyHouse, The Home Depot";
+    if (t.includes('til') || t.includes('floor')) return "Floor & Decor, The Home Depot, Lowe's";
+    if (t.includes('landscap') || t.includes('fenc')) return "SiteOne Landscape, The Home Depot, Lowe's";
+    if (t.includes('concret') || t.includes('civil')) return "White Cap, The Home Depot, Lowe's, Grainger";
+    if (t.includes('weld') || t.includes('fabric')) return "Airgas, Grainger, Harbor Freight, The Home Depot";
+    if (t.includes('mech') || t.includes('auto')) return "AutoZone, O'Reilly Auto Parts, Harbor Freight, Grainger";
+    return "The Home Depot, Lowe's, Ace Hardware, Harbor Freight";
+  }
+  if (t.includes('paint') || t.includes('plaster')) return 'Dulux Trade, Inspirations Paint, Mitre 10 Trade, Bunnings, Total Tools';
+  if (t.includes('plumb') || t.includes('gas')) return 'Reece, Tradelink, Bunnings, Total Tools, Sydney Tools';
+  if (t.includes('electr') || t.includes('solar')) return "Voltex, Middy's, Rexel, L&H Electrical, Bunnings, Total Tools";
+  if (t.includes('carpent') || t.includes('build')) return 'Bowens, Dahlsens, Mitre 10 Trade, Bunnings, Total Tools';
+  if (t.includes('roof') || t.includes('steel')) return 'Stratco, Bowens, Dahlsens, Konnect Fasteners, Bunnings';
+  if (t.includes('hvac') || t.includes('refrig')) return 'Actrol, Kirby HVACR, Reece, Bunnings, Total Tools';
+  if (t.includes('til') || t.includes('floor')) return 'Beaumont Tiles, National Tiles, Bunnings, Total Tools';
+  if (t.includes('landscap') || t.includes('fenc')) return 'Stratco, Bowens, Mitre 10 Trade, Bunnings, Total Tools';
+  if (t.includes('concret') || t.includes('civil')) return 'Bowens, Dahlsens, Konnect Fasteners, Bunnings, Blackwoods';
+  if (t.includes('weld') || t.includes('fabric')) return 'BOC Gas & Gear, Blackwoods, Konnect Fasteners, Total Tools, Bunnings';
+  if (t.includes('mech') || t.includes('auto')) return 'Repco, Supercheap Auto, Blackwoods, Total Tools, Bunnings';
+  return 'Bunnings, Mitre 10 Trade, Total Tools, Sydney Tools, TradeTools, RSEA Safety';
+}
+
+function buildStrictTradeRule(tradeType = 'Trade Services') {
+  const trade = String(tradeType || 'Trade Services').trim() || 'Trade Services';
+  return `STRICT TRADE-LOCK RULE (MANDATORY):
+- This business's trade is "${trade}". Stay 100% strictly inside "${trade}" and the exact work described by the user.
+- NEVER mention, assume, or invent parts, services, terminology, or wholesalers from ANY other trade (for example, NEVER put plumbing, Tradelink, Reece, pipes, or valves on a Painting, Electrical, Carpentry, Roofing, HVAC, Tiling, Landscaping, Concreting, Welding, or Mechanical job — and vice versa).
+- NEVER invent or mention a supplier/wholesaler name (such as Tradelink, Reece, Bunnings, Dulux, Home Depot, etc.) on an invoice, quote, or report unless the user explicitly wrote it OR it is literally printed on an attached receipt image.`;
+}
+
 function buildPlanForCountry(code) {
   const rule = getCountryRule(code);
   return {
@@ -2333,6 +2372,7 @@ async function runLiveMultiAgentPipeline({ aiConfig, mode, audience, paperworkIm
   // STAGE 1: Real Vision OCR + Visual Site Evidence Extraction
   const stage1Prompt = `You are Stage 1 of SiteSnap's Multi-Agent Trade AI: [Agent 1: Paperwork OCR Specialist] + [Agent 3: Visual Site Evidence Analyst].
 Trade: ${trade}. Workflow Mode: ${mode}. Today's date: ${today}.
+${buildStrictTradeRule(trade)}
 Technician Note: ${voiceNote ? `"${voiceNote}"` : '(None provided — extract everything from the images)'}
 Paperwork images attached: ${(paperworkImages || []).length}. Site photos attached: ${(sitePhotos || []).length}.
 
@@ -3380,6 +3420,171 @@ async function handleRequest(req, res) {
     }
   }
 
+  // Forgot Password (Step 1: Send 6-digit reset code via Resend API)
+  if (req.method === 'POST' && urlPath === '/api/auth/forgot-password') {
+    try {
+      const body = await readJsonBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@') || !email.includes('.')) {
+        return sendJson(res, 400, { ok: false, error: 'Enter a valid email address.' });
+      }
+      const resendKey = String(process.env.RESEND_API_KEY || '').trim();
+      if (!resendKey) {
+        return sendJson(res, 503, {
+          ok: false,
+          code: 'EMAIL_NOT_CONFIGURED',
+          error: 'Password reset emails are not enabled yet. Please contact support@snaptrades.io for help.',
+        });
+      }
+
+      if (!globalThis.__pwResetCodes) globalThis.__pwResetCodes = new Map();
+      const store = globalThis.__pwResetCodes;
+      const existing = store.get(email);
+      if (existing && Date.now() - existing.sentAt < 45 * 1000) {
+        return sendJson(res, 429, { ok: false, error: 'Please wait a moment before requesting another reset code.' });
+      }
+
+      let found = loadUsers().find((u) => u.email === email) || null;
+      if (!found) {
+        try { found = await restoreUserFromStripe({ email }); } catch { found = null; }
+      }
+
+      if (found) {
+        const code = String(crypto.randomInt(100000, 1000000));
+        const codeHash = crypto.createHash('sha256').update(`${email}:${code}`).digest();
+        if (store.size >= 500) {
+          const oldest = store.keys().next().value;
+          if (oldest) store.delete(oldest);
+        }
+        store.set(email, {
+          codeHash,
+          expiresAt: Date.now() + 15 * 60 * 1000,
+          attempts: 0,
+          sentAt: Date.now(),
+        });
+
+        const resendFrom = String(process.env.RESEND_FROM || 'SnapTrades <noreply@snaptrades.io>').trim();
+        const resendUrl = String(process.env.RESEND_API_URL || 'https://api.resend.com/emails').trim();
+        const emailHtml = `
+          <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:520px;margin:0 auto;background:#0f151e;color:#f3f6fa;border:1px solid #253344;border-radius:14px;padding:28px">
+            <div style="font-size:20px;font-weight:800;color:#fbbf24;margin-bottom:10px">⚡ SnapTrades</div>
+            <h2 style="margin:0 0 10px;font-size:20px;color:#ffffff">Your Password Reset Code</h2>
+            <p style="margin:0 0 18px;font-size:14px;color:#cbd5e1;line-height:1.5">Enter this 6-digit code in SnapTrades to reset your password and sign right back in:</p>
+            <div style="background:#1b2532;border:1px solid #f59e0b;border-radius:10px;padding:16px;text-align:center;font-size:32px;font-weight:900;letter-spacing:8px;color:#fde68a;margin-bottom:18px">${code}</div>
+            <p style="margin:0;font-size:12.5px;color:#94a3b8;line-height:1.5">This code expires in <strong>15 minutes</strong> and can only be used once. If you didn't request this, you can safely ignore this email.</p>
+          </div>`;
+        const emailText = `Your SnapTrades password reset code is: ${code}\n\nThis code expires in 15 minutes and can only be used once.\nIf you didn't request this, you can safely ignore this email.`;
+
+        let sentOk = false;
+        try {
+          const rEmail = await fetch(resendUrl, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${resendKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              from: resendFrom,
+              to: [email],
+              subject: `${code} is your SnapTrades password reset code`,
+              html: emailHtml,
+              text: emailText,
+            }),
+            signal: AbortSignal.timeout(8000),
+          });
+          sentOk = rEmail.ok;
+        } catch { sentOk = false; }
+
+        if (!sentOk) {
+          store.delete(email);
+          return sendJson(res, 502, { ok: false, error: 'Could not send reset email right now. Please try again in a moment.' });
+        }
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        message: 'If an account exists for that email, we sent a 6-digit reset code. Check your inbox (and spam folder).',
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  // Forgot Password (Step 2: Verify 6-digit code, reset password & sign in)
+  if (req.method === 'POST' && urlPath === '/api/auth/reset-password') {
+    try {
+      const body = await readJsonBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const code = String(body.code || '').replace(/\s+/g, '');
+      const newPassword = String(body.newPassword || '');
+      const confirmPassword = body.confirmPassword !== undefined ? String(body.confirmPassword || '') : undefined;
+
+      if (!email || !/^\d{6}$/.test(code)) {
+        return sendJson(res, 400, { ok: false, error: 'Enter the 6-digit code sent to your email.' });
+      }
+      if (newPassword.length < 6) {
+        return sendJson(res, 400, { ok: false, error: 'New password must be at least 6 characters.' });
+      }
+      if (newPassword.length > 128) {
+        return sendJson(res, 400, { ok: false, error: 'New password is too long.' });
+      }
+      if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+        return sendJson(res, 400, { ok: false, error: 'New passwords do not match.' });
+      }
+
+      const store = globalThis.__pwResetCodes;
+      const rec = store?.get(email);
+      if (!rec || Date.now() > rec.expiresAt) {
+        if (rec) store.delete(email);
+        return sendJson(res, 400, { ok: false, error: 'Reset code expired or invalid. Please request a new code.' });
+      }
+      if (rec.attempts >= 5) {
+        store.delete(email);
+        return sendJson(res, 429, { ok: false, error: 'Too many incorrect attempts. Please request a new reset code.' });
+      }
+      rec.attempts += 1;
+      const submittedHash = crypto.createHash('sha256').update(`${email}:${code}`).digest();
+      if (submittedHash.length !== rec.codeHash.length || !crypto.timingSafeEqual(submittedHash, rec.codeHash)) {
+        return sendJson(res, 400, { ok: false, error: 'Incorrect reset code. Double-check the 6-digit code from your email.' });
+      }
+
+      // Single-use: invalidate immediately on match
+      store.delete(email);
+
+      let users = loadUsers();
+      let target = users.find((u) => u.email === email) || null;
+      if (!target) {
+        try { target = await restoreUserFromStripe({ email }); } catch { target = null; }
+      }
+      if (!target) {
+        return sendJson(res, 404, { ok: false, error: 'Account not found.' });
+      }
+
+      target.passwordHash = hashPassword(newPassword);
+      target.passwordChangedAt = new Date().toISOString();
+      users = loadUsers();
+      const idx = users.findIndex((u) => u.id === target.id || u.email === target.email);
+      if (idx >= 0) users[idx] = target;
+      else users.push(target);
+      saveUsers(users);
+
+      if ((process.env.STRIPE_SECRET_KEY || '').trim()) {
+        try { await backupUserToStripe(target); } catch { /* local save already succeeded */ }
+      }
+
+      const token = createSessionToken(target);
+      setSessionCookie(res, token, req);
+      return sendJson(res, 200, {
+        ok: true,
+        user: sanitizeUser(target),
+        billing: computeBillingSummary(target, isLocalRequest(req)),
+        message: 'Password reset! You are now signed in.',
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
   if (req.method === 'POST' && urlPath === '/api/auth/onboarding') {
     try {
       const body = await readJsonBody(req);
@@ -4251,6 +4456,7 @@ Return ONLY the complete updated JSON object matching the exact same schema.`;
 Country: ${qRule.name} | Currency: ${qRule.currency} (${qRule.symbol}) | Tax: ${qRule.taxName} (${qRule.defaultTaxRate}% default)
 ${licenseText} | Phone: ${profile.phone || ''} | Email: ${profile.email || ''} | Audience: ${audience} | Date: ${today}.
 Writing Style: ${toneGuide}
+${buildStrictTradeRule(tradeType)}
 ${scopeListText}
 TRADIE'S ROUGH QUOTE / EXTRA NOTES:
 ${inquiryNote ? `"${inquiryNote}"` : cleanScopeItems.length ? '(Use the job list above!)' : '(Read directly from attached customer photos/screenshots)'}
@@ -4266,7 +4472,7 @@ CRITICAL INTEGRITY RULES:
 - Return ONE single quote with itemized "lineItems" — NO "tiers" array!
 - NEVER invent fake star ratings, fake review counts, fake testimonials, fake "20 years experience", fake awards, or fake street addresses (use "To be confirmed" if absent).
 - NEVER invent discounts or warranties that contradict what the tradie wrote.
-- Rewrite every rough task into crisp, **outcome-focused line item descriptions** (what it DOES for the client — e.g. "Supply & install heavy-duty brass mixer tap — smooth drip-free flow & long-life reliability" instead of "swap tap").
+- Rewrite every rough task into crisp, **outcome-focused line item descriptions** matching ${tradeType} (what it DOES for the client — e.g. "Supply & complete requested ${tradeType} work with clean, durable finish & full handover check" instead of rough shorthand).
 - Make accepting absurdly easy (1 short line to reply YES).
 
 Return ONLY valid JSON:
@@ -4277,7 +4483,7 @@ Return ONLY valid JSON:
   "clientName": "Extracted client name or 'Valued Client'",
   "clientContact": "Extracted email/phone or ''",
   "propertyAddress": "Extracted address or 'To be confirmed'",
-  "jobTitle": "Magnetic outcome-focused headline (e.g. 'Complete Kitchen Mixer Upgrade — Done Right First Time')",
+  "jobTitle": "Magnetic outcome-focused headline tailored strictly to ${tradeType}",
   "heroPitch": "2-3 warm, persuasive sentences reflecting the client's exact job, the clean result they'll enjoy, and why getting it sorted properly saves money & headaches.",
   "costOfWaiting": "1 honest, practical sentence explaining why delaying this job typically causes bigger disruption, damage, or higher repair costs later.",
   "estimatedTime": "e.g. 2-3 hrs",
@@ -4865,6 +5071,7 @@ Return ONLY valid JSON:
       const invRule = getCountryRule(profile.country || getActiveCountry(profile));
       const invNo = invoiceNumber.trim() || `INV-${Date.now().toString().slice(-5)}`;
       const promptText = `You are SnapTrades's Trade Invoice Assistant for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}, tech: ${profile.techName || 'Technician'}) operating in ${invRule.name} (${invRule.currency}, ${invRule.symbol}, ${invRule.taxName}, ${invRule.bizIdLabel}).
+${buildStrictTradeRule(profile.tradeType || 'Trade Services')}
 Pricing defaults: Callout Fee ${invRule.symbol}${callout}, Hourly Labour ${invRule.symbol}${hourly}/hr, Parts Markup +${markup}%.
 Known inputs (use if provided, or extract from receipts/notes):
 - Invoice #: ${invNo} | Issue Date: ${issueDate} | Due in: ${dueDays} days | ${invRule.taxName} Rate: ${taxRate}%
@@ -5428,7 +5635,7 @@ Return ONLY valid JSON:
         configured: Boolean(creds.googleClientId && creds.googleClientSecret),
         connected: Boolean(conn.gmail?.accessToken),
         email: conn.gmail?.email || '',
-        redirectUri: `${baseUrl}/api/oauth/gmail/callback`,
+        redirectUri: `${baseUrl}/api/oauth/google/callback`,
       },
       xero: {
         configured: Boolean(creds.xeroClientId && creds.xeroClientSecret),
@@ -5468,12 +5675,12 @@ Return ONLY valid JSON:
   }
 
   // Gmail OAuth Start -> Google Consent Screen
-  if (req.method === 'GET' && urlPath === '/api/oauth/gmail/start') {
+  if (req.method === 'GET' && (urlPath === '/api/oauth/gmail/start' || urlPath === '/api/oauth/google/start')) {
     const { googleClientId, googleClientSecret } = getOAuthCredentials();
     if (!googleClientId || !googleClientSecret) {
       return sendHtml(res, 400, '<h2>Gmail connection is temporarily unavailable.</h2><p>Please try again shortly or contact SnapTrades support.</p><p><a href="/">Return to SnapTrades</a></p>');
     }
-    const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/gmail/callback`;
+    const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/google/callback`;
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
       client_id: googleClientId,
       redirect_uri: redirectUri,
@@ -5487,8 +5694,8 @@ Return ONLY valid JSON:
     return;
   }
 
-  // Gmail OAuth Callback
-  if (req.method === 'GET' && urlPath === '/api/oauth/gmail/callback') {
+  // Gmail OAuth Callback (accepts both /google/callback and legacy /gmail/callback)
+  if (req.method === 'GET' && (urlPath === '/api/oauth/google/callback' || urlPath === '/api/oauth/gmail/callback')) {
     try {
       const parsed = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
       const code = parsed.searchParams.get('code');
@@ -5497,7 +5704,7 @@ Return ONLY valid JSON:
       if (!code) return sendHtml(res, 400, '<h2>Missing authorization code.</h2><p><a href="/">Return to SnapTrades</a></p>');
 
       const { googleClientId, googleClientSecret } = getOAuthCredentials();
-      const redirectUri = `${getPublicBaseUrl(req)}/api/oauth/gmail/callback`;
+      const redirectUri = `${getPublicBaseUrl(req)}${urlPath}`;
       const tokRes = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -6916,7 +7123,8 @@ Return ONLY valid JSON: {"text":""}`;
       const callout = Number(profile.calloutFee ?? 95);
       const today = new Date().toISOString().slice(0, 10);
 
-      const plannerPrompt = `You are SnapTrades's Super-Advanced Autonomous Trade Operations Agent for an Australian trade business ("${profile.businessName || 'My Trade Business'}", Trade: ${profile.tradeType || 'Trade'}, Rates: Callout $${callout}, Labour $${hourly}/hr, Parts Markup +${markup}%, Today: ${today}).
+      const plannerPrompt = `You are SnapTrades's Super-Advanced Autonomous Trade Operations Agent for a trade business ("${profile.businessName || 'My Trade Business'}", Trade: ${profile.tradeType || 'Trade'}, Rates: Callout $${callout}, Labour $${hourly}/hr, Parts Markup +${markup}%, Today: ${today}).
+${buildStrictTradeRule(profile.tradeType || 'Trade Services')}
 
 You can ACTUALLY EXECUTE real actions across EVERY SINGLE feature in SnapTrades in sequence. Whatever the tradie asks you to do, plan and return the exact ordered list of actions to carry it out completely in one pass!
 
@@ -6954,7 +7162,7 @@ AVAILABLE ACTIONS (you may chain as many as needed in exact execution order):
 12. "move_item": { "query": "Title, ref, or client name of existing Vault item", "targetFolderName": "Target folder name" }
 13. "schedule_job": { "title": "Job title", "clientName": "...", "phone": "...", "address": "...", "suburb": "...", "date": "YYYY-MM-DD", "startTime": "09:00", "durationMins": 90, "crew": "Van 1", "status": "booked|urgent|quoted", "estValue": "$350", "accessNotes": "Gate code / keys", "partsNeeded": "...", "notes": "..." }
 14. "generate_logo": { "prompt": "EXACT detailed description of the logo or logo edit/upgrade the tradie asked for — keep EVERY detail, colour, icon, mascot, text, and style they requested!", "editExisting": false, "businessName": "Optional business name", "folderName": "Optional Vault folder name to save logo into" } (Set "editExisting": true if the tradie attached a logo image OR asked to improve/upgrade/edit/redesign their current logo!)
-15. "log_receipt": { "supplier": "Store name (if known)", "supplierAbn": "ABN if visible", "date": "YYYY-MM-DD", "totalIncGst": 0, "hasGst": true, "category": "Materials & Parts|Fuel & Vehicle|Tools & Equipment|Subcontractors|Workwear & PPE|Software & Phone|Insurance & Rego|Disposal & Tip Fees|Parking & Tolls|Meals & Crew|Other", "paymentMethod": "Business Card|Personal Card|Cash|Trade Account|Bank Transfer / EFT", "jobTag": "Optional job/client tag", "notes": "Items bought / summary", "saveToVault": true, "folderName": "Optional Vault folder name to save receipt into" } (Use this whenever the tradie attaches a Bunnings/Reece/fuel/supplier receipt photo OR tells you they bought/spent money on materials/fuel/tools!)
+15. "log_receipt": { "supplier": "Store name (if known)", "supplierAbn": "ABN if visible", "date": "YYYY-MM-DD", "totalIncGst": 0, "hasGst": true, "category": "Materials & Parts|Fuel & Vehicle|Tools & Equipment|Subcontractors|Workwear & PPE|Software & Phone|Insurance & Rego|Disposal & Tip Fees|Parking & Tolls|Meals & Crew|Other", "paymentMethod": "Business Card|Personal Card|Cash|Trade Account|Bank Transfer / EFT", "jobTag": "Optional job/client tag", "notes": "Items bought / summary", "saveToVault": true, "folderName": "Optional Vault folder name to save receipt into" } (Use this whenever the tradie attaches a supplier/fuel receipt photo OR tells you they bought/spent money on materials/fuel/tools!)
 16. "export_bas_csv": { "period": "fy_current|q1|q2|q3|q4|fy_prev|all", "category": "all or exact category name" } (Use when the tradie asks for their BAS summary, GST claimable total, or accountant CSV export!)
 17. "move_to_bin": { "targetType": "vault_item|vault_folder|calendar_event|expense", "query": "Title, supplier, client, ref or ID to safely move to Recycle Bin" }
 18. "restore_from_bin": { "query": "Title, client, supplier, category or binId of deleted item currently inside recycleBin to restore" }
@@ -7254,10 +7462,12 @@ Return ONLY valid JSON:
           openActions.push({ kind: 'open_clean_doc', label: '✨ Open Cleaned Document', data: doc });
         } else if (type === 'find_parts') {
           const targetFolder = resolveFolder(args.folderName);
-          const auSups = "Reece, Tradelink, Voltex, Middy's, Rexel, L&H Electrical, Jaycar, Bowens, Dahlsens, Mitre 10 Trade, Stratco, Actrol, Kirby HVACR, Dulux Trade, Inspirations Paint, Beaumont Tiles, National Tiles, BOC Gas & Gear, Blackwoods, Konnect Fasteners, Repco, Supercheap Auto, Bunnings, Total Tools, Sydney Tools, TradeTools, RSEA Safety";
-          const spPrompt = `Identify Australian trade parts & best wholesalers (${auSups}) for: "${args.query || command}" (Trade: ${args.tradeType || profile.tradeType || 'All Trades'}).
+          const effectiveTrade = args.tradeType || profile.tradeType || 'All Trades';
+          const tradeSups = getTradeSuppliersForPrompt(effectiveTrade, nowCountry);
+          const spPrompt = `Identify trade parts/materials & best suppliers (${tradeSups}) for: "${args.query || command}" (Trade: ${effectiveTrade}).
+${buildStrictTradeRule(effectiveTrade)}
 Return ONLY valid JSON:
-{"summaryTitle":"...","identificationNotes":"...","parts":[{"name":"...","specs":"...","qty":"1","searchQuery":"2-5 word search term","estTradePrice":"$...","bestSupplier":"Reece","alternative":"..."}],"pairedConsumables":[{"name":"...","qty":"1","searchQuery":"...","whyNeeded":"..."}],"tradeDeskOrderText":"..."}`;
+{"summaryTitle":"...","identificationNotes":"...","parts":[{"name":"...","specs":"...","qty":"1","searchQuery":"2-5 word search term","estTradePrice":"$...","bestSupplier":"<exact supplier from list above>","alternative":"..."}],"pairedConsumables":[{"name":"...","qty":"1","searchQuery":"...","whyNeeded":"..."}],"tradeDeskOrderText":"..."}`;
           const sfRes = await callVisionJson({ ...aiConfig, promptText: spPrompt, images: planImgs });
           if (targetFolder) {
             upsertVaultEntry({
@@ -7755,18 +7965,22 @@ Return ONLY valid JSON:
       if (!query.trim() && !images.length) {
         return sendJson(res, 400, { ok: false, error: 'Upload a photo of the part/fitting or describe what materials you need.' });
       }
-      const auSuppliers = "Reece, Tradelink, Voltex, Middy's, Rexel, L&H Electrical, Jaycar, Bowens, Dahlsens, Mitre 10 Trade, Stratco, Actrol, Kirby HVACR, Dulux Trade, Inspirations Paint, Beaumont Tiles, National Tiles, BOC Gas & Gear, Blackwoods, Konnect Fasteners, Repco, Supercheap Auto, Bunnings, Total Tools, Sydney Tools, TradeTools, RSEA Safety";
+      const supCountry = normalizeCountry(profile.country || getActiveCountry(profile));
+      const supRule = getCountryRule(supCountry);
+      const effectiveTrade = tradeType || profile.tradeType || 'All Trades';
+      const tradeSuppliers = getTradeSuppliersForPrompt(effectiveTrade, supCountry);
 
-      const promptText = `You are SiteSnap's Master Australian Trade Parts & Wholesaler Sourcing AI for a ${tradeType} business ("${profile.businessName || 'Trade Services'}") operating in Australia (AUD, metric mm/m, AS/NZS standards).
-Major Australian suppliers available: ${auSuppliers}.
+      const promptText = `You are SiteSnap's Master Trade Parts & Wholesaler Sourcing AI for a ${effectiveTrade} business ("${profile.businessName || 'Trade Services'}") operating in ${supRule.name} (${supRule.currency}).
+${buildStrictTradeRule(effectiveTrade)}
+Approved suppliers ONLY for ${effectiveTrade} in ${supRule.name}: ${tradeSuppliers}.
 
 Tradie's request / rough part description: "${query || '(Identify every part/material visible in the attached photos)'}"
 
-Inspect EVERY attached photo (e.g. broken valve, pipe fitting, switchboard breaker, nameplate, bracket, job list, sketch) and the text carefully:
-1. Identify the exact trade parts/materials needed with proper trade terminology and sizing (e.g. mm, BSP, gauge, wattage, grade, finish).
-2. For EVERY part, produce a CLEAN, SHORT 2–5 word "searchQuery" that actually gets real hits on wholesaler websites (e.g. "20mm tempering valve", "15mm brass compression elbow", "1800mm colorbond fence panel" — NO long sentences or filler words!).
+Inspect EVERY attached photo and the text carefully:
+1. Identify the exact ${effectiveTrade} parts/materials needed with proper trade terminology and sizing.
+2. For EVERY part, produce a CLEAN, SHORT 2–5 word "searchQuery" that actually gets real hits on the approved supplier websites above (NO long sentences or filler words!).
 3. Provide a practical backup/alternative part in case the main item is out of stock.
-4. List every paired consumable/accessory needed to install it properly (saves a second counter run).
+4. List every paired consumable/accessory needed for ${effectiveTrade} to finish the job properly.
 5. Write a crisp Trade Desk SMS/Email Click & Collect order list.
 
 Return ONLY valid JSON:
@@ -7776,20 +7990,20 @@ Return ONLY valid JSON:
   "parts": [
     {
       "name": "Exact Trade Part Name",
-      "specs": "Sizing / material / standard spec (e.g. 20mm BSP Brass, AS/NZS 4032)",
+      "specs": "Sizing / material / grade / finish spec",
       "qty": "1",
-      "searchQuery": "20mm tempering valve",
+      "searchQuery": "2-5 word part name",
       "estTradePrice": "$85 - $115",
-      "bestSupplier": "Reece",
+      "bestSupplier": "<choose strictly from approved suppliers above>",
       "alternative": "Compatible brand/model or substitute if out of stock"
     }
   ],
   "pairedConsumables": [
     {
-      "name": "Paired consumable (e.g. Pink Gas/Water PTFE Thread Tape 12mm)",
-      "qty": "1 roll",
-      "searchQuery": "ptfe thread tape",
-      "whyNeeded": "Sealing threaded brass joints"
+      "name": "Paired consumable for this ${effectiveTrade} job",
+      "qty": "1",
+      "searchQuery": "short consumable query",
+      "whyNeeded": "Why it's needed for this job"
     }
   ],
   "tradeDeskOrderText": "Ready-to-SMS/Email trade desk Click & Collect pick-list"
@@ -7876,6 +8090,7 @@ Return ONLY valid JSON:
         return sendJson(res, 400, { ok: false, error: 'Type a rough description of what you did first.' });
       }
       const promptText = `You are a professional Trade Invoice Copywriter for "${profile.businessName || 'Trade Services'}" (${profile.tradeType || 'Trade'}).
+${buildStrictTradeRule(profile.tradeType || 'Trade Services')}
 Turn the tradie's rough shorthand into clear, confident, client-ready invoice wording that justifies the bill and prevents disputes — never invent work or parts that weren't mentioned, and NEVER change any line item quantities or prices.
 
 Tradie's rough notes / description:

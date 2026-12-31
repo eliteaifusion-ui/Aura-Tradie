@@ -32,7 +32,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
   if ($('sup-trade-filter')) $('sup-trade-filter').value = supplyTradeFilter;
 
   function activeSupplyTrade() {
-    return supplyTradeFilter === 'All Trades' ? 'All Trades' : supplyTradeFilter;
+    return supplyTradeFilter === 'All Trades' ? (getProfile().tradeType || 'All Trades') : supplyTradeFilter;
   }
 
   function buyChips(query, bestSupplier = '', max = 4, overrideTrade = null) {
@@ -41,6 +41,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       customSuppliers,
       bestSupplier,
       max,
+      country: getProfile().country || 'AU',
     });
   }
 
@@ -2885,7 +2886,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     const box = $('sup-quick-chips');
     if (!box) return;
     const q = ($('sup-quick-q')?.value || '').trim();
-    const suppliers = getSuppliersForTrade(activeSupplyTrade(), customSuppliers);
+    const suppliers = getSuppliersForTrade(activeSupplyTrade(), customSuppliers, getProfile().country || 'AU');
     box.innerHTML = suppliers
       .map((sup, i) => {
         const url = buildSupplierUrl(sup, q);
@@ -2945,7 +2946,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       return;
     }
     const tradeForTop3 = supplyTradeFilter === 'All Trades' ? getProfile().tradeType : supplyTradeFilter;
-    const top3 = getSuppliersForTrade(tradeForTop3, customSuppliers).slice(0, 3);
+    const top3 = getSuppliersForTrade(tradeForTop3, customSuppliers, getProfile().country || 'AU').slice(0, 3);
     top3.forEach((sup) => window.open(buildSupplierUrl(sup, q), '_blank', 'noopener'));
     showToast(`🚀 Opened ${top3.map((s) => s.name).join(', ')} for "${q}"!`);
   });
@@ -3048,7 +3049,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     out.querySelectorAll('.sup-open-top3').forEach((b) => {
       b.addEventListener('click', () => {
         const q = b.dataset.q || '';
-        const top3 = getSuppliersForTrade(getProfile().tradeType, customSuppliers).slice(0, 3);
+        const top3 = getSuppliersForTrade(getProfile().tradeType, customSuppliers, getProfile().country || 'AU').slice(0, 3);
         top3.forEach((sup) => window.open(buildSupplierUrl(sup, q), '_blank', 'noopener'));
       });
     });
@@ -3062,7 +3063,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       const picked = await chooseVaultFolder?.({ title: '🔐 Save Parts List to Folder' });
       if (!picked) return;
       const links = parts.slice(0, 6).map((pt) => {
-        const topSup = getSuppliersForTrade(getProfile().tradeType, customSuppliers)[0];
+        const topSup = getSuppliersForTrade(getProfile().tradeType, customSuppliers, getProfile().country || 'AU')[0];
     return {
           label: `${pt.name} (${topSup?.name || 'Supplier'})`,
           url: buildSupplierUrl(topSup, pt.searchQuery || pt.name),
