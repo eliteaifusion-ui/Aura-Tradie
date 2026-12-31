@@ -2770,34 +2770,26 @@ async function init() {
     showToast('Downloaded billing CSV!');
   });
 
-  $('btn-send-report-gmail')?.addEventListener('click', async (e) => {
-    const to = $('email-to').value.trim();
-    const subject = $('email-subject').value.trim();
-    const text = $('email-body').value.trim();
-    if (!to) { showToast('Enter the client email address in the "To" box first.'); $('email-to').focus(); return; }
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    btn.textContent = '📧 Sending...';
-    try {
-      const res = await fetch('/api/gmail/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to, subject, text, profile: state.profile }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Email send failed');
-      if (state.currentJob) {
-        state.currentJob.sent = true;
-        await saveJobToVault(state.currentJob);
-        $('btn-mark-sent').textContent = '✅ Sent';
-      }
-      showToast(data.via === 'gmail' ? `📧 Sent via Gmail (${data.from || 'connected account'})!` : '📧 Report emailed! Replies go straight to your email.');
-    } catch (err) {
-      showToast(err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '📧 Email Report';
-    }
+  $('btn-send-report-gmail')?.addEventListener('click', (e) => {
+    window.openEmailComposer?.({
+      title: '📧 Email Job Report',
+      to: $('email-to').value.trim(),
+      subject: $('email-subject').value.trim(),
+      text: $('email-body').value.trim(),
+      profile: state.profile,
+      kind: 'report',
+      triggerBtn: e.currentTarget,
+      onSent: async ({ to, subject, text }) => {
+        if ($('email-to')) $('email-to').value = to;
+        if ($('email-subject')) $('email-subject').value = subject;
+        if ($('email-body')) $('email-body').value = text;
+        if (state.currentJob) {
+          state.currentJob.sent = true;
+          await saveJobToVault(state.currentJob);
+          $('btn-mark-sent').textContent = '✅ Sent';
+        }
+      },
+    });
   });
   $('btn-copy-email').addEventListener('click', async () => {
     await navigator.clipboard.writeText(`Subject: ${$('email-subject').value}\n\n${$('email-body').value}`);
@@ -3302,6 +3294,164 @@ async function init() {
       window.__sitesnapTools?.openInvoiceFromCalendar?.(ev);
     },
   });
+
+function setupEmailComposer() {
+  const modal = $('email-composer-modal');
+  if (!modal) return;
+  let activeOpts = null;
+
+  const setBanner = (msg, isErr = true) => {
+    const el = $('ec-msg');
+    if (!el) return;
+    if (!msg) {
+      el.style.display = 'none';
+      el.textContent = '';
+      return;
+    }
+    el.style.display = 'block';
+    el.style.background = isErr ? 'rgba(239,68,68,0.16)' : 'rgba(16,185,129,0.16)';
+    el.style.border = isErr ? '1px solid rgba(239,68,68,0.4)' : '1px solid rgba(16,185,129,0.4)';
+    el.style.color = isErr ? '#fca5a5' : '#6ee7b7';
+    el.textContent = msg;
+  };
+
+  const closeModal = () => {
+    modal.classList.remove('open');
+    setBanner('');
+    activeOpts = null;
+  };
+
+  $('ec-close')?.addEventListener('click', closeModal);
+  $('ec-cancel')?.addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal.classList.contains('open')) closeModal();
+  });
+
+  window.openEmailComposer = (opts = {}) => {
+    activeOpts = opts;
+    const p = opts.profile || state.profile || {};
+    const biz = String(p.businessName || '').trim();
+    const myEmail = String(p.email || '').trim();
+    const isUS = normalizeCountry(p.country || 'AU') === 'US';
+
+    if ($('ec-title')) $('ec-title').textContent = opts.title || '📧 Send Email';
+    if ($('ec-from-sub')) {
+      const fromLabel = biz ? `${biz} via SnapTrades` : 'SnapTrades';
+      $('ec-from-sub').textContent = myEmail
+        ? `From: ${fromLabel} · Replies go to ${myEmail}`
+        : `From: ${fromLabel} (add your email in Business Profile for replies)`;
+    }
+    if ($('ec-to')) $('ec-to').value = String(opts.to || '').trim();
+    if ($('ec-subject')) $('ec-subject').value = String(opts.subject || '').trim();
+    if ($('ec-body')) $('ec-body').value = String(opts.text || '');
+    setBanner('');
+
+    const badgesEl = $('ec-badges');
+    if (badgesEl) {
+      if (opts.invoice) {
+        const safeName = String(opts.invoice.invoiceNumber || 'Invoice').replace(/[^a-zA-Z0-9-_]/g, '_');
+        const hasPay = /^https?:\/\//i.test(String(opts.invoice.payUrl || '').trim());
+        const pdfPill = `<span class="receipt-pill" style="background:rgba(59,130,246,0.16); color:#93c5fd; border:1px solid rgba(59,130,246,0.35)">📎 Invoice-${escapeHtml(safeName)}.pdf (${isUS ? 'PDF attached' : 'A4 PDF attached'})</span>`;
+        const payPill = hasPay
+          ? `<span class="receipt-pill approved">💳 Pay Now button included</span>`
+          : `<span class="receipt-pill" style="background:rgba(245,158,11,0.12); color:#fde68a; border:1px solid rgba(245,158,11,0.3)">💡 Tip: tap "Create Pay Now Link" to add 1-tap Card &amp; Apple Pay</span>`;
+        badgesEl.innerHTML = pdfPill + payPill;
+        badgesEl.style.display = 'flex';
+      } else {
+        badgesEl.innerHTML = '';
+        badgesEl.style.display = 'none';
+      }
+    }
+
+    const ccWrap = $('ec-cc-wrap');
+    const ccSelf = $('ec-cc-self');
+    const ccLabel = $('ec-cc-label');
+    if (ccWrap && ccSelf && ccLabel) {
+      if (myEmail) {
+        ccWrap.style.display = 'flex';
+        ccSelf.checked = true;
+        ccLabel.textContent = `Send a copy to myself (${myEmail})`;
+      } else {
+        ccWrap.style.display = 'none';
+        ccSelf.checked = false;
+      }
+    }
+
+    const sendBtn = $('ec-send-btn');
+    if (sendBtn) {
+      sendBtn.disabled = false;
+      sendBtn.textContent = '📧 Send Email Now';
+    }
+
+    modal.classList.add('open');
+    setTimeout(() => {
+      if (!$('ec-to')?.value.trim()) $('ec-to')?.focus();
+      else $('ec-send-btn')?.focus();
+    }, 30);
+  };
+
+  $('ec-send-btn')?.addEventListener('click', async () => {
+    if (!activeOpts) return;
+    const toVal = ($('ec-to')?.value || '').trim();
+    const subjVal = ($('ec-subject')?.value || '').trim();
+    const bodyVal = $('ec-body')?.value || '';
+    if (!toVal || !toVal.includes('@') || !toVal.includes('.')) {
+      setBanner('Enter a valid client email address.');
+      $('ec-to')?.focus();
+      return;
+    }
+    if (!subjVal) {
+      setBanner('Enter a subject line before sending.');
+      $('ec-subject')?.focus();
+      return;
+    }
+    const opts = activeOpts;
+    const p = opts.profile || state.profile || {};
+    const sendBtn = $('ec-send-btn');
+    sendBtn.disabled = true;
+    sendBtn.textContent = '⏳ Sending...';
+    setBanner('');
+    try {
+      const res = await fetch('/api/gmail/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: toVal,
+          subject: subjVal,
+          text: bodyVal,
+          invoice: opts.invoice || null,
+          profile: p,
+          ccSelf: Boolean($('ec-cc-self')?.checked),
+          kind: opts.kind || '',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Email send failed');
+      await opts.onSent?.({ to: toVal, subject: subjVal, text: bodyVal, data });
+      closeModal();
+      const triggerBtn = opts.triggerBtn;
+      if (triggerBtn) {
+        const origText = triggerBtn.dataset.origLabel || (triggerBtn.textContent !== '✅ Emailed' ? triggerBtn.textContent : '📧 Email');
+        triggerBtn.dataset.origLabel = origText;
+        triggerBtn.textContent = '✅ Emailed';
+        setTimeout(() => {
+          triggerBtn.textContent = triggerBtn.dataset.origLabel || origText;
+        }, 3500);
+      }
+      showToast(`📧 Sent to ${toVal}${data.bccSelf ? ' (+ copy to you)' : ''}!`);
+    } catch (err) {
+      setBanner(err.message || 'Could not send email.');
+    } finally {
+      sendBtn.disabled = false;
+      sendBtn.textContent = '📧 Send Email Now';
+    }
+  });
+}
+
+  setupEmailComposer();
 
   window.__tradieSnapSaas = initSaasPlatform({
     $,

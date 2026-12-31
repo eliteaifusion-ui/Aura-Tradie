@@ -5880,8 +5880,12 @@ Return ONLY valid JSON:
   if (req.method === 'POST' && urlPath === '/api/gmail/send') {
     try {
       const body = await readJsonBody(req);
-      const { to = '', subject = '', text = '', invoice = null, profile = {} } = body;
-      if (!to.trim() || !subject.trim()) {
+      const { to = '', subject = '', text = '', invoice = null, profile = {}, ccSelf = false, kind = '' } = body;
+      const toTrim = String(to || '').trim();
+      if (!toTrim || !toTrim.includes('@') || !toTrim.includes('.')) {
+        return sendJson(res, 400, { ok: false, error: 'Enter a valid client email address.' });
+      }
+      if (!String(subject || '').trim()) {
         return sendJson(res, 400, { ok: false, error: 'Enter recipient email address and subject first.' });
       }
       let attachment = null;
@@ -5905,8 +5909,8 @@ Return ONLY valid JSON:
         const conn = loadConnections();
         const raw = buildMimeEmailRaw({
           from: conn.gmail?.email || '',
-          to: to.trim(),
-          subject: subject.trim(),
+          to: toTrim,
+          subject: String(subject).trim(),
           text,
           attachment,
         });
@@ -5933,19 +5937,83 @@ Return ONLY valid JSON:
       const fromAddr = angleMatch ? angleMatch[1].trim() : (rawFrom.includes('@') ? rawFrom : 'noreply@snaptrades.io');
       const resendUrl = String(process.env.RESEND_API_URL || 'https://api.resend.com/emails').trim();
       const activeU = getActiveUser();
+      const isUS = normalizeCountry(profile?.country || activeU?.country || 'AU') === 'US';
       const bizName = String(profile?.businessName || activeU?.profile?.businessName || activeU?.businessName || '').replace(/["<>]/g, '').trim();
+      const bizPhone = String(profile?.phone || activeU?.profile?.phone || '').trim();
+      const accent = /^#[0-9a-fA-F]{6}$/.test(String(profile?.accentColor || '').trim()) ? String(profile.accentColor).trim() : '#f59e0b';
       const fromHeader = bizName ? `${bizName} via SnapTrades <${fromAddr}>` : rawFrom;
       const replyToEmail = String(profile?.email || activeU?.email || activeU?.profile?.email || '').trim();
+      const docKind = String(kind || (invoice ? 'invoice' : 'message')).trim().toLowerCase();
+      const badgeLabel = docKind === 'invoice'
+        ? (isUS ? 'INVOICE' : 'TAX INVOICE')
+        : docKind === 'quote'
+          ? 'QUOTE'
+          : docKind === 'booking'
+            ? 'BOOKING CONFIRMED'
+            : docKind === 'report'
+              ? 'JOB REPORT'
+              : 'MESSAGE';
+      const contactLine = [bizPhone, replyToEmail].filter(Boolean).join(' · ');
       const safeText = String(text || '');
-      const htmlBody = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;font-size:15px;line-height:1.55">${escapeHtml(safeText).replace(/\r?\n/g, '<br/>')}<hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0 12px"/><p style="font-size:12px;color:#64748b;margin:0">Sent via SnapTrades on behalf of ${escapeHtml(bizName || 'your tradesperson')}.${replyToEmail.includes('@') ? ` Replies go directly to ${escapeHtml(replyToEmail)}.` : ''}</p></div>`;
+      let invoiceBlockHtml = '';
+      if (invoice) {
+        const invNum = String(invoice.invoiceNumber || '').trim();
+        const invTitle = String(invoice.jobTitle || '').trim();
+        const invDue = String(invoice.dueDate || '').trim();
+        const invTotalNum = Number(invoice.total || 0);
+        const invTotalStr = `$${invTotalNum.toFixed(2)} ${isUS ? 'USD' : 'AUD'}`;
+        const payUrlRaw = String(invoice.payUrl || '').trim();
+        const hasSafePayUrl = /^https?:\/\//i.test(payUrlRaw);
+        const payBtnHtml = hasSafePayUrl
+          ? `<div style="margin-top:14px;text-align:center"><a href="${escapeHtml(payUrlRaw)}" style="display:inline-block;background:#16a34a;color:#ffffff;text-decoration:none;font-weight:800;font-size:15px;padding:13px 24px;border-radius:10px">💳 Pay Now — $${invTotalNum.toFixed(2)} (Card &amp; Apple Pay)</a></div>`
+          : '';
+        const attachNote = attachment
+          ? `<div style="margin-top:12px;font-size:12.5px;color:#475569">📎 Your itemized ${isUS ? 'PDF invoice' : 'A4 Tax Invoice PDF'} (${escapeHtml(attachment.filename)}) is attached.</div>`
+          : '';
+        invoiceBlockHtml = `<div style="margin-top:20px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:16px">
+          <table style="width:100%;border-collapse:collapse;font-size:13.5px;color:#0f172a">
+            ${invNum ? `<tr><td style="padding:3px 0;color:#64748b">Invoice #</td><td style="padding:3px 0;text-align:right;font-weight:700">${escapeHtml(invNum)}</td></tr>` : ''}
+            ${invTitle ? `<tr><td style="padding:3px 0;color:#64748b">Job</td><td style="padding:3px 0;text-align:right;font-weight:600">${escapeHtml(invTitle)}</td></tr>` : ''}
+            ${invDue ? `<tr><td style="padding:3px 0;color:#64748b">Due Date</td><td style="padding:3px 0;text-align:right;font-weight:600">${escapeHtml(invDue)}</td></tr>` : ''}
+            <tr><td style="padding:8px 0 2px;border-top:1px solid #cbd5e1;font-weight:800;font-size:15px">Total Due</td><td style="padding:8px 0 2px;border-top:1px solid #cbd5e1;text-align:right;font-weight:900;font-size:17px">${escapeHtml(invTotalStr)}</td></tr>
+          </table>
+          ${payBtnHtml}
+          ${attachNote}
+        </div>`;
+      }
+      const htmlBody = `<div style="background:#f1f5f9;padding:20px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif">
+        <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden">
+          <div style="background:#0f172a;padding:20px 24px;border-bottom:4px solid ${escapeHtml(accent)};color:#ffffff">
+            <table style="width:100%;border-collapse:collapse"><tr>
+              <td style="vertical-align:top">
+                <div style="font-size:19px;font-weight:800;color:#ffffff">${escapeHtml(bizName || 'SnapTrades')}</div>
+                ${contactLine ? `<div style="font-size:12.5px;color:#cbd5e1;margin-top:3px">${escapeHtml(contactLine)}</div>` : ''}
+              </td>
+              <td style="vertical-align:top;text-align:right;white-space:nowrap">
+                <span style="display:inline-block;background:${escapeHtml(accent)};color:#0f172a;font-size:11px;font-weight:800;letter-spacing:.05em;padding:4px 9px;border-radius:999px">${escapeHtml(badgeLabel)}</span>
+              </td>
+            </tr></table>
+          </div>
+          <div style="padding:22px 24px;color:#0f172a;font-size:15px;line-height:1.6">
+            ${escapeHtml(safeText).replace(/\r?\n/g, '<br/>')}
+            ${invoiceBlockHtml}
+          </div>
+          <div style="padding:14px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b">
+            Sent via SnapTrades on behalf of ${escapeHtml(bizName || 'your tradesperson')}.${replyToEmail.includes('@') ? ` Replies go directly to ${escapeHtml(replyToEmail)}.` : ''}
+          </div>
+        </div>
+      </div>`;
       const resendPayload = {
         from: fromHeader,
-        to: [to.trim()],
-        subject: subject.trim(),
+        to: [toTrim],
+        subject: String(subject).trim(),
         text: safeText,
         html: htmlBody,
       };
       if (replyToEmail.includes('@')) resendPayload.reply_to = replyToEmail;
+      if (Boolean(ccSelf) && replyToEmail.includes('@') && replyToEmail.toLowerCase() !== toTrim.toLowerCase()) {
+        resendPayload.bcc = [replyToEmail];
+      }
       if (attachment) {
         resendPayload.attachments = [{ filename: attachment.filename, content: attachment.base64 }];
       }
@@ -5962,7 +6030,7 @@ Return ONLY valid JSON:
         console.error('[SnapTrades Resend Send]', rResend.status, rData);
         return sendJson(res, 502, { ok: false, error: rData.message || rData.error?.message || `Email send failed (${rResend.status})` });
       }
-      return sendJson(res, 200, { ok: true, id: rData.id || 'sent', from: fromHeader, via: 'resend', replyTo: replyToEmail });
+      return sendJson(res, 200, { ok: true, id: rData.id || 'sent', from: fromHeader, via: 'resend', replyTo: replyToEmail, bccSelf: Boolean(resendPayload.bcc) });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
     }

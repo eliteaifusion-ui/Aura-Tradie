@@ -716,32 +716,16 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
     });
 
     $('q-to-invoice')?.addEventListener('click', convertQuoteToInvoice);
-    $('q-send-gmail')?.addEventListener('click', async (e) => {
-      const to = prompt('Enter client email address to email this quote:', '');
-      if (!to || !to.trim()) return;
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = '📧 Sending...';
-      try {
-        const res = await fetch('/api/gmail/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            to: to.trim(),
-            subject: q.clientEmail?.subject || `Quote ${q.quoteRef} — ${q.jobTitle}`,
-            text: q.clientEmail?.body || '',
-            profile: getProfile(),
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || 'Email send failed');
-        showToast(data.via === 'gmail' ? `📧 Quote sent via Gmail (${data.from || ''})!` : '📧 Quote emailed! Replies go straight to your email.');
-      } catch (err) {
-        showToast(err.message);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '📧 Email Quote';
-      }
+    $('q-send-gmail')?.addEventListener('click', (e) => {
+      window.openEmailComposer?.({
+        title: '📧 Email Quote',
+        to: (q.clientEmail || '').trim(),
+        subject: q.clientEmail?.subject || `Quote ${q.quoteRef} — ${q.jobTitle}`,
+        text: q.clientEmail?.body || '',
+        profile: getProfile(),
+        kind: 'quote',
+        triggerBtn: e.currentTarget,
+      });
     });
     $('q-save-vault')?.addEventListener('click', async () => {
       const picked = await chooseVaultFolder?.({ title: '🔐 Save Quote to Folder' });
@@ -2117,7 +2101,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           <button class="btn btn-primary btn-sm" type="button" id="inv-create-paylink" style="background:#f59e0b; color:#11161c">💳 ${inv.payUrl ? 'Pay Link Ready' : 'Create Pay Now Link'}</button>
           <button class="btn btn-success btn-sm" type="button" id="inv-push-xero" style="background:#0ea5e9; color:#06202e${isUS ? '; display:none' : ''}">💚 Push Draft to Xero</button>
           <button class="btn btn-success btn-sm" type="button" id="inv-push-qbo" style="background:#2ca01c; color:#ffffff${isUS ? '' : '; display:none'}">🟢 Push to QuickBooks</button>
-          <button class="btn btn-primary btn-sm" type="button" id="inv-send-gmail">📧 Email Invoice + PDF</button>
+          <button class="btn btn-success btn-sm" type="button" id="inv-send-gmail">📧 Email Invoice + PDF</button>
           <button class="btn btn-purple btn-sm" type="button" id="inv-save-vault">🔐 Save to Vault</button>
           <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-email">📋 Copy Email</button>
           <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-sms">💬 Copy SMS</button>
@@ -2547,41 +2531,25 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       }
     });
 
-    $('inv-send-gmail').addEventListener('click', async (e) => {
+    $('inv-send-gmail').addEventListener('click', (e) => {
       calcInvoiceTotals(activeInvoice);
-      let to = (activeInvoice.clientEmail || '').trim();
-      if (!to) {
-        to = prompt('Enter client email address to email this Invoice + PDF:', '') || '';
-      }
-      if (!to.trim()) return;
-      activeInvoice.clientEmail = to.trim();
-      if ($('inv-ed-email')) $('inv-ed-email').value = to.trim();
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = '📧 Sending...';
-      try {
-        const subj = activeInvoice.clientEmailDraft?.subject || `Invoice ${activeInvoice.invoiceNumber} — ${activeInvoice.jobTitle}`;
-        const bodyTxt = $('inv-email-draft')?.value || activeInvoice.clientEmailDraft?.body || '';
-        const res = await fetch('/api/gmail/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            to: to.trim(),
-            subject: subj,
-            text: bodyTxt,
-            invoice: activeInvoice,
-            profile: getProfile(),
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || 'Email send failed');
-        showToast(data.via === 'gmail' ? `📧 Sent Invoice PDF via Gmail (${data.from || ''})!` : '📧 Invoice PDF emailed! Replies go straight to your email.');
-      } catch (err) {
-        showToast(err.message);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '📧 Email Invoice + PDF';
-      }
+      const subj = activeInvoice.clientEmailDraft?.subject || `Invoice ${activeInvoice.invoiceNumber} — ${activeInvoice.jobTitle}`;
+      const bodyTxt = $('inv-email-draft')?.value || activeInvoice.clientEmailDraft?.body || '';
+      window.openEmailComposer?.({
+        title: `📧 Email Invoice ${activeInvoice.invoiceNumber} + PDF`,
+        to: (activeInvoice.clientEmail || '').trim(),
+        subject: subj,
+        text: bodyTxt,
+        invoice: activeInvoice,
+        profile: getProfile(),
+        kind: 'invoice',
+        triggerBtn: e.currentTarget,
+        onSent({ to, text }) {
+          activeInvoice.clientEmail = to;
+          if ($('inv-ed-email')) $('inv-ed-email').value = to;
+          if ($('inv-email-draft')) $('inv-email-draft').value = text;
+        },
+      });
     });
 
     $('inv-save-vault').addEventListener('click', async () => {

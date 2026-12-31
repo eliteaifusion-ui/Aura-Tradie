@@ -1404,36 +1404,24 @@ export function initSmartCalendar({
     await navigator.clipboard.writeText(buildReminderSms(editingEvent));
     showToast('🔔 Reminder SMS copied!');
   });
-  $('cal-act-gmail')?.addEventListener('click', async (e) => {
+  $('cal-act-gmail')?.addEventListener('click', (e) => {
     if (!editingEvent) return;
     const ev = editingEvent;
-    const to = ($('cal-f-email')?.value || ev.clientEmail || '').trim() || prompt('Enter client email address for booking confirmation:', '');
-    if (!to || !to.trim()) return;
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    btn.textContent = '📧 Sending...';
-    try {
-      const p = getProfile();
-      const dStr = parseIsoDate(ev.date).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-      const res = await fetch('/api/gmail/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: to.trim(),
-          subject: `Booking Confirmed: ${ev.title} — ${dStr} at ${fmt12h(ev.startTime)}`,
-          text: `Hi ${ev.clientName || 'there'},\n\nThis is a quick confirmation from ${p.businessName || 'our team'} for your upcoming job:\n\nJob: ${ev.title}\nDate: ${dStr}\nArrival Time: ${fmt12h(ev.startTime)}\nAddress: ${[ev.address, ev.suburb].filter(Boolean).join(', ') || 'As discussed'}\n${ev.estValue ? `Estimated Cost: ${ev.estValue}\n` : ''}\nIf you need to reschedule or add any access notes, simply reply to this email or call ${p.phone || 'us'}.\n\nThanks,\n${p.businessName || 'SnapTrades'}`,
-          profile: p,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Email send failed');
-      showToast(data.via === 'gmail' ? `📧 Booking confirmation sent via Gmail (${data.from || ''})!` : '📧 Booking confirmation emailed! Replies go straight to your email.');
-    } catch (err) {
-      showToast(err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '📧 Email Confirmation';
-    }
+    const p = getProfile();
+    const isUS = String(p.country || '').toUpperCase() === 'US';
+    const dStr = parseIsoDate(ev.date).toLocaleDateString(isUS ? 'en-US' : 'en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    window.openEmailComposer?.({
+      title: '📧 Email Booking Confirmation',
+      to: ($('cal-f-email')?.value || ev.clientEmail || '').trim(),
+      subject: `Booking Confirmed: ${ev.title} — ${dStr} at ${fmt12h(ev.startTime)}`,
+      text: `Hi ${ev.clientName || 'there'},\n\nThis is a quick confirmation from ${p.businessName || 'our team'} for your upcoming job:\n\nJob: ${ev.title}\nDate: ${dStr}\nArrival Time: ${fmt12h(ev.startTime)}\nAddress: ${[ev.address, ev.suburb].filter(Boolean).join(', ') || 'As discussed'}\n${ev.estValue ? `Estimated Cost: ${ev.estValue}\n` : ''}\nIf you need to reschedule or add any access notes, simply reply to this email or call ${p.phone || 'us'}.\n\nThanks,\n${p.businessName || 'SnapTrades'}`,
+      profile: p,
+      kind: 'booking',
+      triggerBtn: e.currentTarget,
+      onSent({ to }) {
+        if ($('cal-f-email') && !$('cal-f-email').value.trim()) $('cal-f-email').value = to;
+      },
+    });
   });
   $('cal-act-ics')?.addEventListener('click', () => {
     if (!editingEvent) return;
