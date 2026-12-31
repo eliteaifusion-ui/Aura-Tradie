@@ -3420,7 +3420,7 @@ async function handleRequest(req, res) {
     }
   }
 
-  // Forgot Password (Step 1: Send 6-digit reset code via Resend API)
+  // Forgot Password (Option 1: 1-Click Email Reset Link via Resend API)
   if (req.method === 'POST' && urlPath === '/api/auth/forgot-password') {
     try {
       const body = await readJsonBody(req);
@@ -3437,11 +3437,14 @@ async function handleRequest(req, res) {
         });
       }
 
-      if (!globalThis.__pwResetCodes) globalThis.__pwResetCodes = new Map();
-      const store = globalThis.__pwResetCodes;
-      const existing = store.get(email);
-      if (existing && Date.now() - existing.sentAt < 45 * 1000) {
-        return sendJson(res, 429, { ok: false, error: 'Please wait a moment before requesting another reset code.' });
+      if (!globalThis.__pwResetTokens) globalThis.__pwResetTokens = new Map();
+      if (!globalThis.__pwResetSentAt) globalThis.__pwResetSentAt = new Map();
+      const tokens = globalThis.__pwResetTokens;
+      const sentAtMap = globalThis.__pwResetSentAt;
+
+      const lastSent = sentAtMap.get(email) || 0;
+      if (Date.now() - lastSent < 45 * 1000) {
+        return sendJson(res, 429, { ok: false, error: 'Please wait a moment before requesting another reset link.' });
       }
 
       let found = loadUsers().find((u) => u.email === email) || null;
@@ -3450,30 +3453,37 @@ async function handleRequest(req, res) {
       }
 
       if (found) {
-        const code = String(crypto.randomInt(100000, 1000000));
-        const codeHash = crypto.createHash('sha256').update(`${email}:${code}`).digest();
-        if (store.size >= 500) {
-          const oldest = store.keys().next().value;
-          if (oldest) store.delete(oldest);
+        const token = crypto.randomBytes(32).toString('hex');
+        const tokenHashHex = crypto.createHash('sha256').update(token).digest('hex');
+        if (tokens.size >= 500) {
+          const oldest = tokens.keys().next().value;
+          if (oldest) tokens.delete(oldest);
         }
-        store.set(email, {
-          codeHash,
-          expiresAt: Date.now() + 15 * 60 * 1000,
-          attempts: 0,
-          sentAt: Date.now(),
+        if (sentAtMap.size >= 500) {
+          const oldest = sentAtMap.keys().next().value;
+          if (oldest) sentAtMap.delete(oldest);
+        }
+        tokens.set(tokenHashHex, {
+          email,
+          expiresAt: Date.now() + 30 * 60 * 1000,
         });
+        sentAtMap.set(email, Date.now());
 
+        const resetUrl = `${getPublicBaseUrl(req)}/reset-password?token=${encodeURIComponent(token)}`;
         const resendFrom = String(process.env.RESEND_FROM || 'SnapTrades <noreply@snaptrades.io>').trim();
         const resendUrl = String(process.env.RESEND_API_URL || 'https://api.resend.com/emails').trim();
         const emailHtml = `
           <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:520px;margin:0 auto;background:#0f151e;color:#f3f6fa;border:1px solid #253344;border-radius:14px;padding:28px">
             <div style="font-size:20px;font-weight:800;color:#fbbf24;margin-bottom:10px">⚡ SnapTrades</div>
-            <h2 style="margin:0 0 10px;font-size:20px;color:#ffffff">Your Password Reset Code</h2>
-            <p style="margin:0 0 18px;font-size:14px;color:#cbd5e1;line-height:1.5">Enter this 6-digit code in SnapTrades to reset your password and sign right back in:</p>
-            <div style="background:#1b2532;border:1px solid #f59e0b;border-radius:10px;padding:16px;text-align:center;font-size:32px;font-weight:900;letter-spacing:8px;color:#fde68a;margin-bottom:18px">${code}</div>
-            <p style="margin:0;font-size:12.5px;color:#94a3b8;line-height:1.5">This code expires in <strong>15 minutes</strong> and can only be used once. If you didn't request this, you can safely ignore this email.</p>
+            <h2 style="margin:0 0 10px;font-size:21px;color:#ffffff">Reset Your Password</h2>
+            <p style="margin:0 0 20px;font-size:14.5px;color:#cbd5e1;line-height:1.55">Tap the button below to choose a new password for your SnapTrades account — no code to type.</p>
+            <div style="text-align:center;margin:22px 0">
+              <a href="${escapeHtml(resetUrl)}" style="display:inline-block;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#0b0f14;text-decoration:none;font-weight:800;font-size:15.5px;padding:14px 26px;border-radius:11px">🔐 Reset My Password</a>
+            </div>
+            <p style="margin:18px 0 8px;font-size:12.5px;color:#94a3b8;line-height:1.5">This link expires in <strong>30 minutes</strong> and can only be used once. If you didn't request this, you can safely ignore this email.</p>
+            <p style="margin:0;font-size:11.5px;color:#64748b;word-break:break-all">${escapeHtml(resetUrl)}</p>
           </div>`;
-        const emailText = `Your SnapTrades password reset code is: ${code}\n\nThis code expires in 15 minutes and can only be used once.\nIf you didn't request this, you can safely ignore this email.`;
+        const emailText = `Reset your SnapTrades password using this 1-click link (expires in 30 minutes, single use):\n\n${resetUrl}\n\nIf you didn't request this, you can safely ignore this email.`;
 
         let sentOk = false;
         try {
@@ -3486,7 +3496,7 @@ async function handleRequest(req, res) {
             body: JSON.stringify({
               from: resendFrom,
               to: [email],
-              subject: `${code} is your SnapTrades password reset code`,
+              subject: 'Reset your SnapTrades password',
               html: emailHtml,
               text: emailText,
             }),
@@ -3496,31 +3506,149 @@ async function handleRequest(req, res) {
         } catch { sentOk = false; }
 
         if (!sentOk) {
-          store.delete(email);
+          tokens.delete(tokenHashHex);
+          sentAtMap.delete(email);
           return sendJson(res, 502, { ok: false, error: 'Could not send reset email right now. Please try again in a moment.' });
         }
       }
 
       return sendJson(res, 200, {
         ok: true,
-        message: 'If an account exists for that email, we sent a 6-digit reset code. Check your inbox (and spam folder).',
+        message: 'If an account exists for that email, we sent a 1-click reset link. Check your inbox (and spam folder).',
       });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
     }
   }
 
-  // Forgot Password (Step 2: Verify 6-digit code, reset password & sign in)
+  // Public 1-Click Reset Password Page (opened from email button)
+  if (req.method === 'GET' && urlPath === '/reset-password') {
+    const parsedUrl = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+    const rawToken = String(parsedUrl.searchParams.get('token') || '').trim();
+    const tokenHashHex = rawToken ? crypto.createHash('sha256').update(rawToken).digest('hex') : '';
+    const rec = tokenHashHex ? globalThis.__pwResetTokens?.get(tokenHashHex) : null;
+    const isValid = Boolean(rec && Date.now() <= rec.expiresAt);
+    if (rec && !isValid) globalThis.__pwResetTokens.delete(tokenHashHex);
+
+    const html = isValid
+      ? `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f14" />
+  <title>Reset Your Password — SnapTrades</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:#070a0f;color:#f3f6fa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;display:grid;place-items:center;padding:24px 16px}
+    .card{width:100%;max-width:420px;background:#0f151e;border:1px solid #253344;border-radius:16px;padding:28px 24px;box-shadow:0 22px 60px rgba(0,0,0,0.55)}
+    .brand{font-size:19px;font-weight:800;color:#fbbf24;margin-bottom:8px}
+    h1{margin:0 0 6px;font-size:22px}
+    p{margin:0 0 18px;font-size:13.5px;color:#94a3b8;line-height:1.5}
+    label{display:block;font-size:12px;font-weight:700;color:#cbd5e1;margin-bottom:5px}
+    input[type=password],input[type=text]{width:100%;padding:12px 13px;border-radius:10px;border:1px solid #334155;background:#16202d;color:#f8fafc;font-size:16px;margin-bottom:13px}
+    .show{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#94a3b8;margin-bottom:16px;cursor:pointer;user-select:none}
+    .show input{width:16px;height:16px;accent-color:#f59e0b}
+    button{width:100%;border:none;border-radius:11px;padding:13px 16px;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#0b0f14;font-weight:800;font-size:15.5px;cursor:pointer}
+    button:disabled{opacity:0.65}
+    .msg{display:none;padding:10px 12px;border-radius:9px;font-size:13px;font-weight:700;margin-bottom:13px}
+    .msg.err{display:block;background:rgba(239,68,68,0.16);color:#fca5a5;border:1px solid rgba(239,68,68,0.35)}
+    .msg.ok{display:block;background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(16,185,129,0.35)}
+    a.back{display:inline-block;margin-top:14px;font-size:13px;color:#fbbf24;text-decoration:none;font-weight:700}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">⚡ SnapTrades</div>
+    <h1>Set Your New Password</h1>
+    <p>Choose a new password for <strong>${escapeHtml(rec.email)}</strong>. You'll be signed straight in right after.</p>
+    <div id="msg" class="msg"></div>
+    <form id="rp-form">
+      <label for="new-pw">New Password</label>
+      <input id="new-pw" type="password" autocomplete="new-password" placeholder="At least 6 characters" required minlength="6" />
+      <label for="confirm-pw">Confirm New Password</label>
+      <input id="confirm-pw" type="password" autocomplete="new-password" placeholder="Re-enter new password" required minlength="6" />
+      <label class="show"><input type="checkbox" id="show-pw" /> Show passwords</label>
+      <button type="submit" id="save-btn">🔐 Save New Password &amp; Sign In</button>
+    </form>
+    <a class="back" href="/">← Back to SnapTrades</a>
+  </div>
+  <script>
+    var token = ${JSON.stringify(rawToken)};
+    var n = document.getElementById('new-pw');
+    var c = document.getElementById('confirm-pw');
+    var msg = document.getElementById('msg');
+    var btn = document.getElementById('save-btn');
+    document.getElementById('show-pw').addEventListener('change', function (e) {
+      var t = e.target.checked ? 'text' : 'password';
+      n.type = t; c.type = t;
+    });
+    function show(text, ok) {
+      msg.className = 'msg ' + (ok ? 'ok' : 'err');
+      msg.textContent = text;
+    }
+    document.getElementById('rp-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (n.value.length < 6) { show('New password must be at least 6 characters.', false); return; }
+      if (n.value !== c.value) { show('New passwords do not match.', false); return; }
+      btn.disabled = true; btn.textContent = 'Saving...';
+      try {
+        var r = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: token, newPassword: n.value, confirmPassword: c.value })
+        });
+        var d = await r.json().catch(function () { return {}; });
+        if (!r.ok || !d.ok) throw new Error(d.error || 'Could not reset password.');
+        show('✅ Password updated! Opening SnapTrades...', true);
+        setTimeout(function () { window.location.replace('/'); }, 700);
+      } catch (err) {
+        show(err.message, false);
+        btn.disabled = false; btn.textContent = '🔐 Save New Password & Sign In';
+      }
+    });
+  </script>
+</body>
+</html>`
+      : `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f14" />
+  <title>Reset Link Expired — SnapTrades</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:#070a0f;color:#f3f6fa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;display:grid;place-items:center;padding:24px 16px}
+    .card{width:100%;max-width:420px;background:#0f151e;border:1px solid #253344;border-radius:16px;padding:28px 24px;text-align:center}
+    .brand{font-size:19px;font-weight:800;color:#fbbf24;margin-bottom:8px}
+    h1{margin:0 0 8px;font-size:21px}
+    p{margin:0 0 20px;font-size:14px;color:#94a3b8;line-height:1.5}
+    a{display:inline-block;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#0b0f14;text-decoration:none;font-weight:800;font-size:14.5px;padding:12px 20px;border-radius:10px}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">⚡ SnapTrades</div>
+    <h1>Reset Link Expired or Invalid</h1>
+    <p>This password reset link has expired or already been used. Go back to Sign In and tap <strong>Forgot password?</strong> to get a fresh 1-click link.</p>
+    <a href="/">← Back to SnapTrades</a>
+  </div>
+</body>
+</html>`;
+    return sendHtml(res, 200, html);
+  }
+
+  // Forgot Password (Option 1: Consume single-use token, update password & sign in)
   if (req.method === 'POST' && urlPath === '/api/auth/reset-password') {
     try {
       const body = await readJsonBody(req);
-      const email = String(body.email || '').trim().toLowerCase();
-      const code = String(body.code || '').replace(/\s+/g, '');
+      const rawToken = String(body.token || '').trim();
       const newPassword = String(body.newPassword || '');
       const confirmPassword = body.confirmPassword !== undefined ? String(body.confirmPassword || '') : undefined;
 
-      if (!email || !/^\d{6}$/.test(code)) {
-        return sendJson(res, 400, { ok: false, error: 'Enter the 6-digit code sent to your email.' });
+      if (!rawToken || !/^[a-f0-9]{32,128}$/i.test(rawToken)) {
+        return sendJson(res, 400, { ok: false, error: 'This reset link has expired or already been used. Please request a new one.' });
       }
       if (newPassword.length < 6) {
         return sendJson(res, 400, { ok: false, error: 'New password must be at least 6 characters.' });
@@ -3532,24 +3660,17 @@ async function handleRequest(req, res) {
         return sendJson(res, 400, { ok: false, error: 'New passwords do not match.' });
       }
 
-      const store = globalThis.__pwResetCodes;
-      const rec = store?.get(email);
+      const tokenHashHex = crypto.createHash('sha256').update(rawToken).digest('hex');
+      const tokens = globalThis.__pwResetTokens;
+      const rec = tokens?.get(tokenHashHex);
       if (!rec || Date.now() > rec.expiresAt) {
-        if (rec) store.delete(email);
-        return sendJson(res, 400, { ok: false, error: 'Reset code expired or invalid. Please request a new code.' });
-      }
-      if (rec.attempts >= 5) {
-        store.delete(email);
-        return sendJson(res, 429, { ok: false, error: 'Too many incorrect attempts. Please request a new reset code.' });
-      }
-      rec.attempts += 1;
-      const submittedHash = crypto.createHash('sha256').update(`${email}:${code}`).digest();
-      if (submittedHash.length !== rec.codeHash.length || !crypto.timingSafeEqual(submittedHash, rec.codeHash)) {
-        return sendJson(res, 400, { ok: false, error: 'Incorrect reset code. Double-check the 6-digit code from your email.' });
+        if (rec) tokens.delete(tokenHashHex);
+        return sendJson(res, 400, { ok: false, error: 'This reset link has expired or already been used. Please request a new one.' });
       }
 
-      // Single-use: invalidate immediately on match
-      store.delete(email);
+      // Single-use: invalidate immediately
+      tokens.delete(tokenHashHex);
+      const email = rec.email;
 
       let users = loadUsers();
       let target = users.find((u) => u.email === email) || null;
@@ -3572,13 +3693,13 @@ async function handleRequest(req, res) {
         try { await backupUserToStripe(target); } catch { /* local save already succeeded */ }
       }
 
-      const token = createSessionToken(target);
-      setSessionCookie(res, token, req);
+      const sessionToken = createSessionToken(target);
+      setSessionCookie(res, sessionToken, req);
       return sendJson(res, 200, {
         ok: true,
         user: sanitizeUser(target),
         billing: computeBillingSummary(target, isLocalRequest(req)),
-        message: 'Password reset! You are now signed in.',
+        message: 'Password updated! Signing you in...',
       });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });

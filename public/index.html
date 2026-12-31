@@ -2420,50 +2420,23 @@
     </div>
   </div>
 
-  <!-- FORGOT PASSWORD / RESET CODE MODAL (Web & Mobile) -->
+  <!-- FORGOT PASSWORD / 1-CLICK EMAIL RESET LINK MODAL (Web & Mobile) -->
   <div class="modal-backdrop" id="forgot-pw-modal" style="z-index:12000" role="dialog" aria-modal="true" aria-label="Reset Your Password">
-    <div class="modal-dialog" style="width:min(440px, 95vw)">
+    <div class="modal-dialog" style="width:min(430px, 95vw)">
       <div class="modal-header">
         <div>
           <strong style="font-size:16px">🔐 Reset Your Password</strong>
-          <div style="font-size:12px; color:var(--text-muted)">We'll email you a 6-digit code to set a new password.</div>
+          <div style="font-size:12px; color:var(--text-muted)">We'll email you a 1-click link to set a new password.</div>
         </div>
         <button class="btn btn-ghost btn-sm" type="button" id="fp-close">✕</button>
       </div>
       <div style="padding:18px; display:grid; gap:12px">
         <div id="fp-msg" style="display:none; padding:9px 11px; border-radius:8px; font-size:12.5px; font-weight:700"></div>
-
-        <div id="fp-step1" style="display:grid; gap:12px">
-          <div class="form-group">
-            <label for="fp-email">Account Email</label>
-            <input id="fp-email" type="email" class="field-input" autocomplete="email" placeholder="you@yourbusiness.com" />
-          </div>
-          <button class="btn btn-primary btn-lg" type="button" id="fp-send-btn">📧 Send 6-Digit Reset Code</button>
+        <div class="form-group">
+          <label for="fp-email">Account Email</label>
+          <input id="fp-email" type="email" class="field-input" autocomplete="email" placeholder="you@yourbusiness.com" />
         </div>
-
-        <div id="fp-step2" style="display:none; gap:12px">
-          <div style="font-size:12.5px; color:var(--text-muted)">
-            Enter the 6-digit code sent to <strong id="fp-sent-email" style="color:var(--text)"></strong>
-          </div>
-          <div class="form-group">
-            <label for="fp-code">6-Digit Reset Code</label>
-            <input id="fp-code" type="text" inputmode="numeric" maxlength="6" class="field-input" autocomplete="one-time-code" placeholder="123456" style="letter-spacing:4px; font-weight:800; font-size:18px; text-align:center" />
-          </div>
-          <div class="form-group">
-            <label for="fp-new-pw">New Password</label>
-            <input id="fp-new-pw" type="password" class="field-input" autocomplete="new-password" placeholder="At least 6 characters" />
-          </div>
-          <div class="form-group">
-            <label for="fp-confirm-pw">Confirm New Password</label>
-            <input id="fp-confirm-pw" type="password" class="field-input" autocomplete="new-password" placeholder="Re-enter new password" />
-          </div>
-          <label style="display:inline-flex; align-items:center; gap:7px; font-size:12.5px; color:var(--text-muted); cursor:pointer; user-select:none">
-            <input type="checkbox" id="fp-show-pw" style="width:16px; height:16px; accent-color:#f59e0b" />
-            Show passwords
-          </label>
-          <button class="btn btn-primary btn-lg" type="button" id="fp-reset-btn">🔐 Reset Password &amp; Sign In</button>
-          <button class="btn btn-ghost btn-sm" type="button" id="fp-back-btn">← Send a New Code / Change Email</button>
-        </div>
+        <button class="btn btn-primary btn-lg" type="button" id="fp-send-btn">📧 Send Reset Link</button>
       </div>
     </div>
   </div>
