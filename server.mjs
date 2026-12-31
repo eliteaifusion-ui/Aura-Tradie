@@ -5756,6 +5756,7 @@ Return ONLY valid JSON:
         configured: Boolean(creds.googleClientId && creds.googleClientSecret),
         connected: Boolean(conn.gmail?.accessToken),
         email: conn.gmail?.email || '',
+        resendFallback: Boolean(String(process.env.RESEND_API_KEY || '').trim()),
         redirectUri: `${baseUrl}/api/oauth/google/callback`,
       },
       xero: {
@@ -5875,7 +5876,7 @@ Return ONLY valid JSON:
     return sendJson(res, 200, { ok: true });
   }
 
-  // Send Live Email via Connected Gmail (supports real A4 Invoice PDF attachment!)
+  // Send Live Email via Connected Gmail, with automatic Resend fallback (supports real A4 Invoice PDF attachment!)
   if (req.method === 'POST' && urlPath === '/api/gmail/send') {
     try {
       const body = await readJsonBody(req);
@@ -5883,8 +5884,6 @@ Return ONLY valid JSON:
       if (!to.trim() || !subject.trim()) {
         return sendJson(res, 400, { ok: false, error: 'Enter recipient email address and subject first.' });
       }
-      const accessToken = await getValidGmailToken();
-      const conn = loadConnections();
       let attachment = null;
       if (invoice) {
         const pdfBuf = buildInvoicePdfBuffer(invoice, profile);
@@ -5895,26 +5894,75 @@ Return ONLY valid JSON:
           base64: pdfBuf.toString('base64'),
         };
       }
-      const raw = buildMimeEmailRaw({
-        from: conn.gmail?.email || '',
-        to: to.trim(),
+      let accessToken = '';
+      let gmailErr = null;
+      try {
+        accessToken = await getValidGmailToken();
+      } catch (err) {
+        gmailErr = err;
+      }
+      if (accessToken) {
+        const conn = loadConnections();
+        const raw = buildMimeEmailRaw({
+          from: conn.gmail?.email || '',
+          to: to.trim(),
+          subject: subject.trim(),
+          text,
+          attachment,
+        });
+        const resG = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ raw }),
+        });
+        const data = await resG.json().catch(() => ({}));
+        if (!resG.ok) {
+          return sendJson(res, 502, { ok: false, error: data.error?.message || `Gmail send failed (${resG.status})` });
+        }
+        return sendJson(res, 200, { ok: true, id: data.id || 'sent', from: conn.gmail?.email || '', via: 'gmail' });
+      }
+      const resendKey = String(process.env.RESEND_API_KEY || '').trim();
+      if (!resendKey) {
+        return sendJson(res, 400, { ok: false, error: gmailErr?.message || 'Connect Gmail in Business Profile first.' });
+      }
+      const rawFrom = String(process.env.RESEND_FROM || 'SnapTrades <noreply@snaptrades.io>').trim();
+      const angleMatch = rawFrom.match(/<([^>]+)>/);
+      const fromAddr = angleMatch ? angleMatch[1].trim() : (rawFrom.includes('@') ? rawFrom : 'noreply@snaptrades.io');
+      const resendUrl = String(process.env.RESEND_API_URL || 'https://api.resend.com/emails').trim();
+      const activeU = getActiveUser();
+      const bizName = String(profile?.businessName || activeU?.profile?.businessName || activeU?.businessName || '').replace(/["<>]/g, '').trim();
+      const fromHeader = bizName ? `${bizName} via SnapTrades <${fromAddr}>` : rawFrom;
+      const replyToEmail = String(profile?.email || activeU?.email || activeU?.profile?.email || '').trim();
+      const safeText = String(text || '');
+      const htmlBody = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;font-size:15px;line-height:1.55">${escapeHtml(safeText).replace(/\r?\n/g, '<br/>')}<hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0 12px"/><p style="font-size:12px;color:#64748b;margin:0">Sent via SnapTrades on behalf of ${escapeHtml(bizName || 'your tradesperson')}.${replyToEmail.includes('@') ? ` Replies go directly to ${escapeHtml(replyToEmail)}.` : ''}</p></div>`;
+      const resendPayload = {
+        from: fromHeader,
+        to: [to.trim()],
         subject: subject.trim(),
-        text,
-        attachment,
-      });
-      const resG = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+        text: safeText,
+        html: htmlBody,
+      };
+      if (replyToEmail.includes('@')) resendPayload.reply_to = replyToEmail;
+      if (attachment) {
+        resendPayload.attachments = [{ filename: attachment.filename, content: attachment.base64 }];
+      }
+      const rResend = await fetch(resendUrl, {
         method: 'POST',
         headers: {
+          Authorization: `Bearer ${resendKey}`,
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({ raw }),
+        body: JSON.stringify(resendPayload),
       });
-      const data = await resG.json().catch(() => ({}));
-      if (!resG.ok) {
-        return sendJson(res, 502, { ok: false, error: data.error?.message || `Gmail send failed (${resG.status})` });
+      const rData = await rResend.json().catch(() => ({}));
+      if (!rResend.ok) {
+        console.error('[SnapTrades Resend Send]', rResend.status, rData);
+        return sendJson(res, 502, { ok: false, error: rData.message || rData.error?.message || `Email send failed (${rResend.status})` });
       }
-      return sendJson(res, 200, { ok: true, id: data.id || 'sent', from: conn.gmail?.email || '' });
+      return sendJson(res, 200, { ok: true, id: rData.id || 'sent', from: fromHeader, via: 'resend', replyTo: replyToEmail });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
     }

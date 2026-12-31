@@ -730,11 +730,12 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             to: to.trim(),
             subject: q.clientEmail?.subject || `Quote ${q.quoteRef} — ${q.jobTitle}`,
             text: q.clientEmail?.body || '',
+            profile: getProfile(),
           }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
-        showToast(`📧 Quote sent via Gmail (${data.from || ''})!`);
+        showToast(data.via === 'resend' ? '📧 Quote sent via SnapTrades!' : `📧 Quote sent via Gmail (${data.from || ''})!`);
       } catch (err) {
         showToast(err.message);
         if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
@@ -2575,7 +2576,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
-        showToast(`📧 Sent Invoice PDF via Gmail (${data.from || ''})!`);
+        showToast(data.via === 'resend' ? '📧 Sent Invoice PDF via SnapTrades!' : `📧 Sent Invoice PDF via Gmail (${data.from || ''})!`);
       } catch (err) {
         showToast(err.message);
         if (err.message.toLowerCase().includes('not connected')) switchTab('settings');

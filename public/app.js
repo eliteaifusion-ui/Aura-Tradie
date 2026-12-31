@@ -2782,7 +2782,7 @@ async function init() {
       const res = await fetch('/api/gmail/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to, subject, text }),
+        body: JSON.stringify({ to, subject, text, profile: state.profile }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
@@ -2791,7 +2791,7 @@ async function init() {
         await saveJobToVault(state.currentJob);
         $('btn-mark-sent').textContent = '✅ Sent';
       }
-      showToast(`📧 Sent via Gmail (${data.from || 'connected account'})!`);
+      showToast(data.via === 'resend' ? '📧 Sent via SnapTrades (replies go straight to your email)!' : `📧 Sent via Gmail (${data.from || 'connected account'})!`);
     } catch (err) {
       showToast(err.message);
       if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
@@ -3061,13 +3061,19 @@ async function init() {
 
       const gPill = $('conn-gmail-pill');
       if (gPill) {
-        gPill.className = g.connected ? 'receipt-pill approved' : 'receipt-pill';
-        gPill.textContent = g.connected ? `✅ Connected` : g.configured ? 'Ready to Connect' : 'Not connected';
+        gPill.className = (g.connected || g.resendFallback) ? 'receipt-pill approved' : 'receipt-pill';
+        gPill.textContent = g.connected
+          ? `✅ Connected`
+          : g.resendFallback
+            ? '⚡ Instant Send Ready'
+            : g.configured ? 'Ready to Connect' : 'Not connected';
       }
       if ($('conn-gmail-meta')) {
         $('conn-gmail-meta').textContent = g.connected
           ? `Connected as ${g.email} — emails send straight from your Gmail.`
-          : 'Send branded PDF invoices, job reports & quotes directly from your Gmail account.';
+          : g.resendFallback
+            ? '1-click PDF invoice & quote emails already work automatically via SnapTrades (replies go straight to your email). Connecting Gmail is optional.'
+            : 'Send branded PDF invoices, job reports & quotes directly from your Gmail account.';
       }
       if ($('btn-disconnect-gmail')) $('btn-disconnect-gmail').style.display = g.connected ? 'inline-flex' : 'none';
       if ($('btn-connect-gmail')) $('btn-connect-gmail').textContent = g.connected ? '🔄 Reconnect Gmail' : '🔗 Connect Gmail';

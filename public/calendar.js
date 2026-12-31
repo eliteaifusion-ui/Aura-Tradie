@@ -1422,11 +1422,12 @@ export function initSmartCalendar({
           to: to.trim(),
           subject: `Booking Confirmed: ${ev.title} — ${dStr} at ${fmt12h(ev.startTime)}`,
           text: `Hi ${ev.clientName || 'there'},\n\nThis is a quick confirmation from ${p.businessName || 'our team'} for your upcoming job:\n\nJob: ${ev.title}\nDate: ${dStr}\nArrival Time: ${fmt12h(ev.startTime)}\nAddress: ${[ev.address, ev.suburb].filter(Boolean).join(', ') || 'As discussed'}\n${ev.estValue ? `Estimated Cost: ${ev.estValue}\n` : ''}\nIf you need to reschedule or add any access notes, simply reply to this email or call ${p.phone || 'us'}.\n\nThanks,\n${p.businessName || 'SnapTrades'}`,
+          profile: p,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
-      showToast(`📧 Booking confirmation sent via Gmail (${data.from || ''})!`);
+      showToast(data.via === 'resend' ? '📧 Booking confirmation sent via SnapTrades!' : `📧 Booking confirmation sent via Gmail (${data.from || ''})!`);
     } catch (err) {
       showToast(err.message);
       if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
