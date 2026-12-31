@@ -1619,6 +1619,89 @@ export function initSaasPlatform(ctx) {
   wireCameraRelay('btn-cam-agent', 'input-cam-agent', 'agent-file-input');
   wireCameraRelay('btn-cam-suppliers', 'input-cam-suppliers', 'sup-file-input');
 
+  // Account Security — Change Password (Business Profile)
+  const setPwInputsType = (type) => {
+    ['sec-cur-pw', 'sec-new-pw', 'sec-confirm-pw'].forEach((id) => {
+      const el = $(id);
+      if (el) el.type = type;
+    });
+  };
+  const showSecPwMsg = (text, ok = false) => {
+    const el = $('sec-pw-msg');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = ok ? '#6ee7b7' : '#fca5a5';
+    el.style.display = text ? 'block' : 'none';
+  };
+  $('sec-show-pw')?.addEventListener('change', (e) => {
+    setPwInputsType(e.currentTarget.checked ? 'text' : 'password');
+  });
+  const submitChangePassword = async () => {
+    const currentPassword = $('sec-cur-pw')?.value || '';
+    const newPassword = $('sec-new-pw')?.value || '';
+    const confirmPassword = $('sec-confirm-pw')?.value || '';
+    const btn = $('btn-change-password');
+
+    if (!currentPassword) {
+      showSecPwMsg('Enter your current password.', false);
+      $('sec-cur-pw')?.focus();
+      return;
+    }
+    if (newPassword.length < 6) {
+      showSecPwMsg('New password must be at least 6 characters.', false);
+      $('sec-new-pw')?.focus();
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showSecPwMsg('New passwords do not match.', false);
+      $('sec-confirm-pw')?.focus();
+      return;
+    }
+    if (newPassword === currentPassword) {
+      showSecPwMsg('New password must be different from your current password.', false);
+      $('sec-new-pw')?.focus();
+      return;
+    }
+
+    const origText = btn?.textContent || '🔐 Update Password';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Updating...';
+    }
+    showSecPwMsg('', false);
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not update password.');
+      if ($('sec-cur-pw')) $('sec-cur-pw').value = '';
+      if ($('sec-new-pw')) $('sec-new-pw').value = '';
+      if ($('sec-confirm-pw')) $('sec-confirm-pw').value = '';
+      if ($('sec-show-pw')) $('sec-show-pw').checked = false;
+      setPwInputsType('password');
+      showSecPwMsg('✅ Password updated! Use your new password next time you sign in.', true);
+      showToast('🔐 Password updated!');
+    } catch (err) {
+      showSecPwMsg(err.message, false);
+      showToast(err.message);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  };
+  $('btn-change-password')?.addEventListener('click', submitChangePassword);
+  $('sec-confirm-pw')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitChangePassword();
+    }
+  });
+
   // Initial load
   syncAuthState().then(() => refreshHomeDashboard());
 

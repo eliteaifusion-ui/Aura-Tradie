@@ -2029,6 +2029,37 @@
               </div>
             </div>
           </div>
+
+          <div class="card" id="sec-password-card" style="margin-top:16px">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">🔐 Account Security — Change Password</h2>
+                <p class="card-desc">Update your SnapTrades login password anytime. Works across web and mobile.</p>
+              </div>
+              <button class="btn btn-primary btn-sm" type="button" id="btn-change-password">🔐 Update Password</button>
+            </div>
+            <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(220px, 1fr))">
+              <div class="form-group">
+                <label for="sec-cur-pw">Current Password</label>
+                <input id="sec-cur-pw" type="password" class="field-input" autocomplete="current-password" placeholder="Enter current password" />
+              </div>
+              <div class="form-group">
+                <label for="sec-new-pw">New Password</label>
+                <input id="sec-new-pw" type="password" class="field-input" autocomplete="new-password" placeholder="At least 6 characters" />
+              </div>
+              <div class="form-group">
+                <label for="sec-confirm-pw">Confirm New Password</label>
+                <input id="sec-confirm-pw" type="password" class="field-input" autocomplete="new-password" placeholder="Re-enter new password" />
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:10px">
+              <label style="display:inline-flex; align-items:center; gap:7px; font-size:12.5px; color:var(--text-muted); cursor:pointer; user-select:none">
+                <input type="checkbox" id="sec-show-pw" style="width:16px; height:16px; accent-color:#f59e0b" />
+                Show passwords
+              </label>
+              <div id="sec-pw-msg" style="display:none; font-size:12.5px; font-weight:700"></div>
+            </div>
+          </div>
         </section>
       </main>
     </div>

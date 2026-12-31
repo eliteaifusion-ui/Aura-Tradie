@@ -3329,6 +3329,57 @@ async function handleRequest(req, res) {
     return sendJson(res, 200, { ok: true });
   }
 
+  if (req.method === 'POST' && urlPath === '/api/auth/change-password') {
+    try {
+      const active = getActiveUser();
+      if (!active) {
+        return sendJson(res, 401, { ok: false, error: 'Sign in to your account first to change your password.' });
+      }
+      const body = await readJsonBody(req);
+      const currentPassword = String(body.currentPassword || '');
+      const newPassword = String(body.newPassword || '');
+      const confirmPassword = body.confirmPassword !== undefined ? String(body.confirmPassword || '') : undefined;
+
+      if (!currentPassword) {
+        return sendJson(res, 400, { ok: false, error: 'Enter your current password.' });
+      }
+      if (newPassword.length < 6) {
+        return sendJson(res, 400, { ok: false, error: 'New password must be at least 6 characters.' });
+      }
+      if (newPassword.length > 128) {
+        return sendJson(res, 400, { ok: false, error: 'New password is too long.' });
+      }
+      if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+        return sendJson(res, 400, { ok: false, error: 'New passwords do not match.' });
+      }
+      if (newPassword === currentPassword) {
+        return sendJson(res, 400, { ok: false, error: 'New password must be different from your current password.' });
+      }
+
+      const users = loadUsers();
+      const target = users.find((u) => u.id === active.id);
+      if (!target) {
+        return sendJson(res, 404, { ok: false, error: 'Account not found.' });
+      }
+      if (target.passwordHash && !verifyPassword(currentPassword, target.passwordHash)) {
+        return sendJson(res, 401, { ok: false, error: 'Current password is incorrect.' });
+      }
+
+      target.passwordHash = hashPassword(newPassword);
+      target.passwordChangedAt = new Date().toISOString();
+      saveUsers(users);
+
+      if ((process.env.STRIPE_SECRET_KEY || '').trim()) {
+        try { await backupUserToStripe(target); } catch { /* local password save already succeeded */ }
+      }
+
+      setSessionCookie(res, createSessionToken(target), req);
+      return sendJson(res, 200, { ok: true, message: 'Password updated successfully!' });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
   if (req.method === 'POST' && urlPath === '/api/auth/onboarding') {
     try {
       const body = await readJsonBody(req);
