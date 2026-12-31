@@ -2329,7 +2329,7 @@ function applyCountryUi(code) {
   setTxt('ob-lbl-bizid', `2. ${rule.bizIdLabel} or ${rule.instantPayLabel} (for Invoices)`);
   setPh('ob-abn-payid', rule.bizIdPlaceholder);
   setTxt('ob-lbl-hourly', `3. Hourly Rate (${rule.symbol} ${rule.currency})`);
-  setTxt('ob-footer-note', isUS ? 'You can add Zelle/Venmo, logo, QuickBooks & Gmail anytime later in Settings.' : 'You can add BSB, logo, Xero & Gmail anytime later in Settings.');
+  setTxt('ob-footer-note', isUS ? 'You can add Zelle/Venmo, logo & QuickBooks anytime later in Settings.' : 'You can add BSB, logo & Xero anytime later in Settings.');
   setTxt('pw-brand-sub', isUS ? 'snaptrades.io · US Contractor AI Office' : 'snaptrades.io · Australian Trade AI Office');
   setPh('pw-email', isUS ? 'you@yourtrade.com' : 'you@yourtrade.com.au');
   setTxt('fb-lbl-suburb', isUS ? 'City / State (Optional)' : 'Suburb / State (Optional)');
@@ -2415,16 +2415,16 @@ function applyCountryUi(code) {
       ? 'e.g. Sarah Austin kitchen faucet, paid on business Visa...'
       : 'e.g. Sarah Norwood kitchen mixer, paid on business Visa...',
   );
-  setTxt('conn-card-title', isUS ? '🔗 Connect QuickBooks & Gmail' : '🔗 Connect Xero & Gmail');
+  setTxt('conn-card-title', isUS ? '🔗 Connect QuickBooks Online' : '🔗 Connect Xero Accounting');
   setTxt(
     'conn-card-desc',
     isUS
-      ? 'Send Invoices (with PDF attached), Job Reports, Quotes & Reminders directly from your Gmail, and 1-click push Invoices straight into QuickBooks Online.'
-      : 'Send Invoices (with PDF attached), Job Reports, Quotes & Reminders directly from your Gmail, and 1-click push Draft Invoices straight into Xero.',
+      ? '1-click push unsent Invoices straight into QuickBooks Online. 1-click PDF invoice, quote & job report emails already work automatically — no Gmail setup needed.'
+      : '1-click push Draft Invoices straight into Xero. 1-click PDF invoice, quote & job report emails already work automatically — no Gmail setup needed.',
   );
   if ($('conn-card-xero')) $('conn-card-xero').style.display = isUS ? 'none' : 'grid';
   if ($('conn-card-qbo')) $('conn-card-qbo').style.display = isUS ? 'grid' : 'none';
-  setTxt('home-tile-inv-sub', isUS ? 'PDF + QuickBooks + Gmail' : 'PDF + Xero + Gmail');
+  setTxt('home-tile-inv-sub', isUS ? 'PDF + QuickBooks + Email' : 'PDF + Xero + Email');
   if ($('inv-push-xero')) $('inv-push-xero').style.display = isUS ? 'none' : '';
   if ($('inv-push-qbo')) $('inv-push-qbo').style.display = isUS ? '' : 'none';
   setTxt(
@@ -2785,19 +2785,18 @@ async function init() {
         body: JSON.stringify({ to, subject, text, profile: state.profile }),
       });
       const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Email send failed');
       if (state.currentJob) {
         state.currentJob.sent = true;
         await saveJobToVault(state.currentJob);
         $('btn-mark-sent').textContent = '✅ Sent';
       }
-      showToast(data.via === 'resend' ? '📧 Sent via SnapTrades (replies go straight to your email)!' : `📧 Sent via Gmail (${data.from || 'connected account'})!`);
+      showToast(data.via === 'gmail' ? `📧 Sent via Gmail (${data.from || 'connected account'})!` : '📧 Report emailed! Replies go straight to your email.');
     } catch (err) {
       showToast(err.message);
-      if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
     } finally {
       btn.disabled = false;
-      btn.textContent = '📧 Send via Gmail';
+      btn.textContent = '📧 Email Report';
     }
   });
   $('btn-copy-email').addEventListener('click', async () => {

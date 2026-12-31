@@ -403,7 +403,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
             <button class="btn btn-primary btn-sm" type="button" id="q-copy-sms-top">💬 Copy SMS Quote</button>
             <button class="btn btn-secondary btn-sm" type="button" id="q-copy-full">📋 Copy Full Quote</button>
             <button class="btn btn-secondary btn-sm" type="button" id="q-to-invoice">🧾 Convert to Invoice</button>
-            <button class="btn btn-success btn-sm" type="button" id="q-send-gmail">📧 Send via Gmail</button>
+            <button class="btn btn-success btn-sm" type="button" id="q-send-gmail">📧 Email Quote</button>
             <button class="btn btn-purple btn-sm" type="button" id="q-save-vault">🔐 Save to Vault</button>
             <button class="btn btn-secondary btn-sm" type="button" id="q-print-btn">🖨️ Save Quote PDF</button>
           </div>
@@ -717,7 +717,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
 
     $('q-to-invoice')?.addEventListener('click', convertQuoteToInvoice);
     $('q-send-gmail')?.addEventListener('click', async (e) => {
-      const to = prompt('Enter client email address to send this quote via Gmail:', '');
+      const to = prompt('Enter client email address to email this quote:', '');
       if (!to || !to.trim()) return;
       const btn = e.currentTarget;
       btn.disabled = true;
@@ -734,14 +734,13 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           }),
         });
         const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
-        showToast(data.via === 'resend' ? '📧 Quote sent via SnapTrades!' : `📧 Quote sent via Gmail (${data.from || ''})!`);
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Email send failed');
+        showToast(data.via === 'gmail' ? `📧 Quote sent via Gmail (${data.from || ''})!` : '📧 Quote emailed! Replies go straight to your email.');
       } catch (err) {
         showToast(err.message);
-        if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
       } finally {
         btn.disabled = false;
-        btn.textContent = '📧 Send via Gmail';
+        btn.textContent = '📧 Email Quote';
       }
     });
     $('q-save-vault')?.addEventListener('click', async () => {
@@ -2118,7 +2117,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           <button class="btn btn-primary btn-sm" type="button" id="inv-create-paylink" style="background:#f59e0b; color:#11161c">💳 ${inv.payUrl ? 'Pay Link Ready' : 'Create Pay Now Link'}</button>
           <button class="btn btn-success btn-sm" type="button" id="inv-push-xero" style="background:#0ea5e9; color:#06202e${isUS ? '; display:none' : ''}">💚 Push Draft to Xero</button>
           <button class="btn btn-success btn-sm" type="button" id="inv-push-qbo" style="background:#2ca01c; color:#ffffff${isUS ? '' : '; display:none'}">🟢 Push to QuickBooks</button>
-          <button class="btn btn-primary btn-sm" type="button" id="inv-send-gmail">📧 Preview &amp; Send Gmail</button>
+          <button class="btn btn-primary btn-sm" type="button" id="inv-send-gmail">📧 Email Invoice + PDF</button>
           <button class="btn btn-purple btn-sm" type="button" id="inv-save-vault">🔐 Save to Vault</button>
           <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-email">📋 Copy Email</button>
           <button class="btn btn-secondary btn-sm" type="button" id="inv-copy-sms">💬 Copy SMS</button>
@@ -2552,7 +2551,7 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
       calcInvoiceTotals(activeInvoice);
       let to = (activeInvoice.clientEmail || '').trim();
       if (!to) {
-        to = prompt('Enter client email address to send this Invoice + PDF via Gmail:', '') || '';
+        to = prompt('Enter client email address to email this Invoice + PDF:', '') || '';
       }
       if (!to.trim()) return;
       activeInvoice.clientEmail = to.trim();
@@ -2575,14 +2574,13 @@ export function initTradeTools({ getAiConfig, getProfile, getCurrentJob, setBusi
           }),
         });
         const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
-        showToast(data.via === 'resend' ? '📧 Sent Invoice PDF via SnapTrades!' : `📧 Sent Invoice PDF via Gmail (${data.from || ''})!`);
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Email send failed');
+        showToast(data.via === 'gmail' ? `📧 Sent Invoice PDF via Gmail (${data.from || ''})!` : '📧 Invoice PDF emailed! Replies go straight to your email.');
       } catch (err) {
         showToast(err.message);
-        if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
       } finally {
         btn.disabled = false;
-        btn.textContent = '📧 Send Gmail + PDF';
+        btn.textContent = '📧 Email Invoice + PDF';
       }
     });
 

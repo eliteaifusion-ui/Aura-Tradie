@@ -1426,14 +1426,13 @@ export function initSmartCalendar({
         }),
       });
       const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Gmail send failed');
-      showToast(data.via === 'resend' ? '📧 Booking confirmation sent via SnapTrades!' : `📧 Booking confirmation sent via Gmail (${data.from || ''})!`);
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Email send failed');
+      showToast(data.via === 'gmail' ? `📧 Booking confirmation sent via Gmail (${data.from || ''})!` : '📧 Booking confirmation emailed! Replies go straight to your email.');
     } catch (err) {
       showToast(err.message);
-      if (err.message.toLowerCase().includes('not connected')) switchTab('settings');
     } finally {
       btn.disabled = false;
-      btn.textContent = '📧 Email via Gmail';
+      btn.textContent = '📧 Email Confirmation';
     }
   });
   $('cal-act-ics')?.addEventListener('click', () => {

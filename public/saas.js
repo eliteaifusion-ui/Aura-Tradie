@@ -56,7 +56,7 @@ export function initSaasPlatform(ctx) {
           steps: [
             ['Drafted Invoice PDF ($360.00 USD · Card, Apple Pay &amp; Zelle)', 'Ready'],
             ['Pushed Unsent Invoice Straight to QuickBooks Online', 'For review'],
-            ['Review-First Gmail Preview With PDF Attached', 'You approve'],
+            ['Review-First Email Preview With PDF Attached', 'You approve'],
             ['Saved Inside Client Folder in Your Vault', 'Filed'],
           ],
         }
@@ -65,7 +65,7 @@ export function initSaasPlatform(ctx) {
           steps: [
             ['Drafted Tax Invoice PDF ($396.00 inc GST · Card, Apple Pay &amp; PayID)', 'Ready'],
             ['Pushed Draft Invoice Straight to Xero', 'Draft'],
-            ['Review-First Gmail Preview With PDF Attached', 'You approve'],
+            ['Review-First Email Preview With PDF Attached', 'You approve'],
             ['Saved Inside Client Folder in Your Vault', 'Filed'],
           ],
         },
@@ -152,7 +152,7 @@ export function initSaasPlatform(ctx) {
         ? 'Built for solo plumbers, electricians, HVAC techs, and carpenters in the United States. Talk into your phone to build branded PDF invoices, SMS quotes, QuickBooks Online drafts, and Sales Tax receipt summaries—no night-time typing.'
         : 'Built for solo plumbers, sparkies, chippies, and HVAC operators. Talk into your phone to build branded PDF invoices, SMS quotes, Xero drafts, and receipt summaries—no night-time typing.';
     }
-    setTxt('lp-trust-acct', isUS ? 'QuickBooks Online & Gmail Review' : 'Xero Drafts & Gmail Review');
+    setTxt('lp-trust-acct', isUS ? 'QuickBooks Online & 1-Click PDF Email' : 'Xero Drafts & 1-Click PDF Email');
     setTxt('lp-trust-tax', rule.taxLabelShort);
     setTxt('lp-ute-eyebrow', isUS ? '30-Second Truck Workflow' : '30-Second Ute Workflow');
     setTxt(
@@ -178,8 +178,8 @@ export function initSaasPlatform(ctx) {
     setTxt(
       'lp-ute-step4-desc',
       isUS
-        ? 'QuickBooks invoices always land unsent for review and Gmail opens a review-first preview—you stay 100% in control.'
-        : 'Xero always lands as a Draft and Gmail opens a review-first preview—you stay 100% in control.',
+        ? 'QuickBooks invoices always land unsent for review and emails open a review-first preview—you stay 100% in control.'
+        : 'Xero always lands as a Draft and emails open a review-first preview—you stay 100% in control.',
     );
     setTxt(
       'lp-proof-sub',
@@ -216,8 +216,8 @@ export function initSaasPlatform(ctx) {
     setTxt('lp-feat1-title', isUS ? 'Voice-to-Invoice + QuickBooks Online' : 'Voice-to-Invoice + Xero Drafts');
     if ($('lp-feat1-desc')) {
       $('lp-feat1-desc').innerHTML = isUS
-        ? 'Speak the job once from your truck. SnapTrades drafts the itemized PDF invoice with USD Sales Tax, Zelle/Venmo &amp; Check/Card, pushes an <strong>unsent</strong> invoice straight to QuickBooks Online, and opens a review-first Gmail preview before anything sends.'
-        : 'Speak the job once from your ute. SnapTrades drafts the itemized A4 PDF invoice with 10% AU GST, BSB &amp; PayID, pushes a <strong>Draft</strong> straight to Xero, and opens a review-first Gmail preview before anything sends.';
+        ? 'Speak the job once from your truck. SnapTrades drafts the itemized PDF invoice with USD Sales Tax, Zelle/Venmo &amp; Check/Card, pushes an <strong>unsent</strong> invoice straight to QuickBooks Online, and lets you review and send the PDF email in 1 click.'
+        : 'Speak the job once from your ute. SnapTrades drafts the itemized A4 PDF invoice with 10% AU GST, BSB &amp; PayID, pushes a <strong>Draft</strong> straight to Xero, and lets you review and send the PDF email in 1 click.';
     }
     setTxt(
       'lp-feat2-desc',
@@ -273,8 +273,8 @@ export function initSaasPlatform(ctx) {
     }
     if ($('lp-price-acct-li')) {
       $('lp-price-acct-li').innerHTML = isUS
-        ? '<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> QuickBooks Online &amp; Review-First Gmail Sends'
-        : '<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Xero Drafts &amp; Review-First Gmail Sends';
+        ? '<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> QuickBooks Online &amp; 1-Click Branded PDF Emails'
+        : '<svg class="lp-ico" viewBox="0 0 24 24" style="color:#6ee7b7"><polyline points="20 6 9 17 4 12"/></svg> Xero Drafts &amp; 1-Click Branded PDF Emails';
     }
     setTxt('lp-crew-prefix', isUS ? 'Running 3+ trucks? ' : 'Running 3+ vans? ');
     setTxt('lp-faq-h2', isUS ? 'Questions Contractors Ask First' : 'Questions Tradies Ask First');
@@ -286,8 +286,8 @@ export function initSaasPlatform(ctx) {
     );
     if ($('lp-faq-acct-a')) {
       $('lp-faq-acct-a').innerHTML = isUS
-        ? 'Never. QuickBooks pushes always land <strong>unsent</strong> for your review and Gmail always opens a review-first preview—nothing goes to a customer or bookkeeper until you check the numbers and approve it.'
-        : 'Never. Xero pushes always land as <strong>Draft Invoices</strong> and Gmail always opens a review-first preview—nothing goes to a customer or bookkeeper until you check the numbers and approve it.';
+        ? 'Never. QuickBooks pushes always land <strong>unsent</strong> for your review and client emails never auto-send without your tap—nothing goes to a customer or bookkeeper until you check the numbers and approve it.'
+        : 'Never. Xero pushes always land as <strong>Draft Invoices</strong> and client emails never auto-send without your tap—nothing goes to a customer or bookkeeper until you check the numbers and approve it.';
     }
     setTxt('lp-faq-tax-q', isUS ? 'Does it give tax or IRS filing advice?' : 'Does it give tax or BAS lodgement advice?');
     setTxt(
@@ -974,7 +974,7 @@ export function initSaasPlatform(ctx) {
 
       if (setupCard) {
         const isUS = normalizeCountry(profile.country || currentUser?.country || 'AU') === 'US';
-        const hasIntegrations = Boolean(data.integrations?.gmailConnected || (isUS ? data.integrations?.qboConnected : data.integrations?.xeroConnected));
+        const hasIntegrations = Boolean(isUS ? data.integrations?.qboConnected : data.integrations?.xeroConnected);
         const stepsDone = [hasBiz, hasPay, Boolean(currentUser), hasIntegrations].filter(Boolean).length;
         if (stepsDone >= 4) {
           setupCard.style.display = 'none';
@@ -996,7 +996,7 @@ export function initSaasPlatform(ctx) {
                 <small>${currentUser ? escapeHtml(currentUser.email) : '7-day trial ($0 today) →'}</small>
               </div>
               <div class="setup-check ${hasIntegrations ? 'done' : ''}" data-setup-act="settings">
-                <span>${hasIntegrations ? '✅' : '4️⃣'} ${isUS ? 'Connect QuickBooks &amp; Gmail (Optional)' : 'Connect Xero &amp; Gmail (Optional)'}</span>
+                <span>${hasIntegrations ? '✅' : '4️⃣'} ${isUS ? 'Connect QuickBooks Online (Optional)' : 'Connect Xero Accounting (Optional)'}</span>
                 <small>${hasIntegrations ? 'Connected' : '1-click sync →'}</small>
               </div>
             `;
